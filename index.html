@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nifty Options Scalper</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a trading-desk tool, dense and exact
+   IDEA a broker's execution blotter: live tape on top, every fill and the reason for it written down
+   PICTURE live Nifty 1-min candles with EMA 9/21, VWAP and entry/exit marks drawn on the tape
+   COLOUR white ground, ink #0b0b10, signal green band behind the P&L, loss red, mist panels
+   TYPE Space Grotesk 500/700 for figures and titles + Inter for text
+   LAYOUT green band (title, controls, KPI row) / chart beside position + read + settings / blotter / decision log beside equity; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e6f2ea);--mu:light-dark(#56655c,#94aa9d);--mist:light-dark(#eafaf2,#0d2119);--rule:light-dark(#d3e5da,#1e3a2c);--g:#00a862;--gt:light-dark(#00773f,#3fd68f);--r:light-dark(#cf2338,#ff6b7b);--bink:#03140b;--e9:light-dark(#0a5cff,#6fa0ff);--e21:light-dark(#a35a00,#ffb347)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.fig-n{font-family:"Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;margin:0}
+.band{padding-block:clamp(18px,3vw,32px);padding-inline:max(4vw,16px)}
+.top{background:var(--g);color:var(--bink)}
+.hd{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;justify-content:space-between}
+h1{font-size:clamp(28px,4vw,42px);font-weight:700;line-height:1.05}
+.sub{margin:4px 0 0;font-size:14px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1.5px solid var(--bink);background:transparent;color:inherit;cursor:pointer}
+button:hover{background:rgba(3,20,11,.08)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--e9);outline-offset:2px}
+button.pri{background:var(--bink);color:#eafaf2}
+.seg{display:flex;border:1.5px solid var(--bink);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-width:56px;padding:0 10px}
+.seg button[aria-pressed=true]{background:var(--bink);color:#eafaf2}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));margin-top:20px;border-top:2px solid var(--bink)}
+.kpi{padding:10px 12px 4px 0;border-right:1px solid rgba(3,20,11,.25)}
+.kpi:last-child{border-right:0}
+.kpi b{display:block;font:700 clamp(22px,2.6vw,30px)/1.1 "Space Grotesk",sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px}
+.live{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:14px;white-space:nowrap}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--bink);animation:p 1.2s infinite}
+.paused .dot{animation:none;opacity:.35}
+@keyframes p{50%{opacity:.25}}
+@media(prefers-reduced-motion:reduce){.dot{animation:none}}
+.main{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:start}
+.panel{background:var(--mist);border:1px solid var(--rule);border-radius:10px;padding:16px}
+.leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mu);margin:6px 0 8px}
+.leg i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
+.fig{position:relative;min-height:440px}
+@media(min-width:901px){.fig{min-height:max(440px,calc(100svh - 120px));max-height:860px}}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:12px Inter,sans-serif;fill:var(--mu)}
+.side{display:grid;gap:16px}
+h2{font-size:22px;font-weight:700;line-height:1.1}
+h3{font-size:18px;font-weight:700}
+.pnl{font:700 clamp(30px,4vw,40px)/1.05 "Space Grotesk",sans-serif;margin:8px 0 2px;white-space:nowrap}
+.up{color:var(--gt)}.dn{color:var(--r)}.mu{color:var(--mu)}
+.rows{display:grid;grid-template-columns:auto auto;gap:4px 12px;margin:12px 0 0;font-size:14px}
+.rows dt{color:var(--mu)}.rows dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.meter{position:relative;height:10px;border-radius:5px;background:linear-gradient(90deg,color-mix(in srgb,var(--r) 45%,transparent),color-mix(in srgb,var(--g) 45%,transparent));margin:14px 0 4px}
+.meter b{position:absolute;top:-4px;width:4px;height:18px;border-radius:2px;background:var(--ink);transform:translateX(-2px)}
+.meter i{position:absolute;top:-2px;width:2px;height:14px;background:var(--mu)}
+.ml{display:flex;justify-content:space-between;font-size:12px;color:var(--mu)}
+.why{font-size:13px;color:var(--mu);margin:10px 0 0}
+form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin-top:10px}
+label{font-size:13px;color:var(--mu);display:grid;gap:4px}
+input[type=number]{font:16px Inter,sans-serif;width:100%;min-height:40px;padding:6px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+label.ck{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:14px;min-height:40px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
+.note{font-size:13px;color:var(--mu);margin:8px 0 0}
+.sec{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;justify-content:space-between;margin-bottom:10px}
+.sec button{border-color:var(--ink);min-height:40px}
+.sec button:hover{background:var(--mist)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;font-size:13px;color:var(--mu);border-bottom:2px solid var(--ink);padding:6px 8px}
+td{border-bottom:1px solid var(--rule);padding:8px;vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.w{min-width:22em;font-size:13px}
+td.w b{font-weight:600}
+.tag{font-weight:700;white-space:nowrap}
+.low{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:start}
+ol.log{list-style:none;margin:0;padding:0;max-height:520px;overflow:auto;border-top:2px solid var(--ink);font-size:14px}
+ol.log li{display:grid;grid-template-columns:5.2em minmax(0,1fr);gap:8px;padding:7px 2px;border-bottom:1px solid var(--rule)}
+ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap}
+.k-buy b,.k-win b{color:var(--gt)}.k-loss b{color:var(--r)}.k-skip{color:var(--mu)}
+.efig{position:relative;min-height:200px}
+.efig>svg{position:absolute;inset:0;width:100%;height:100%}
+.foot{font-size:13px;color:var(--mu);border-top:1px solid var(--rule)}
+@media(max-width:900px){.main,.low{grid-template-columns:minmax(0,1fr)}.fig{min-height:360px}}
+@media(max-width:600px){.fig{min-height:300px}form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mu);text-align:left}.stack td.w{display:block;text-align:left;min-width:0}.stack td.w::before{display:block}}
+</style></head><body>
+<header class="band top">
+ <div class="hd">
+  <div><h1>Nifty options scalper</h1><p class="sub">ATM weekly options, EMA 9/21 crossover with VWAP and RSI confirmation. Paper trading on a simulated feed.</p></div>
+  <div class="ctl">
+   <span class="live" id="live"><span class="dot"></span><span id="clk">09:15:00</span></span>
+   <button class="pri" id="run" type="button">Pause</button>
+   <div class="seg" role="group" aria-label="Simulation speed"><button type="button" data-s="0" title="5× market time">5×</button><button type="button" data-s="1" title="25× market time">25×</button><button type="button" data-s="2" title="100× market time">100×</button></div>
+   <button type="button" id="reset">New session</button>
+  </div>
+ </div>
+ <div class="kpis" id="kpis"></div>
+</header>
+
+<section class="band main">
+ <div>
+  <h2 id="chT">Nifty 50, 1-minute</h2>
+  <div class="leg"><span><i style="background:var(--e9)"></i>EMA 9</span><span><i style="background:var(--e21)"></i>EMA 21</span><span><i style="background:repeating-linear-gradient(90deg,var(--mu) 0 4px,transparent 4px 7px)"></i>VWAP</span><span>▲ CE buy  ▼ PE buy  ○ exit</span></div>
+  <div class="fig"><svg id="ch" role="img" aria-label="Nifty one-minute candlestick chart with EMA 9, EMA 21, VWAP and trade markers"></svg></div>
+ </div>
+ <div class="side">
+  <div class="panel" id="pos"></div>
+  <div class="panel" id="read"></div>
+  <div class="panel">
+   <h3>Strategy settings</h3>
+   <form id="set" onsubmit="return false">
+    <label>Lots (65 qty each)<input type="number" id="lots" min="1" max="20" step="1"></label>
+    <label>Stop loss, premium pts<input type="number" id="sl" min="2" max="60" step="1"></label>
+    <label>Target, premium pts<input type="number" id="tgt" min="2" max="100" step="1"></label>
+    <label>Trail arms at +pts<input type="number" id="trig" min="2" max="80" step="1"></label>
+    <label>Trail gap, pts<input type="number" id="gap" min="1" max="40" step="1"></label>
+    <label>Time stop, minutes<input type="number" id="tbars" min="2" max="60" step="1"></label>
+    <label>Max trades a day<input type="number" id="maxt" min="1" max="50" step="1"></label>
+    <label>Daily loss limit, ₹<input type="number" id="dll" min="1000" max="500000" step="500"></label>
+    <label class="ck"><input type="checkbox" id="vwapf">VWAP filter</label>
+    <label class="ck"><input type="checkbox" id="rsif">RSI filter</label>
+   </form>
+   <p class="note">Changes apply from the next entry and are remembered in this browser.</p>
+  </div>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="sec"><h2 id="blT">Trade blotter</h2><span><span class="mu" id="cpS" aria-live="polite"></span> <button type="button" id="cp">Copy as CSV</button></span></div>
+ <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>In</th><th>Out</th><th>Contract</th><th class="n">Qty</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Pts</th><th class="n">Charges</th><th class="n">Net P&amp;L</th><th>Why in, why out</th></tr></thead><tbody id="bl"></tbody></table></div>
+</section>
+
+<section class="band low" style="padding-top:0">
+ <div><div class="sec"><h2>Decision log</h2><span class="mu" style="font-size:13px">Every signal, entry, stop move, skip and exit, newest first</span></div><ol class="log" id="log"></ol></div>
+ <div class="panel"><h3>Equity curve</h3><p class="note" id="eqN" style="margin-top:2px"></p><div class="efig"><svg id="eq" role="img" aria-label="Cumulative net P&L by trade"></svg></div></div>
+</section>
+
+<footer class="band foot">Simulated Nifty feed and paper fills only: no live market data, no broker connection, no real orders. Options priced with Black-Scholes (IV about 12.5%, 2 sessions to weekly expiry), fills at mid ±0.10, lot size 65. Charges estimated: ₹20 a leg brokerage, STT 0.1% on sell, exchange 0.035%, SEBI fee, stamp duty, 18% GST. Not investment advice.</footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const LOT=65,STEP=50,TPM=12,DAY=375,RATE=0.065,DTE=2,SPD=[1000,200,50];
+const DEF={lots:2,sl:12,tgt:20,trig:10,gap:6,tbars:8,maxt:12,dll:15000,vwapf:true,rsif:true};
+const P={...DEF};
+try{Object.assign(P,JSON.parse(localStorage.getItem('nsc-set')||'{}'))}catch(e){}
+let S=null,pend=false,dT=true,dL=true;
+const rnd=Math.random;
+const gauss=()=>{let u=0,v=0;while(!u)u=rnd();while(!v)v=rnd();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)};
+const r05=x=>Math.max(0.05,Math.round(x*20)/20);
+const f1=x=>x.toLocaleString('en-IN',{minimumFractionDigits:1,maximumFractionDigits:1});
+const f2=x=>x.toFixed(2);
+const inr=x=>(x<0?'−':'')+'₹'+Math.abs(Math.round(x)).toLocaleString('en-IN');
+const sgn=x=>(x>0?'+':x<0?'−':'')+Math.abs(x).toFixed(2);
+const cls=x=>x>0?'up':x<0?'dn':'';
+const clock=(m,k=0)=>{const s=33300+m*60+k*5;return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(v=>String(v).padStart(2,'0')).join(':')};
+const hm=m=>clock(m).slice(0,5);
+const now=()=>clock(S.candles.length,S.k);
+function Nc(x){const t=1/(1+0.2316419*Math.abs(x)),d=0.3989423*Math.exp(-x*x/2),p=d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p}
+function bs(type,s,k,iv){const T=(DTE+(DAY-(S.candles.length+S.k/TPM))/DAY)/252,v=iv+0.0004*Math.abs(k-s)/STEP,sq=v*Math.sqrt(T),d1=(Math.log(s/k)+(RATE+v*v/2)*T)/sq,d2=d1-sq;
+ return type==='CE'?{p:s*Nc(d1)-k*Math.exp(-RATE*T)*Nc(d2),d:Nc(d1)}:{p:k*Math.exp(-RATE*T)*Nc(-d2)-s*Nc(-d1),d:Nc(d1)-1}}
+const mark=p=>{const o=bs(p.type,S.spot,p.k,S.iv);return{bid:r05(o.p-0.10),d:o.d}};
+function log(m,c){S.log.unshift({t:now(),m,c});if(S.log.length>600)S.log.pop();dL=true}
+
+function newDay(){const o=Math.round(26100+gauss()*120);
+ S={spot:o,open:o,k:0,candles:[],cur:{o,h:o,l:o,c:o,v:0},pv:0,vv:0,ag:1,al:1,drift:0,iv:0.125,pos:null,trades:[],log:[],cool:0,halt:false,run:true,spd:1,ended:false,ls:0};
+ log(`Session opened at ${f1(o)}. Strategy: buy ATM CE on a bullish EMA 9/21 cross, ATM PE on a bearish one, only when spot agrees with VWAP and RSI shows momentum. First 21 minutes warm up the indicators.`,'info');
+ dT=true}
+
+function tick(){
+ if(S.candles.length>=DAY)return endDay();
+ if(rnd()<0.025)S.drift=[-0.35,-0.15,0,0,0.15,0.35][Math.floor(rnd()*6)];
+ S.spot=Math.round((S.spot+S.drift+gauss()*2.2)*100)/100;
+ S.iv=Math.min(0.2,Math.max(0.09,S.iv+gauss()*0.0004));
+ const c=S.cur;c.c=S.spot;c.h=Math.max(c.h,S.spot);c.l=Math.min(c.l,S.spot);c.v+=800+rnd()*1600*(1+Math.abs(S.drift)*3);
+ if(S.pos)manage();
+ S.k++;if(S.k>=TPM){S.k=0;closeCandle()}
+}
+function closeCandle(){
+ const c=S.cur,a=S.candles,p=a[a.length-1];
+ S.pv+=(c.h+c.l+c.c)/3*c.v;S.vv+=c.v;c.vw=S.pv/S.vv;
+ c.e9=p?c.c*0.2+p.e9*0.8:c.c;c.e21=p?c.c*(2/22)+p.e21*(20/22):c.c;
+ const ch=p?c.c-p.c:0;S.ag=(S.ag*13+Math.max(ch,0))/14;S.al=(S.al*13+Math.max(-ch,0))/14;c.rsi=100-100/(1+S.ag/(S.al||1e-9));
+ a.push(c);S.cur={o:c.c,h:c.c,l:c.c,c:c.c,v:0};
+ signals();
+}
+function signals(){
+ const a=S.candles,i=a.length-1,c=a[i],p=a[i-1];if(!p)return;
+ const up=p.e9<=p.e21&&c.e9>c.e21,dn=p.e9>=p.e21&&c.e9<c.e21;
+ if(S.pos){const q=S.pos;q.bars++;
+  if((q.type==='CE'&&dn)||(q.type==='PE'&&up))return exit(`Opposite signal: EMA9 ${f1(c.e9)} crossed ${dn?'below':'above'} EMA21 ${f1(c.e21)}, so the trend behind the ${q.type} has flipped`,'opp');
+  const mk=mark(q);if(q.bars>=P.tbars&&mk.bid-q.entry<2)exit(`Time stop: held ${q.bars} min for only ${sgn(mk.bid-q.entry)} pts, theta is costing more than the move is paying`,'time');
+  return}
+ if(S.cool>0)S.cool--;
+ if(!up&&!dn)return;
+ const head=`${up?'Bullish':'Bearish'} cross at ${f1(c.c)} (EMA9 ${f1(c.e9)}, EMA21 ${f1(c.e21)}). Skipped: `;
+ const rej=r=>log(head+r,'skip');
+ if(i<21)return rej('indicators still warming up');
+ if(i+1>=345)return rej('after 15:00, too late in the session for a new scalp');
+ if(S.halt)return rej(`daily loss limit of ${inr(P.dll)} already hit`);
+ if(S.trades.length>=P.maxt)return rej(`the ${P.maxt}-trade daily cap is reached`);
+ if(S.cool>0)return rej(`cooling off ${S.cool} more min after the last exit`);
+ if(P.vwapf&&(up?c.c<=c.vw:c.c>=c.vw))return rej(`spot is ${up?'below':'above'} VWAP ${f1(c.vw)}, the cross fights the session's average price`);
+ if(P.rsif&&(up?(c.rsi<50||c.rsi>72):(c.rsi>50||c.rsi<28)))return rej(`RSI ${c.rsi.toFixed(0)} is outside the ${up?'50–72':'28–50'} band (${(up?c.rsi>72:c.rsi<28)?'stretched, late to chase':'not enough momentum'})`);
+ enter(up?'CE':'PE',c);
+}
+function enter(type,c){
+ const k=Math.round(S.spot/STEP)*STEP,o=bs(type,S.spot,k,S.iv),fill=r05(o.p+0.10),qty=P.lots*LOT,st=r05(fill-P.sl),tg=r05(fill+P.tgt);
+ const why=`EMA9 ${f1(c.e9)} crossed ${type==='CE'?'above':'below'} EMA21 ${f1(c.e21)}; spot ${f1(c.c)} is ${f1(Math.abs(c.c-c.vw))} pts ${type==='CE'?'above':'below'} VWAP ${f1(c.vw)}; RSI ${c.rsi.toFixed(0)} confirms momentum. Bought the ATM ${k} ${type} at ${f2(fill)} (delta ${o.d.toFixed(2)}, IV ${(S.iv*100).toFixed(1)}%). Risking ${P.sl} pts to ${f2(st)} for ${P.tgt} pts to ${f2(tg)}, ${(P.tgt/P.sl).toFixed(1)}R.`;
+ S.pos={type,k,qty,entry:fill,stop:st,tgt:tg,peak:fill,trail:false,bars:0,ei:S.candles.length-1,es:c.c,tin:now(),d:o.d,ltp:fill,why};
+ S.ls=st;log(`<b>BUY ${qty} NIFTY ${k} ${type} @ ${f2(fill)}.</b> ${why}`,'buy');
+}
+function manage(){
+ const p=S.pos,mk=mark(p);p.ltp=mk.bid;p.d=mk.d;p.peak=Math.max(p.peak,mk.bid);
+ if(p.peak>=p.entry+P.trig){const ns=r05(p.peak-P.gap);if(ns>p.stop){
+  if(!p.trail){p.trail=true;log(`Trail armed: premium reached ${f2(p.peak)} (+${f2(p.peak-p.entry)}), stop lifted from ${f2(p.stop)} to ${f2(ns)}${ns>=p.entry?', the trade can no longer lose on premium':''}`,'info');S.ls=ns}
+  else if(ns-S.ls>=2){log(`Trail: stop raised to ${f2(ns)}, ${P.gap} pts under the ${f2(p.peak)} peak`,'info');S.ls=ns}
+  p.stop=ns}}
+ if(mk.bid>=p.tgt)return exit(`Target hit: premium ${f2(mk.bid)} reached the ${f2(p.tgt)} target, scalp booked`,'tgt');
+ if(mk.bid<=p.stop)return exit(p.trail?`Trailing stop hit at ${f2(mk.bid)}, ${f2(p.peak-mk.bid)} pts off the ${f2(p.peak)} peak, profit locked`:`Stop loss hit: premium ${f2(mk.bid)} fell through the ${f2(p.stop)} stop, loss cut as planned`,p.trail?'trail':'sl');
+ if(S.candles.length>=360)return exit('Square-off at 15:15, no position carried into the close','eod');
+}
+function exit(reason,code){
+ const p=S.pos,px=mark(p).bid,pts=px-p.entry,b=p.entry*p.qty,s=px*p.qty,ex=0.0003503*(b+s),sebi=(b+s)*1e-6,chg=40+0.001*s+ex+sebi+0.00003*b+0.18*(40+ex+sebi);
+ const t={n:S.trades.length+1,type:p.type,k:p.k,qty:p.qty,entry:p.entry,exit:px,pts,chg,net:pts*p.qty-chg,tin:p.tin,tout:now(),ei:p.ei,es:p.es,xi:S.candles.length,xs:S.spot,why:p.why,out:reason};
+ S.trades.push(t);S.pos=null;S.cool=2;dT=true;
+ log(`<b>SELL ${t.qty} NIFTY ${t.k} ${t.type} @ ${f2(px)}.</b> ${reason}. ${sgn(pts)} pts, net ${inr(t.net)} after ${inr(chg)} charges.`,t.net>=0?'win':'loss');
+ const day=S.trades.reduce((a,x)=>a+x.net,0);
+ if(!S.halt&&day<=-P.dll){S.halt=true;log(`Daily loss limit hit at ${inr(day)}. No new entries for the rest of the session.`,'loss')}
+}
+function endDay(){if(S.ended)return;if(S.pos)exit('Market closed','eod');S.ended=true;S.run=false;
+ const n=S.trades.reduce((a,x)=>a+x.net,0);log(`Session closed at ${f1(S.spot)}. ${S.trades.length} trades, net ${inr(n)}. Press New session to trade another simulated day.`,'info')}
+
+/* ---------- rendering ---------- */
+function stats(){const tr=S.trades,w=tr.filter(t=>t.net>0),l=tr.filter(t=>t.net<=0),real=tr.reduce((a,t)=>a+t.net,0),un=S.pos?(S.pos.ltp-S.pos.entry)*S.pos.qty:0;
+ return{tr,w,l,real,un,net:real+un,chg:tr.reduce((a,t)=>a+t.chg,0),aw:w.length?w.reduce((a,t)=>a+t.net,0)/w.length:0,al:l.length?l.reduce((a,t)=>a+t.net,0)/l.length:0}}
+function kpis(){const x=stats(),ch=S.spot-S.open;
+ $('kpis').innerHTML=[[f1(S.spot),`Nifty spot, ${ch>=0?'+':'−'}${f1(Math.abs(ch))} (${(ch/S.open*100).toFixed(2)}%)`],[inr(x.net),S.pos?`Net P&L, incl. ${inr(x.un)} open`:'Net P&L today'],[String(x.tr.length),`Trades, ${x.w.length} won ${x.l.length} lost`],[x.tr.length?Math.round(x.w.length/x.tr.length*100)+'%':'–','Win rate'],[x.l.length&&x.w.length?(x.w.reduce((a,t)=>a+t.net,0)/-x.l.reduce((a,t)=>a+t.net,0)).toFixed(2):'–',x.tr.length?`Profit factor, avg ${inr(x.aw)} / ${inr(x.al)}`:'Profit factor'],[inr(x.chg),'Charges paid']].map(([a,b])=>`<div class="kpi"><b>${a}</b><span>${b}</span></div>`).join('');
+ $('clk').textContent=(S.ended?'Closed ':'')+now();$('live').classList.toggle('paused',!S.run);$('run').textContent=S.ended?'Closed':S.run?'Pause':'Resume';$('run').disabled=S.ended;
+ document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.s===S.spd)))}
+function posCard(){const p=S.pos;
+ if(!p){$('pos').innerHTML=`<h3>Flat</h3><p class="pnl mu">No position</p><p class="why">${S.ended?'Session is over.':S.halt?'Daily loss limit reached, standing aside.':S.cool>0?`Cooling off ${S.cool} min after the last exit.`:'Waiting for an EMA 9/21 cross that agrees with VWAP and RSI.'}</p>`;return}
+ const pts=p.ltp-p.entry,span=p.tgt-p.stop,at=Math.max(0,Math.min(100,(p.ltp-p.stop)/span*100)),ent=(p.entry-p.stop)/span*100;
+ $('pos').innerHTML=`<h3>Long NIFTY ${p.k} ${p.type}</h3><p class="pnl ${cls(pts)}">${inr(pts*p.qty)}</p><div class="mu" style="font-size:14px">${sgn(pts)} pts on ${p.qty} qty, before charges</div>
+ <div class="meter"><i style="left:${ent}%"></i><b style="left:${at}%"></b></div><div class="ml"><span>${p.trail?'Trail':'Stop'} ${f2(p.stop)}</span><span>Target ${f2(p.tgt)}</span></div>
+ <dl class="rows"><dt>Entry, ${p.tin}</dt><dd>${f2(p.entry)}</dd><dt>Last (bid)</dt><dd>${f2(p.ltp)}</dd><dt>Peak</dt><dd>${f2(p.peak)}</dd><dt>Delta</dt><dd>${p.d.toFixed(2)}</dd><dt>Held</dt><dd>${p.bars} min</dd></dl><p class="why">${p.why}</p>`}
+function readCard(){const a=S.candles,c=a[a.length-1];
+ if(!c){$('read').innerHTML='<h3>Market read</h3><p class="why">First candle forming.</p>';return}
+ const g=c.e9-c.e21,v=S.spot-c.vw,bias=g>0&&v>0?'Bullish, CE side armed':g<0&&v<0?'Bearish, PE side armed':'Mixed, no clean setup';
+ $('read').innerHTML=`<h3>Market read</h3><dl class="rows"><dt>Bias</dt><dd><b class="${g>0&&v>0?'up':g<0&&v<0?'dn':''}">${bias}</b></dd><dt>EMA9 − EMA21</dt><dd class="${cls(g)}">${sgn(g)}</dd><dt>Spot − VWAP</dt><dd class="${cls(v)}">${sgn(v)}</dd><dt>RSI 14</dt><dd>${c.rsi.toFixed(1)}</dd><dt>ATM IV</dt><dd>${(S.iv*100).toFixed(1)}%</dd><dt>Next candle in</dt><dd>${(TPM-S.k)*5}s</dd></dl>`}
+function blotter(){const tr=S.trades.slice().reverse();
+ $('blT').textContent=`Trade blotter, ${S.trades.length} closed`;
+ $('bl').innerHTML=tr.length?tr.map(t=>`<tr><td data-l="#">${t.n}</td><td data-l="In">${t.tin}</td><td data-l="Out">${t.tout}</td><td data-l="Contract"><span class="tag ${t.type==='CE'?'up':'dn'}">${t.k} ${t.type}</span></td><td class="n" data-l="Qty">${t.qty}</td><td class="n" data-l="Entry">${f2(t.entry)}</td><td class="n" data-l="Exit">${f2(t.exit)}</td><td class="n ${cls(t.pts)}" data-l="Pts">${sgn(t.pts)}</td><td class="n" data-l="Charges">${inr(t.chg)}</td><td class="n ${cls(t.net)}" data-l="Net P&L"><b>${inr(t.net)}</b></td><td class="w" data-l="Why in, why out"><b>In:</b> ${t.why}<br><b>Out:</b> ${t.out}.</td></tr>`).join(''):`<tr><td colspan="11" class="mu">No closed trades yet. The first entry needs 21 minutes of data and a confirmed cross.</td></tr>`}
+function logList(){$('log').innerHTML=S.log.slice(0,250).map(e=>`<li class="k-${e.c}"><time>${e.t}</time><span>${e.m}</span></li>`).join('')}
+function nice(r){const raw=r/5,e=10**Math.floor(Math.log10(raw));return [1,2,2.5,5,10].map(m=>m*e).find(s=>s>=raw)}
+function drawChart(){const s=$('ch'),W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
+ const all=S.candles.concat([S.cur]),n=Math.max(20,Math.min(90,Math.floor((W-70)/9))),st=Math.max(0,all.length-n),vis=all.slice(st);
+ const L=6,Rm=W<520?56:66,T=12,B=26,pw=W-L-Rm,ph=H-T-B,sw=pw/n;
+ let hi=-Infinity,lo=Infinity;vis.forEach(c=>{hi=Math.max(hi,c.h);lo=Math.min(lo,c.l);[c.vw,c.e9,c.e21].forEach(v=>{if(v){hi=Math.max(hi,v);lo=Math.min(lo,v)}})});
+ const pad=Math.max(4,(hi-lo)*0.08);hi+=pad;lo-=pad;
+ const y=v=>T+(hi-v)/(hi-lo)*ph,x=i=>L+(i-st)*sw+sw/2;let o='';
+ const stp=nice(hi-lo);for(let v=Math.ceil(lo/stp)*stp;v<=hi;v+=stp)o+=`<line x1="${L}" x2="${L+pw}" y1="${y(v)}" y2="${y(v)}" stroke="var(--rule)"/><text x="${L+pw+6}" y="${y(v)+4}">${Math.round(v).toLocaleString('en-IN')}</text>`;
+ const ev=W<520?30:15;for(let i=st;i<all.length;i++)if(i%ev===0)o+=`<line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${T+ph}" stroke="var(--rule)" stroke-dasharray="2 4"/><text x="${x(i)}" y="${H-6}" text-anchor="${x(i)<30?'start':'middle'}">${hm(i)}</text>`;
+ const line=(key,col,dash)=>{const pts=vis.map((c,j)=>c[key]?`${x(st+j).toFixed(1)},${y(c[key]).toFixed(1)}`:'').filter(Boolean).join(' ');return pts?`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${dash?1.5:2}" ${dash?'stroke-dasharray="5 4"':''}/>`:''};
+ o+=line('vw','var(--mu)',1);
+ const bw=Math.max(1.5,sw*0.62);vis.forEach((c,j)=>{const X=x(st+j),u=c.c>=c.o,col=u?'var(--g)':'var(--r)',t=y(Math.max(c.o,c.c)),h=Math.max(1,Math.abs(y(c.o)-y(c.c)));o+=`<line x1="${X}" x2="${X}" y1="${y(c.h)}" y2="${y(c.l)}" stroke="${col}"/><rect x="${X-bw/2}" y="${t}" width="${bw}" height="${h}" fill="${col}"/>`});
+ o+=line('e21','var(--e21)')+line('e9','var(--e9)');
+ const tri=(X,Y,upw,col)=>`<path d="M${X-6} ${upw?Y+14:Y-14}L${X+6} ${upw?Y+14:Y-14}L${X} ${upw?Y+4:Y-4}Z" fill="${col}" stroke="var(--bg)" stroke-width="1.5"/>`;
+ S.trades.forEach(t=>{if(t.xi<st)return;const col=t.net>=0?'var(--g)':'var(--r)';
+  o+=`<line x1="${x(Math.max(t.ei,st))}" y1="${y(t.es)}" x2="${x(t.xi)}" y2="${y(t.xs)}" stroke="${col}" stroke-dasharray="3 3"/>`;
+  if(t.ei>=st)o+=tri(x(t.ei),y(t.es),t.type==='CE',t.type==='CE'?'var(--g)':'var(--r)');
+  o+=`<circle cx="${x(t.xi)}" cy="${y(t.xs)}" r="5" fill="var(--bg)" stroke="${col}" stroke-width="2.5"/>`});
+ const p=S.pos;if(p&&p.ei>=st)o+=`<line x1="${x(p.ei)}" y1="${y(p.es)}" x2="${x(all.length-1)}" y2="${y(S.spot)}" stroke="var(--ink)" stroke-dasharray="3 3"/>`+tri(x(p.ei),y(p.es),p.type==='CE',p.type==='CE'?'var(--g)':'var(--r)');
+ const Y=y(S.spot);o+=`<line x1="${L}" x2="${L+pw}" y1="${Y}" y2="${Y}" stroke="var(--ink)" stroke-width=".8" stroke-dasharray="1 3"/><rect x="${L+pw+1}" y="${Y-10}" width="${Rm-2}" height="20" rx="3" fill="var(--ink)"/><text x="${L+pw+5}" y="${Y+4}" style="fill:var(--bg);font-weight:600">${f1(S.spot)}</text>`;
+ s.innerHTML=o}
+function drawEq(){const s=$('eq'),W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
+ const pts=[0];S.trades.forEach(t=>pts.push(pts[pts.length-1]+t.net));
+ $('eqN').textContent=S.trades.length?`Cumulative net after each of ${S.trades.length} trades, ending at ${inr(pts[pts.length-1])}`:'Fills in as trades close.';
+ if(pts.length<2){s.innerHTML='';return}
+ const L=8,R=70,T=12,B=12,mx=Math.max(...pts,0),mn=Math.min(...pts,0),rg=(mx-mn)||1,X=i=>L+i/(pts.length-1)*(W-L-R),Yv=v=>T+(mx-v)/rg*(H-T-B),last=pts[pts.length-1],col=last>=0?'var(--g)':'var(--r)';
+ s.innerHTML=`<line x1="${L}" x2="${W-R}" y1="${Yv(0)}" y2="${Yv(0)}" stroke="var(--mu)" stroke-dasharray="3 3"/><text x="${W-R+6}" y="${Yv(0)+4}">₹0</text><polyline points="${pts.map((v,i)=>X(i).toFixed(1)+','+Yv(v).toFixed(1)).join(' ')}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round"/>${pts.map((v,i)=>i?`<circle cx="${X(i)}" cy="${Yv(v)}" r="3" fill="${col}"/>`:'').join('')}<text x="${W-R+6}" y="${Yv(last)+4}" style="fill:var(--ink);font-weight:600">${inr(last)}</text>`}
+function paint(){pend=false;kpis();posCard();readCard();drawChart();if(dT){blotter();drawEq();dT=false}if(dL){logList();dL=false}}
+const req=()=>{if(!pend){pend=true;requestAnimationFrame(paint)}};
+
+/* ---------- controls ---------- */
+const ids=['lots','sl','tgt','trig','gap','tbars','maxt','dll'];
+ids.forEach(k=>{$(k).value=P[k];$(k).addEventListener('change',e=>{const v=+e.target.value;if(v>0){P[k]=v;save()}else e.target.value=P[k]})});
+['vwapf','rsif'].forEach(k=>{$(k).checked=P[k];$(k).addEventListener('change',e=>{P[k]=e.target.checked;save()})});
+function save(){try{localStorage.setItem('nsc-set',JSON.stringify(P))}catch(e){}log(`Settings changed: ${P.lots} lots, SL ${P.sl}, target ${P.tgt}, trail +${P.trig}/${P.gap}, time stop ${P.tbars} min, cap ${P.maxt} trades, loss limit ${inr(P.dll)}, VWAP filter ${P.vwapf?'on':'off'}, RSI filter ${P.rsif?'on':'off'}.`,'info');req()}
+$('run').addEventListener('click',()=>{if(S.ended)return;S.run=!S.run;log(S.run?'Resumed.':'Paused by user.','info');req()});
+$('reset').addEventListener('click',()=>{newDay();dT=dL=true;req()});
+document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{S.spd=+b.dataset.s;req()}));
+$('cp').addEventListener('click',async()=>{const q=v=>`"${String(v).replace(/"/g,'""')}"`;
+ const csv=['n,in,out,strike,type,qty,entry,exit,pts,charges,net,entry_rationale,exit_reason'].concat(S.trades.map(t=>[t.n,t.tin,t.tout,t.k,t.type,t.qty,f2(t.entry),f2(t.exit),f2(t.pts),t.chg.toFixed(2),t.net.toFixed(2),q(t.why),q(t.out)].join(','))).join('\n');
+ try{await navigator.clipboard.writeText(csv);$('cpS').textContent=`Copied ${S.trades.length} rows`}catch(e){$('cpS').textContent='Clipboard blocked by the browser'}});
+
+const roC=new ResizeObserver(()=>drawChart());roC.observe($('ch'));
+const roE=new ResizeObserver(()=>drawEq());roE.observe($('eq'));
+function loop(){if(S.run&&!S.ended){tick();req()}setTimeout(loop,SPD[S.spd]||200)}
+function start(d){
+ if(d&&d.candles&&d.cur)S=d;else{newDay();for(let i=0;i<150*TPM;i++)tick();log('Fast-forwarded to mid-morning so the session opens with trades on the board. Running live from here.','info')}
+ dT=dL=true;paint();loop()}
+window.claude?.hot?.snapshot?.(()=>S);
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body></html>
