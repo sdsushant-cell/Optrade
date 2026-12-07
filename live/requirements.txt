@@ -1,0 +1,8 @@
+upstox-totp>=1.0.8
+upstox-python-sdk>=2.31.0
+fastapi>=0.115
+uvicorn[standard]>=0.30
+requests>=2.32
+websocket-client>=1.8
+protobuf>=4.25
+python-dotenv>=1.0

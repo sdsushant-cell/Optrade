@@ -1,0 +1,8 @@
+# secrets and runtime state for the live scalper
+live/.env
+live/.token.json
+live/settings.json
+live/logs/
+.venv/
+__pycache__/
+*.pyc

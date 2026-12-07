@@ -1,1 +1,20 @@
-# Optrade
+# Optrade: Nifty options scalper
+
+Paper-trading scalper for Nifty weekly options. Buys the ATM CE on a bullish EMA 9/21 cross and the ATM PE on a bearish one, only when price agrees with VWAP and RSI shows momentum. Exits on target, stop, trailing stop, time stop, opposite signal or the 15:15 square-off. Every entry, exit and skipped signal is logged with its reason.
+
+**No orders are ever sent to the broker.** Fills are simulated at the live bid/ask.
+
+## Two ways to run
+
+- **Simulator:** open `index.html` in a browser. It runs on a made-up price feed.
+- **Live data from Upstox:** run the server in `live/`. It logs in with TOTP ([batpool/upstox-totp](https://github.com/batpool/upstox-totp)), streams Nifty, Nifty futures and ATM option quotes over the Upstox V3 market feed, and serves the same UI at http://127.0.0.1:8000.
+
+## Live setup (Python 3.12+)
+
+1. In Upstox, enable TOTP (My Account > Security) and copy the text secret shown under the QR code.
+2. In the Upstox developer console, note the app's API key, secret and redirect URL.
+3. `cp live/.env.example live/.env` and fill it in. `.env` is git-ignored; never commit it.
+4. Run `live/run.sh` (macOS/Linux) or `live\run.bat` (Windows), then open http://127.0.0.1:8000.
+
+Trades go to `live/logs/<date>/trades.csv`; every decision to `live/logs/<date>/decisions.jsonl`.
+Strategy settings changed in the page are saved to `live/settings.json`.

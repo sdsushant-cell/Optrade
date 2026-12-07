@@ -14,6 +14,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e6f2ea);--mu:light-dark(#56655c,#94aa9d);--mist:light-dark(#eafaf2,#0d2119);--rule:light-dark(#d3e5da,#1e3a2c);--g:#00a862;--gt:light-dark(#00773f,#3fd68f);--r:light-dark(#cf2338,#ff6b7b);--bink:#03140b;--e9:light-dark(#0a5cff,#6fa0ff);--e21:light-dark(#a35a00,#ffb347)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3,.fig-n{font-family:"Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;margin:0}
@@ -90,11 +91,11 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
 </style></head><body>
 <header class="band top">
  <div class="hd">
-  <div><h1>Nifty options scalper</h1><p class="sub">ATM weekly options, EMA 9/21 crossover with VWAP and RSI confirmation. Paper trading on a simulated feed.</p></div>
+  <div><h1>Nifty options scalper</h1><p class="sub" id="sub">ATM weekly options, EMA 9/21 crossover with VWAP and RSI confirmation. Paper trading on a simulated feed.</p></div>
   <div class="ctl">
    <span class="live" id="live"><span class="dot"></span><span id="clk">09:15:00</span></span>
    <button class="pri" id="run" type="button">Pause</button>
-   <div class="seg" role="group" aria-label="Simulation speed"><button type="button" data-s="0" title="5× market time">5×</button><button type="button" data-s="1" title="25× market time">25×</button><button type="button" data-s="2" title="100× market time">100×</button></div>
+   <div class="seg" id="seg" role="group" aria-label="Simulation speed"><button type="button" data-s="0" title="5× market time">5×</button><button type="button" data-s="1" title="25× market time">25×</button><button type="button" data-s="2" title="100× market time">100×</button></div>
    <button type="button" id="reset">New session</button>
   </div>
  </div>
@@ -113,7 +114,7 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
   <div class="panel">
    <h3>Strategy settings</h3>
    <form id="set" onsubmit="return false">
-    <label>Lots (65 qty each)<input type="number" id="lots" min="1" max="20" step="1"></label>
+    <label>Lots (<span id="lotq">65</span> qty each)<input type="number" id="lots" min="1" max="20" step="1"></label>
     <label>Stop loss, premium pts<input type="number" id="sl" min="2" max="60" step="1"></label>
     <label>Target, premium pts<input type="number" id="tgt" min="2" max="100" step="1"></label>
     <label>Trail arms at +pts<input type="number" id="trig" min="2" max="80" step="1"></label>
@@ -121,6 +122,8 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
     <label>Time stop, minutes<input type="number" id="tbars" min="2" max="60" step="1"></label>
     <label>Max trades a day<input type="number" id="maxt" min="1" max="50" step="1"></label>
     <label>Daily loss limit, ₹<input type="number" id="dll" min="1000" max="500000" step="500"></label>
+    <label>Max bid-ask spread, pts<input type="number" id="maxspread" min="0.1" max="20" step="0.1"></label>
+    <label>&nbsp;</label>
     <label class="ck"><input type="checkbox" id="vwapf">VWAP filter</label>
     <label class="ck"><input type="checkbox" id="rsif">RSI filter</label>
    </form>
@@ -139,13 +142,15 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
  <div class="panel"><h3>Equity curve</h3><p class="note" id="eqN" style="margin-top:2px"></p><div class="efig"><svg id="eq" role="img" aria-label="Cumulative net P&L by trade"></svg></div></div>
 </section>
 
-<footer class="band foot">Simulated Nifty feed and paper fills only: no live market data, no broker connection, no real orders. Options priced with Black-Scholes (IV about 12.5%, 2 sessions to weekly expiry), fills at mid ±0.10, lot size 65. Charges estimated: ₹20 a leg brokerage, STT 0.1% on sell, exchange 0.035%, SEBI fee, stamp duty, 18% GST. Not investment advice.</footer>
+<footer class="band foot" id="foot">Simulated Nifty feed and paper fills only: no live market data, no broker connection, no real orders. Options priced with Black-Scholes (IV about 12.5%, 2 sessions to weekly expiry), fills at mid ±0.10, lot size 65. Charges estimated: ₹20 a leg brokerage, STT 0.1% on sell, exchange 0.035%, SEBI fee, stamp duty, 18% GST. Not investment advice.</footer>
 
 <script>
 {
 const $=id=>document.getElementById(id);
 const LOT=65,STEP=50,TPM=12,DAY=375,RATE=0.065,DTE=2,SPD=[1000,200,50];
-const DEF={lots:2,sl:12,tgt:20,trig:10,gap:6,tbars:8,maxt:12,dll:15000,vwapf:true,rsif:true};
+const DEF={lots:2,sl:12,tgt:20,trig:10,gap:6,tbars:8,maxt:12,dll:15000,maxspread:1.5,vwapf:true,rsif:true};
+let LIVE=false,lws=null;
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const P={...DEF};
 try{Object.assign(P,JSON.parse(localStorage.getItem('nsc-set')||'{}'))}catch(e){}
 let S=null,pend=false,dT=true,dL=true;
@@ -158,13 +163,13 @@ const inr=x=>(x<0?'−':'')+'₹'+Math.abs(Math.round(x)).toLocaleString('en-IN'
 const sgn=x=>(x>0?'+':x<0?'−':'')+Math.abs(x).toFixed(2);
 const cls=x=>x>0?'up':x<0?'dn':'';
 const clock=(m,k=0)=>{const s=33300+m*60+k*5;return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(v=>String(v).padStart(2,'0')).join(':')};
-const hm=m=>clock(m).slice(0,5);
-const now=()=>clock(S.candles.length,S.k);
+const hm=i=>{const c=S.candles[i]||S.cur;return clock(c&&c.m!=null?c.m:i).slice(0,5)};
+const now=()=>LIVE?S.clock:clock(S.candles.length,S.k);
 function Nc(x){const t=1/(1+0.2316419*Math.abs(x)),d=0.3989423*Math.exp(-x*x/2),p=d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p}
 function bs(type,s,k,iv){const T=(DTE+(DAY-(S.candles.length+S.k/TPM))/DAY)/252,v=iv+0.0004*Math.abs(k-s)/STEP,sq=v*Math.sqrt(T),d1=(Math.log(s/k)+(RATE+v*v/2)*T)/sq,d2=d1-sq;
  return type==='CE'?{p:s*Nc(d1)-k*Math.exp(-RATE*T)*Nc(d2),d:Nc(d1)}:{p:k*Math.exp(-RATE*T)*Nc(-d2)-s*Nc(-d1),d:Nc(d1)-1}}
 const mark=p=>{const o=bs(p.type,S.spot,p.k,S.iv);return{bid:r05(o.p-0.10),d:o.d}};
-function log(m,c){S.log.unshift({t:now(),m,c});if(S.log.length>600)S.log.pop();dL=true}
+function log(m,c,b=''){S.log.unshift({t:now(),b,m,c});if(S.log.length>600)S.log.pop();dL=true}
 
 function newDay(){const o=Math.round(26100+gauss()*120);
  S={spot:o,open:o,k:0,candles:[],cur:{o,h:o,l:o,c:o,v:0},pv:0,vv:0,ag:1,al:1,drift:0,iv:0.125,pos:null,trades:[],log:[],cool:0,halt:false,run:true,spd:1,ended:false,ls:0};
@@ -212,7 +217,7 @@ function enter(type,c){
  const k=Math.round(S.spot/STEP)*STEP,o=bs(type,S.spot,k,S.iv),fill=r05(o.p+0.10),qty=P.lots*LOT,st=r05(fill-P.sl),tg=r05(fill+P.tgt);
  const why=`EMA9 ${f1(c.e9)} crossed ${type==='CE'?'above':'below'} EMA21 ${f1(c.e21)}; spot ${f1(c.c)} is ${f1(Math.abs(c.c-c.vw))} pts ${type==='CE'?'above':'below'} VWAP ${f1(c.vw)}; RSI ${c.rsi.toFixed(0)} confirms momentum. Bought the ATM ${k} ${type} at ${f2(fill)} (delta ${o.d.toFixed(2)}, IV ${(S.iv*100).toFixed(1)}%). Risking ${P.sl} pts to ${f2(st)} for ${P.tgt} pts to ${f2(tg)}, ${(P.tgt/P.sl).toFixed(1)}R.`;
  S.pos={type,k,qty,entry:fill,stop:st,tgt:tg,peak:fill,trail:false,bars:0,ei:S.candles.length-1,es:c.c,tin:now(),d:o.d,ltp:fill,why};
- S.ls=st;log(`<b>BUY ${qty} NIFTY ${k} ${type} @ ${f2(fill)}.</b> ${why}`,'buy');
+ S.ls=st;log(why,'buy',`BUY ${qty} NIFTY ${k} ${type} @ ${f2(fill)}.`);
 }
 function manage(){
  const p=S.pos,mk=mark(p);p.ltp=mk.bid;p.d=mk.d;p.peak=Math.max(p.peak,mk.bid);
@@ -228,7 +233,7 @@ function exit(reason,code){
  const p=S.pos,px=mark(p).bid,pts=px-p.entry,b=p.entry*p.qty,s=px*p.qty,ex=0.0003503*(b+s),sebi=(b+s)*1e-6,chg=40+0.001*s+ex+sebi+0.00003*b+0.18*(40+ex+sebi);
  const t={n:S.trades.length+1,type:p.type,k:p.k,qty:p.qty,entry:p.entry,exit:px,pts,chg,net:pts*p.qty-chg,tin:p.tin,tout:now(),ei:p.ei,es:p.es,xi:S.candles.length,xs:S.spot,why:p.why,out:reason};
  S.trades.push(t);S.pos=null;S.cool=2;dT=true;
- log(`<b>SELL ${t.qty} NIFTY ${t.k} ${t.type} @ ${f2(px)}.</b> ${reason}. ${sgn(pts)} pts, net ${inr(t.net)} after ${inr(chg)} charges.`,t.net>=0?'win':'loss');
+ log(`${reason}. ${sgn(pts)} pts, net ${inr(t.net)} after ${inr(chg)} charges.`,t.net>=0?'win':'loss',`SELL ${t.qty} NIFTY ${t.k} ${t.type} @ ${f2(px)}.`);
  const day=S.trades.reduce((a,x)=>a+x.net,0);
  if(!S.halt&&day<=-P.dll){S.halt=true;log(`Daily loss limit hit at ${inr(day)}. No new entries for the rest of the session.`,'loss')}
 }
@@ -238,8 +243,10 @@ function endDay(){if(S.ended)return;if(S.pos)exit('Market closed','eod');S.ended
 /* ---------- rendering ---------- */
 function stats(){const tr=S.trades,w=tr.filter(t=>t.net>0),l=tr.filter(t=>t.net<=0),real=tr.reduce((a,t)=>a+t.net,0),un=S.pos?(S.pos.ltp-S.pos.entry)*S.pos.qty:0;
  return{tr,w,l,real,un,net:real+un,chg:tr.reduce((a,t)=>a+t.chg,0),aw:w.length?w.reduce((a,t)=>a+t.net,0)/w.length:0,al:l.length?l.reduce((a,t)=>a+t.net,0)/l.length:0}}
-function kpis(){const x=stats(),ch=S.spot-S.open;
- $('kpis').innerHTML=[[f1(S.spot),`Nifty spot, ${ch>=0?'+':'−'}${f1(Math.abs(ch))} (${(ch/S.open*100).toFixed(2)}%)`],[inr(x.net),S.pos?`Net P&L, incl. ${inr(x.un)} open`:'Net P&L today'],[String(x.tr.length),`Trades, ${x.w.length} won ${x.l.length} lost`],[x.tr.length?Math.round(x.w.length/x.tr.length*100)+'%':'–','Win rate'],[x.l.length&&x.w.length?(x.w.reduce((a,t)=>a+t.net,0)/-x.l.reduce((a,t)=>a+t.net,0)).toFixed(2):'–',x.tr.length?`Profit factor, avg ${inr(x.aw)} / ${inr(x.al)}`:'Profit factor'],[inr(x.chg),'Charges paid']].map(([a,b])=>`<div class="kpi"><b>${a}</b><span>${b}</span></div>`).join('');
+function kpis(){const x=stats(),ch=S.spot==null||S.open==null?0:S.spot-S.open;
+ if(LIVE&&S.lot)$('lotq').textContent=S.lot;
+ if(LIVE)$('sub').textContent=`${S.status||''}${S.expiry?`. Expiry ${S.expiry}, lot ${S.lot}`:''}${S.stale&&S.marketOpen?'. No index tick for 15s':''}${S.marketOpen===false?'. Market closed, waiting for 09:15 IST':''}. Paper trading on live Upstox data.`;
+ $('kpis').innerHTML=[[S.spot==null?'–':f1(S.spot),S.open?`Nifty spot, ${ch>=0?'+':'−'}${f1(Math.abs(ch))} (${(ch/S.open*100).toFixed(2)}%)`:'Nifty spot'],[inr(x.net),S.pos?`Net P&L, incl. ${inr(x.un)} open`:'Net P&L today'],[String(x.tr.length),`Trades, ${x.w.length} won ${x.l.length} lost`],[x.tr.length?Math.round(x.w.length/x.tr.length*100)+'%':'–','Win rate'],[x.l.length&&x.w.length?(x.w.reduce((a,t)=>a+t.net,0)/-x.l.reduce((a,t)=>a+t.net,0)).toFixed(2):'–',x.tr.length?`Profit factor, avg ${inr(x.aw)} / ${inr(x.al)}`:'Profit factor'],[inr(x.chg),'Charges paid']].map(([a,b])=>`<div class="kpi"><b>${a}</b><span>${b}</span></div>`).join('');
  $('clk').textContent=(S.ended?'Closed ':'')+now();$('live').classList.toggle('paused',!S.run);$('run').textContent=S.ended?'Closed':S.run?'Pause':'Resume';$('run').disabled=S.ended;
  document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.s===S.spd)))}
 function posCard(){const p=S.pos;
@@ -247,18 +254,19 @@ function posCard(){const p=S.pos;
  const pts=p.ltp-p.entry,span=p.tgt-p.stop,at=Math.max(0,Math.min(100,(p.ltp-p.stop)/span*100)),ent=(p.entry-p.stop)/span*100;
  $('pos').innerHTML=`<h3>Long NIFTY ${p.k} ${p.type}</h3><p class="pnl ${cls(pts)}">${inr(pts*p.qty)}</p><div class="mu" style="font-size:14px">${sgn(pts)} pts on ${p.qty} qty, before charges</div>
  <div class="meter"><i style="left:${ent}%"></i><b style="left:${at}%"></b></div><div class="ml"><span>${p.trail?'Trail':'Stop'} ${f2(p.stop)}</span><span>Target ${f2(p.tgt)}</span></div>
- <dl class="rows"><dt>Entry, ${p.tin}</dt><dd>${f2(p.entry)}</dd><dt>Last (bid)</dt><dd>${f2(p.ltp)}</dd><dt>Peak</dt><dd>${f2(p.peak)}</dd><dt>Delta</dt><dd>${p.d.toFixed(2)}</dd><dt>Held</dt><dd>${p.bars} min</dd></dl><p class="why">${p.why}</p>`}
+ <dl class="rows"><dt>Entry, ${p.tin}</dt><dd>${f2(p.entry)}</dd><dt>Last (bid)</dt><dd>${f2(p.ltp)}</dd><dt>Peak</dt><dd>${f2(p.peak)}</dd><dt>Delta</dt><dd>${p.d.toFixed(2)}</dd><dt>Held</dt><dd>${p.bars} min</dd></dl><p class="why">${esc(p.why)}</p>`}
 function readCard(){const a=S.candles,c=a[a.length-1];
  if(!c){$('read').innerHTML='<h3>Market read</h3><p class="why">First candle forming.</p>';return}
  const g=c.e9-c.e21,v=S.spot-c.vw,bias=g>0&&v>0?'Bullish, CE side armed':g<0&&v<0?'Bearish, PE side armed':'Mixed, no clean setup';
- $('read').innerHTML=`<h3>Market read</h3><dl class="rows"><dt>Bias</dt><dd><b class="${g>0&&v>0?'up':g<0&&v<0?'dn':''}">${bias}</b></dd><dt>EMA9 − EMA21</dt><dd class="${cls(g)}">${sgn(g)}</dd><dt>Spot − VWAP</dt><dd class="${cls(v)}">${sgn(v)}</dd><dt>RSI 14</dt><dd>${c.rsi.toFixed(1)}</dd><dt>ATM IV</dt><dd>${(S.iv*100).toFixed(1)}%</dd><dt>Next candle in</dt><dd>${(TPM-S.k)*5}s</dd></dl>`}
+ $('read').innerHTML=`<h3>Market read</h3><dl class="rows"><dt>Bias</dt><dd><b class="${g>0&&v>0?'up':g<0&&v<0?'dn':''}">${bias}</b></dd><dt>EMA9 − EMA21</dt><dd class="${cls(g)}">${sgn(g)}</dd><dt>Spot − VWAP</dt><dd class="${cls(v)}">${sgn(v)}</dd><dt>RSI 14</dt><dd>${c.rsi.toFixed(1)}</dd><dt>ATM IV</dt><dd>${S.iv==null?'–':LIVE?S.iv.toFixed(1):(S.iv*100).toFixed(1)}%</dd><dt>Next candle in</dt><dd>${LIVE?S.nextIn:(TPM-S.k)*5}s</dd></dl>`}
 function blotter(){const tr=S.trades.slice().reverse();
  $('blT').textContent=`Trade blotter, ${S.trades.length} closed`;
- $('bl').innerHTML=tr.length?tr.map(t=>`<tr><td data-l="#">${t.n}</td><td data-l="In">${t.tin}</td><td data-l="Out">${t.tout}</td><td data-l="Contract"><span class="tag ${t.type==='CE'?'up':'dn'}">${t.k} ${t.type}</span></td><td class="n" data-l="Qty">${t.qty}</td><td class="n" data-l="Entry">${f2(t.entry)}</td><td class="n" data-l="Exit">${f2(t.exit)}</td><td class="n ${cls(t.pts)}" data-l="Pts">${sgn(t.pts)}</td><td class="n" data-l="Charges">${inr(t.chg)}</td><td class="n ${cls(t.net)}" data-l="Net P&L"><b>${inr(t.net)}</b></td><td class="w" data-l="Why in, why out"><b>In:</b> ${t.why}<br><b>Out:</b> ${t.out}.</td></tr>`).join(''):`<tr><td colspan="11" class="mu">No closed trades yet. The first entry needs 21 minutes of data and a confirmed cross.</td></tr>`}
-function logList(){$('log').innerHTML=S.log.slice(0,250).map(e=>`<li class="k-${e.c}"><time>${e.t}</time><span>${e.m}</span></li>`).join('')}
+ $('bl').innerHTML=tr.length?tr.map(t=>`<tr><td data-l="#">${t.n}</td><td data-l="In">${t.tin}</td><td data-l="Out">${t.tout}</td><td data-l="Contract"><span class="tag ${t.type==='CE'?'up':'dn'}">${t.k} ${t.type}</span></td><td class="n" data-l="Qty">${t.qty}</td><td class="n" data-l="Entry">${f2(t.entry)}</td><td class="n" data-l="Exit">${f2(t.exit)}</td><td class="n ${cls(t.pts)}" data-l="Pts">${sgn(t.pts)}</td><td class="n" data-l="Charges">${inr(t.chg)}</td><td class="n ${cls(t.net)}" data-l="Net P&L"><b>${inr(t.net)}</b></td><td class="w" data-l="Why in, why out"><b>In:</b> ${esc(t.why)}<br><b>Out:</b> ${esc(t.out)}.</td></tr>`).join(''):`<tr><td colspan="11" class="mu">No closed trades yet. The first entry needs 21 minutes of data and a confirmed cross.</td></tr>`}
+function logList(){$('log').innerHTML=S.log.slice(0,250).map(e=>`<li class="k-${e.c}"><time>${esc(e.t)}</time><span>${e.b?`<b>${esc(e.b)}</b> `:''}${esc(e.m)}</span></li>`).join('')}
 function nice(r){const raw=r/5,e=10**Math.floor(Math.log10(raw));return [1,2,2.5,5,10].map(m=>m*e).find(s=>s>=raw)}
 function drawChart(){const s=$('ch'),W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
- const all=S.candles.concat([S.cur]),n=Math.max(20,Math.min(90,Math.floor((W-70)/9))),st=Math.max(0,all.length-n),vis=all.slice(st);
+ const all=S.cur?S.candles.concat([S.cur]):S.candles.slice();if(!all.length||S.spot==null){s.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle">${LIVE?'Waiting for Upstox data':''}</text>`;return}
+ const n=Math.max(20,Math.min(90,Math.floor((W-70)/9))),st=Math.max(0,all.length-n),vis=all.slice(st);
  const L=6,Rm=W<520?56:66,T=12,B=26,pw=W-L-Rm,ph=H-T-B,sw=pw/n;
  let hi=-Infinity,lo=Infinity;vis.forEach(c=>{hi=Math.max(hi,c.h);lo=Math.min(lo,c.l);[c.vw,c.e9,c.e21].forEach(v=>{if(v){hi=Math.max(hi,v);lo=Math.min(lo,v)}})});
  const pad=Math.max(4,(hi-lo)*0.08);hi+=pad;lo-=pad;
@@ -287,22 +295,36 @@ function paint(){pend=false;kpis();posCard();readCard();drawChart();if(dT){blott
 const req=()=>{if(!pend){pend=true;requestAnimationFrame(paint)}};
 
 /* ---------- controls ---------- */
-const ids=['lots','sl','tgt','trig','gap','tbars','maxt','dll'];
+const ids=['lots','sl','tgt','trig','gap','tbars','maxt','dll','maxspread'];
 ids.forEach(k=>{$(k).value=P[k];$(k).addEventListener('change',e=>{const v=+e.target.value;if(v>0){P[k]=v;save()}else e.target.value=P[k]})});
 ['vwapf','rsif'].forEach(k=>{$(k).checked=P[k];$(k).addEventListener('change',e=>{P[k]=e.target.checked;save()})});
-function save(){try{localStorage.setItem('nsc-set',JSON.stringify(P))}catch(e){}log(`Settings changed: ${P.lots} lots, SL ${P.sl}, target ${P.tgt}, trail +${P.trig}/${P.gap}, time stop ${P.tbars} min, cap ${P.maxt} trades, loss limit ${inr(P.dll)}, VWAP filter ${P.vwapf?'on':'off'}, RSI filter ${P.rsif?'on':'off'}.`,'info');req()}
-$('run').addEventListener('click',()=>{if(S.ended)return;S.run=!S.run;log(S.run?'Resumed.':'Paused by user.','info');req()});
+function save(){if(LIVE){fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(P)}).catch(()=>{});return}try{localStorage.setItem('nsc-set',JSON.stringify(P))}catch(e){}log(`Settings changed: ${P.lots} lots, SL ${P.sl}, target ${P.tgt}, trail +${P.trig}/${P.gap}, time stop ${P.tbars} min, cap ${P.maxt} trades, loss limit ${inr(P.dll)}, VWAP filter ${P.vwapf?'on':'off'}, RSI filter ${P.rsif?'on':'off'}.`,'info');req()}
+$('run').addEventListener('click',()=>{if(S.ended)return;if(LIVE){fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run:!S.run})}).catch(()=>{});return}S.run=!S.run;log(S.run?'Resumed.':'Paused by user.','info');req()});
 $('reset').addEventListener('click',()=>{newDay();dT=dL=true;req()});
 document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{S.spd=+b.dataset.s;req()}));
 $('cp').addEventListener('click',async()=>{const q=v=>`"${String(v).replace(/"/g,'""')}"`;
  const csv=['n,in,out,strike,type,qty,entry,exit,pts,charges,net,entry_rationale,exit_reason'].concat(S.trades.map(t=>[t.n,t.tin,t.tout,t.k,t.type,t.qty,f2(t.entry),f2(t.exit),f2(t.pts),t.chg.toFixed(2),t.net.toFixed(2),q(t.why),q(t.out)].join(','))).join('\n');
  try{await navigator.clipboard.writeText(csv);$('cpS').textContent=`Copied ${S.trades.length} rows`}catch(e){$('cpS').textContent='Clipboard blocked by the browser'}});
 
-const roC=new ResizeObserver(()=>drawChart());roC.observe($('ch'));
-const roE=new ResizeObserver(()=>drawEq());roE.observe($('eq'));
-function loop(){if(S.run&&!S.ended){tick();req()}setTimeout(loop,SPD[S.spd]||200)}
+const roC=new ResizeObserver(()=>{if(S)drawChart()});roC.observe($('ch'));
+const roE=new ResizeObserver(()=>{if(S)drawEq()});roE.observe($('eq'));
+function loop(){if(LIVE)return;if(S.run&&!S.ended){tick();req()}setTimeout(loop,SPD[S.spd]||200)}
+function goLive(){LIVE=true;$('seg').hidden=true;$('reset').hidden=true;
+ $('foot').textContent='Live market data from Upstox, paper fills only: no order is ever sent to the broker. Entries fill at the live ask, exits at the live bid. VWAP is the Nifty futures VWAP shifted by the live basis. Charges estimated: ₹20 a leg brokerage, STT 0.1% on sell, exchange 0.035%, SEBI fee, stamp duty, 18% GST. Trades and decisions are also written to the logs folder. Not investment advice.';
+ let synced=false;
+ const open=()=>{lws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
+  lws.onmessage=ev=>{let d;try{d=JSON.parse(ev.data)}catch(e){return}
+   const nt=d.trades.length!==(S?.trades?.length??-1),nl=(d.log[0]?.t+d.log[0]?.m)!==(S?.log?.[0]?.t+S?.log?.[0]?.m);
+   S=d;if(nt)dT=true;if(nl)dL=true;
+   if(!synced&&d.settings&&d.settings.lots){synced=true;Object.assign(P,d.settings);ids.forEach(k=>{$(k).value=P[k]});['vwapf','rsif'].forEach(k=>{$(k).checked=P[k]})}
+   req()};
+  lws.onclose=()=>{if(S){S.status='Disconnected from the local server, retrying';req()}setTimeout(open,2000)}};
+ open()}
 function start(d){
- if(d&&d.candles&&d.cur)S=d;else{newDay();for(let i=0;i<150*TPM;i++)tick();log('Fast-forwarded to mid-morning so the session opens with trades on the board. Running live from here.','info')}
+ if(!/^https?:$/.test(location.protocol))return sim(d);
+ fetch('/api/state',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.live){S=j;dT=dL=true;goLive();paint()}else sim(d)}).catch(()=>sim(d))}
+function sim(d){
+ if(d&&d.candles&&d.cur&&!d.live)S=d;else{newDay();for(let i=0;i<150*TPM;i++)tick();log('Fast-forwarded to mid-morning so the session opens with trades on the board. Running live from here.','info')}
  dT=dL=true;paint();loop()}
 window.claude?.hot?.snapshot?.(()=>S);
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
