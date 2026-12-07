@@ -1,7 +1,7 @@
 # Fly.io app for the live Nifty scalper (paper trading only).
 # Deployed by .github/workflows/fly-deploy.yml; secrets are set there from GitHub secrets.
 app = 'optrade-scalper-88w3q'
-primary_region = 'bom'   # Mumbai, closest to NSE
+primary_region = 'sin'   # Singapore: nearest Fly region to NSE (Mumbai is not offered)
 
 [build]
   dockerfile = 'Dockerfile'
