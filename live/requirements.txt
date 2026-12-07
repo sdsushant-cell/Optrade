@@ -7,3 +7,4 @@ websocket-client>=1.8
 protobuf>=4.25
 python-dotenv>=1.0
 python-multipart>=0.0.9
+tzdata>=2024.1

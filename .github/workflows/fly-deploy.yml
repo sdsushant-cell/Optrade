@@ -1,0 +1,62 @@
+name: Deploy scalper to Fly.io
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, claude/options-scalping-tool-ui-2sffab]
+    paths: ['live/**', 'index.html', 'Dockerfile', 'fly.toml', '.github/workflows/fly-deploy.yml']
+
+concurrency: fly-deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      UPSTOX_USERNAME: ${{ secrets.UPSTOX_USERNAME }}
+      UPSTOX_PASSWORD: ${{ secrets.UPSTOX_PASSWORD }}
+      UPSTOX_PIN_CODE: ${{ secrets.UPSTOX_PIN_CODE }}
+      UPSTOX_TOTP_SECRET: ${{ secrets.UPSTOX_TOTP_SECRET }}
+      UPSTOX_CLIENT_ID: ${{ secrets.UPSTOX_CLIENT_ID }}
+      UPSTOX_CLIENT_SECRET: ${{ secrets.UPSTOX_CLIENT_SECRET }}
+      UPSTOX_REDIRECT_URI: ${{ secrets.UPSTOX_REDIRECT_URI }}
+      DASHBOARD_PASSWORD: ${{ secrets.DASHBOARD_PASSWORD }}
+      FLY_ORG: ${{ vars.FLY_ORG || 'personal' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check that every secret is set
+        run: |
+          missing=""
+          for v in FLY_API_TOKEN UPSTOX_USERNAME UPSTOX_PASSWORD UPSTOX_PIN_CODE UPSTOX_TOTP_SECRET UPSTOX_CLIENT_ID UPSTOX_CLIENT_SECRET UPSTOX_REDIRECT_URI DASHBOARD_PASSWORD; do
+            [ -n "${!v}" ] || missing="$missing $v"
+          done
+          if [ -n "$missing" ]; then echo "::error::Add these repository secrets (Settings > Secrets and variables > Actions):$missing"; exit 1; fi
+          if [ ${#DASHBOARD_PASSWORD} -lt 10 ]; then echo "::error::DASHBOARD_PASSWORD must be at least 10 characters"; exit 1; fi
+
+      - name: Install flyctl
+        run: |
+          curl -fsSL https://fly.io/install.sh | sh
+          echo "$HOME/.fly/bin" >> "$GITHUB_PATH"
+
+      - name: Create the app and its volume (first run only)
+        run: |
+          APP=$(sed -n "s/^app = '\(.*\)'/\1/p" fly.toml)
+          REGION=$(sed -n "s/^primary_region = '\([a-z]*\)'.*/\1/p" fly.toml)
+          echo "APP=$APP" >> "$GITHUB_ENV"
+          flyctl status --app "$APP" >/dev/null 2>&1 || flyctl apps create "$APP" --org "$FLY_ORG"
+          flyctl volumes list --app "$APP" --json | grep -q '"optrade_data"' || flyctl volumes create optrade_data --app "$APP" --region "$REGION" --size 1 --yes
+
+      - name: Set app secrets
+        run: |
+          {
+            for v in UPSTOX_USERNAME UPSTOX_PASSWORD UPSTOX_PIN_CODE UPSTOX_TOTP_SECRET UPSTOX_CLIENT_ID UPSTOX_CLIENT_SECRET UPSTOX_REDIRECT_URI DASHBOARD_PASSWORD; do
+              printf '%s=%s\n' "$v" "${!v}"
+            done
+          } | flyctl secrets import --app "$APP" --stage
+
+      - name: Deploy
+        run: flyctl deploy --app "$APP" --remote-only --ha=false --wait-timeout 300
+
+      - name: Show the URL
+        run: echo "::notice::Live at https://$APP.fly.dev"
