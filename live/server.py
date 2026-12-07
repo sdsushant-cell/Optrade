@@ -6,6 +6,8 @@ and paper-trades the scalping strategy. No orders are ever placed.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import hmac
 import datetime as dt
 import json
 import logging
@@ -17,17 +19,21 @@ from pathlib import Path
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
 from engine import DAY_MIN, IST, Engine, minute_of
 from upstox import INDEX_KEY, Feed, Rest, get_token, nifty_contracts, parse, to_minute_candles
 
 HERE = Path(__file__).resolve().parent
 ENV = HERE / ".env"
-SETTINGS = HERE / "settings.json"
-LOGDIR = HERE / "logs"
-load_dotenv(ENV)
+load_dotenv(ENV)                      # optional: on a cloud host the same values come from environment variables
+DATA = Path(os.getenv("DATA_DIR", str(HERE)))
+DATA.mkdir(parents=True, exist_ok=True)
+SETTINGS = DATA / "settings.json"
+LOGDIR = DATA / "logs"
+PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")
+SESSION = hashlib.sha256((PASSWORD + os.getenv("UPSTOX_CLIENT_SECRET", "") + "optrade").encode()).hexdigest()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("scalper")
 
@@ -151,7 +157,47 @@ async def lifespan(app):
     yield
 
 
-api = FastAPI(lifespan=lifespan)
+api = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+def authed(cookies) -> bool:
+    return not PASSWORD or hmac.compare_digest(cookies.get("optrade", ""), SESSION)
+
+
+@api.middleware("http")
+async def guard(request: Request, call_next):
+    if request.url.path in ("/login", "/healthz") or authed(request.cookies):
+        return await call_next(request)
+    if request.url.path.startswith("/api/"):
+        return JSONResponse({"error": "login required"}, 401)
+    return RedirectResponse("/login", 303)
+
+
+LOGIN = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Nifty Options Scalper</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#00a862;font:16px Inter,system-ui,sans-serif;color:#03140b}
+form{background:#fff;padding:28px;border-radius:12px;width:min(340px,90vw);display:grid;gap:12px}h1{margin:0;font-size:26px}
+input,button{font:16px inherit;min-height:44px;border-radius:8px;padding:0 12px}input{border:1px solid #b9d5c4}button{border:0;background:#03140b;color:#eafaf2;font-weight:600}p{margin:0;color:#cf2338}</style></head>
+<body><form method="post" action="/login"><h1>Nifty options scalper</h1><label for="pw">Password</label><input id="pw" name="password" type="password" autofocus autocomplete="current-password">%s<button>Open dashboard</button></form></body></html>"""
+
+
+@api.get("/login")
+def login_page():
+    return HTMLResponse(LOGIN % "")
+
+
+@api.post("/login")
+def login(password: str = Form("")):
+    if PASSWORD and hmac.compare_digest(password.encode(), PASSWORD.encode()):
+        r = RedirectResponse("/", 303)
+        r.set_cookie("optrade", SESSION, max_age=30 * 86400, httponly=True, samesite="strict", secure=os.getenv("COOKIE_SECURE", "1") == "1")
+        return r
+    time.sleep(1)
+    return HTMLResponse(LOGIN % "<p>Wrong password.</p>", 401)
+
+
+@api.get("/healthz")
+def healthz():
+    return {"ok": True, "status": A.status}
 
 
 def state():
@@ -195,6 +241,9 @@ def trades_csv():
 
 @api.websocket("/ws")
 async def ws(sock: WebSocket):
+    if not authed(sock.cookies):
+        await sock.close(code=4401)
+        return
     await sock.accept()
     try:
         while True:
@@ -205,4 +254,7 @@ async def ws(sock: WebSocket):
 
 
 if __name__ == "__main__":
-    uvicorn.run(api, host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "8000")), log_level="warning")
+    host = os.getenv("HOST", "127.0.0.1")
+    if host not in ("127.0.0.1", "localhost") and len(PASSWORD) < 10:
+        raise SystemExit("Set DASHBOARD_PASSWORD (10+ characters) before exposing the dashboard beyond this machine.")
+    uvicorn.run(api, host=host, port=int(os.getenv("PORT", "8000")), log_level="warning")

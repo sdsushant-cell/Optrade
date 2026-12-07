@@ -318,7 +318,7 @@ function goLive(){LIVE=true;$('seg').hidden=true;$('reset').hidden=true;
    S=d;if(nt)dT=true;if(nl)dL=true;
    if(!synced&&d.settings&&d.settings.lots){synced=true;Object.assign(P,d.settings);ids.forEach(k=>{$(k).value=P[k]});['vwapf','rsif'].forEach(k=>{$(k).checked=P[k]})}
    req()};
-  lws.onclose=()=>{if(S){S.status='Disconnected from the local server, retrying';req()}setTimeout(open,2000)}};
+  lws.onclose=ev=>{if(ev.code===4401){location.href='/login';return}if(S){S.status='Disconnected from the local server, retrying';req()}setTimeout(open,2000)}};
  open()}
 function start(d){
  if(!/^https?:$/.test(location.protocol))return sim(d);

@@ -1,0 +1,7 @@
+.git
+live/.env
+live/.token.json
+live/settings.json
+live/logs
+live/.venv
+**/__pycache__

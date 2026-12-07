@@ -5,6 +5,7 @@ import datetime as dt
 import gzip
 import json
 import logging
+import os
 import threading
 import time
 import uuid
@@ -23,7 +24,7 @@ API = "https://api.upstox.com"
 INDEX_KEY = "NSE_INDEX|Nifty 50"
 INSTRUMENTS_URL = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
 HERE = Path(__file__).resolve().parent
-TOKEN_FILE = HERE / ".token.json"
+TOKEN_FILE = Path(os.getenv("DATA_DIR", str(HERE))) / ".token.json"
 log = logging.getLogger("upstox")
 
 
