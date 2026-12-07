@@ -60,3 +60,13 @@ jobs:
 
       - name: Show the URL
         run: echo "::notice::Live at https://$APP.fly.dev"
+
+      - name: Check the app after start-up (health endpoint only, nothing behind the login)
+        run: |
+          for i in $(seq 1 18); do
+            s=$(curl -fsS "https://$APP.fly.dev/healthz" || true)
+            echo "$s"
+            case "$s" in *Starting*|*Logging*|*Loading*|"") sleep 10;; *) break;; esac
+          done
+          case "$s" in *Error*) echo "::warning::App started but reports: $s";; *) echo "::notice::App status: $s";; esac
+          flyctl logs --app "$APP" --no-tail 2>&1 | grep -E "INFO|WARNING|ERROR|Error|Traceback|raise|Exception" | grep -viE "logged in to upstox as" | tail -30 || true
