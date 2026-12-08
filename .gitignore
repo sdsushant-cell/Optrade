@@ -6,3 +6,7 @@ live/logs/
 .venv/
 __pycache__/
 *.pyc
+live/logs-us/
+live/logs-in/
+live/settings_us.json
+live/settings_in.json
