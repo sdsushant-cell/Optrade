@@ -48,6 +48,18 @@ tbody tr.pick:hover{background:var(--mist)}
 tbody tr[aria-selected=true]{background:color-mix(in srgb,var(--g) 14%,var(--bg))}
 .sym{font-weight:600}
 .tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:10px;border:1px solid var(--rule);white-space:nowrap}
+.tag.c{background:color-mix(in srgb,var(--g) 18%,var(--bg))}
+textarea{font:15px/1.45 Inter,sans-serif;width:100%;min-height:96px;padding:10px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical}
+textarea.code{font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;min-height:260px}
+.bt{border-color:var(--ink)}.bt.pri{background:var(--ink);color:var(--bg)}
+.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:10px}
+.warn{border-left:4px solid var(--e21);padding:8px 12px;background:var(--mist);font-size:14px;margin:10px 0}
+.err{color:var(--r);font-weight:600}
+.ex{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.ex button{min-height:34px;font-size:13px;font-weight:500;border-color:var(--rule);padding:0 10px;text-align:left}
+.mk{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));border-top:2px solid var(--ink);margin:12px 0}
+.mk div{padding:8px 10px 6px 0}.mk b{display:block;font:700 22px/1.1 "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}.mk span{font-size:13px;color:var(--mu)}
+details summary{cursor:pointer;font-weight:600;min-height:32px}
 .tag.b{background:color-mix(in srgb,var(--e9) 14%,var(--bg))}.tag.p{background:color-mix(in srgb,var(--e21) 16%,var(--bg))}
 .empty{color:var(--mu);padding:14px 8px}
 .two{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:start}
@@ -98,11 +110,43 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
  <div class="scroll tall"><table><thead><tr><th>Stock</th><th>Setup</th><th class="nw">Entered</th><th class="n">Entry</th><th class="n">Last</th><th class="n">Return</th><th class="n">P&amp;L</th><th class="n">Stop</th><th class="n">Target</th><th class="n">Days</th><th>Why</th></tr></thead><tbody id="act"></tbody></table></div>
 </section>
 
+<section class="band" style="padding-top:0" id="bld">
+ <div class="sec"><h2>Build a strategy in plain English</h2><span class="note">Claude turns your description into rules; vectorbt backtests them on every stock.</span></div>
+ <label for="nl" class="note" style="display:block;margin:0 0 6px">Describe the setup: when to buy, and when to sell if you have a view.</label>
+ <textarea id="nl" maxlength="4000" placeholder="e.g. Buy when the 20-day EMA crosses above the 50-day EMA, RSI is between 50 and 65 and volume is above its 20-day average. Stop 6% below entry, target 15%, exit after 30 sessions."></textarea>
+ <div class="ex" id="exs"><button type="button">Buy on a 52-week-high close with volume twice the 20-day average; 8% stop, 20% target</button><button type="button">Buy when 2-day RSI crosses above 10 while price is above the 200-day average; sell when the close is above the 5-day average or after 10 days, 5% stop</button><button type="button">MACD crosses above its signal line below zero, close above the 50-day average; trail 7%</button><button type="button">Close above the upper Bollinger band (20, 2) with ADX above 25; stop 2 ATR, target 5 ATR</button></div>
+ <div class="row"><button type="button" class="bt pri" id="nlGo">Build and backtest</button><span class="note" id="nlS" aria-live="polite" style="margin:0"></span></div>
+ <div id="res" hidden>
+  <h3 id="rN" style="margin-top:18px"></h3>
+  <p id="rSum" style="margin:6px 0 0"></p>
+  <p class="note" id="rDesc"></p>
+  <div class="warn" id="rUns" hidden></div>
+  <div class="mk" id="rK"></div>
+  <div class="row" style="margin-top:0"><button type="button" class="bt pri" id="rSave">Save to the daily scan</button><span class="note" id="rSS" style="margin:0"></span></div>
+  <div class="two" style="margin-top:16px">
+   <div>
+    <h3 style="font-size:16px">Matches today</h3>
+    <div class="scroll" style="max-height:300px"><table><thead><tr><th>Stock</th><th class="n">Close</th><th class="n">Stop</th><th class="n">Target</th><th class="n">Qty</th><th>Why</th></tr></thead><tbody id="rSig"></tbody></table></div>
+    <div class="flt" style="margin-top:16px"><h3 style="font-size:16px;margin-right:8px">Past trades</h3><label><input type="checkbox" id="rW" checked>Profitable only</label><span class="note" id="rTN" style="margin:0"></span></div>
+    <div class="scroll tall"><table><thead><tr><th>Stock</th><th class="nw">Entry</th><th class="n">Entry</th><th class="nw">Exit</th><th class="n">Exit</th><th>Result</th><th class="n">Days</th><th class="n">Return</th><th class="n">P&amp;L</th></tr></thead><tbody id="rTr"></tbody></table></div>
+   </div>
+   <div class="panel"><h3 style="font-size:16px">Where it worked best</h3><div id="rBest"></div><h3 style="font-size:16px;margin-top:14px">And worst</h3><div id="rWorst"></div><p class="note">Stocks with 3 or more trades, by average return.</p></div>
+  </div>
+ </div>
+ <details style="margin-top:16px"><summary>Edit the rules directly (JSON)</summary>
+  <p class="note">The exact rules the backtest runs. Edit and run them; no API key is needed for this. Available indicators are listed under <a href="/api/swing/strategy/language" target="_blank" rel="noopener">the strategy language</a>.</p>
+  <label for="js" class="vh" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Strategy JSON</label>
+  <textarea id="js" class="code" spellcheck="false"></textarea>
+  <div class="row"><button type="button" class="bt" id="jsGo">Run these rules</button><button type="button" class="bt" id="jsB1">Load Breakout</button><button type="button" class="bt" id="jsB2">Load Pullback</button></div>
+ </details>
+ <div id="svd"></div>
+</section>
+
 <section class="band" style="padding-top:0">
  <div class="sec"><h2>Past trades</h2><a href="/api/swing/trades.csv" download>Download all as CSV</a></div>
  <div class="flt">
   <label><input type="checkbox" id="fw" checked>Profitable only</label>
-  <label>Setup <select id="fs"><option value="">All</option><option>Breakout</option><option>Pullback</option></select></label>
+  <label>Setup <select id="fs"><option value="">All</option></select></label>
   <label>Sort <select id="fo"><option value="d">Newest first</option><option value="r">Best return</option><option value="w">Worst return</option></select></label>
   <label><span class="vh" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Stock</span><input type="search" id="fq" placeholder="Filter by stock"></label>
   <span class="note" id="pN" style="margin:0"></span>
@@ -111,7 +155,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
  <button type="button" class="more" id="more" hidden>Show more</button>
 </section>
 
-<footer class="band foot" id="foot">Daily candles from Upstox; today's candle is provisional until the 15:30 close. Long only, cash stocks. Entry at the next session's open; stop 2 × ATR(14) below entry; target 4 × ATR above (2R); stop moves to entry once the close is 2 ATR in profit; exit after 20 sessions otherwise. Gaps through a level fill at the open; if a day touches both stop and target the stop is assumed. Returns are after 0.25% round-trip costs. Past results are a backtest on the stocks in the index today, which flatters them (survivorship). No orders are placed. Not investment advice.</footer>
+<footer class="band foot" id="foot">Daily candles from Upstox; today's candle is provisional until the 15:30 close. Backtests run in vectorbt across every stock at once. Long only, cash stocks. Trades enter at the signal day's close; stops and targets are checked from the next session on daily highs and lows; a gap through a level fills at the open, and if a day touches both, the stop is assumed. Built-in setups: stop 2 × ATR(14), target 4 × ATR (2R), stop to entry once a close is 2 ATR in profit, exit after 20 sessions. Returns are after 0.25% round-trip costs. Past results are a backtest on the stocks in the index today, which flatters them (survivorship). No orders are placed. Not investment advice.</footer>
 
 <script>
 const $=id=>document.getElementById(id);
@@ -121,7 +165,7 @@ const f2=x=>x==null?'–':Number(x).toLocaleString('en-IN',{minimumFractionDigit
 const pc=(x,d=1)=>x==null?'–':(x>0?'+':x<0?'−':'')+Math.abs(x).toFixed(d)+'%';
 const cls=x=>x>0?'up':x<0?'dn':'';
 const dfmt=d=>d?new Date(d+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'2-digit'}):'–';
-const RES={target:'Target',target_gap:'Target (gap)',stop:'Stop',stop_gap:'Stop (gap)',breakeven:'Breakeven stop',time:'20-day exit'};
+const RES={target:'Target',target_gap:'Target (gap)',stop:'Stop',stop_gap:'Stop (gap)',breakeven:'Breakeven stop',breakeven_gap:'Breakeven (gap)',time:'Time exit',signal:'Exit rule',trail:'Trailing stop',other:'Other'};
 let S={},T=[],SEL=localStorage.getItem('sw-sel')||'',shown=100,CAP=+localStorage.getItem('sw-cap')||100000,lastUp='';
 $('cap').value=CAP;
 $('cap').addEventListener('change',()=>{CAP=Math.max(1000,+$('cap').value||100000);localStorage.setItem('sw-cap',CAP);render();past()});
@@ -132,7 +176,7 @@ async function load(){
  if(S.updated&&S.updated!==lastUp){lastUp=S.updated;try{T=await (await fetch('/api/swing/trades')).json()}catch(e){T=[]}past();if(!SEL&&S.signals&&S.signals.length)SEL=S.signals[0].sym;if(!SEL&&T.length)SEL=T[0].sym;chart()}
 }
 function hist(h){if(!h||!h.n)return '<span class="mu">no past trades</span>';return `${h.n} trade${h.n>1?'s':''}, ${h.win_pct.toFixed(0)}% won, <span class="${cls(h.avg_ret)}">${pc(h.avg_ret)}</span> avg`}
-function tag(s){return `<span class="tag ${s==='Breakout'?'b':'p'}">${esc(s)}</span>`}
+function tag(s){return `<span class="tag ${s==='Breakout'?'b':s==='Pullback'?'p':'c'}">${esc(s)}</span>`}
 function row(sym){return `class="pick" data-s="${esc(sym)}" tabindex="0"${sym===SEL?' aria-selected="true"':''}`}
 function render(){
  const a=S.setups&&S.setups.All||{};
@@ -142,11 +186,13 @@ function render(){
  $('kpis').innerHTML=k.map(([v,l])=>`<div class="kpi"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
  const sg=S.signals||[];
  $('sigN').textContent=sg.length?`Buy at the next open if it is near the close; stop and target are shown from today's close and move with the actual entry. Ranked by how this setup has done on the same stock. Qty fits ₹${CAP.toLocaleString('en-IN')}.`:'';
- $('sig').innerHTML=sg.length?sg.map(s=>`<tr ${row(s.sym)}><td><span class="sym">${esc(s.sym)}</span><br><span class="mu" style="font-size:12px">${esc(s.name)}</span></td><td>${tag(s.setup)}</td><td class="n">${f2(s.close)}</td><td class="n ${cls(s.chg_pct)}">${pc(s.chg_pct)}</td><td class="n">${f2(s.stop)}</td><td class="n">${f2(s.tgt)}</td><td class="n">${pc(-s.risk_pct)}</td><td class="n">${Math.floor(CAP/s.close)}</td><td class="n">${s.rsi.toFixed(0)}</td><td class="n">${s.volx?s.volx.toFixed(1)+'×':'–'}</td><td class="n">${hist(s.hist)}</td><td class="w">${esc(s.why)}</td></tr>`).join(''):`<tr><td colspan="12" class="empty">${S.scanned?'No stock closed on a setup today.':esc(S.status||'Scanning…')}</td></tr>`;
+ $('sig').innerHTML=sg.length?sg.map(s=>`<tr ${row(s.sym)}><td><span class="sym">${esc(s.sym)}</span><br><span class="mu" style="font-size:12px">${esc(s.name)}</span></td><td>${tag(s.setup)}</td><td class="n">${f2(s.close)}</td><td class="n ${cls(s.chg_pct)}">${pc(s.chg_pct)}</td><td class="n">${f2(s.stop)}</td><td class="n">${f2(s.tgt)}</td><td class="n">${s.risk_pct==null?'–':pc(-s.risk_pct)}</td><td class="n">${Math.floor(CAP/s.close)}</td><td class="n">${s.rsi==null?'–':s.rsi.toFixed(0)}</td><td class="n">${s.volx?s.volx.toFixed(1)+'×':'–'}</td><td class="n">${hist(s.hist)}</td><td class="w">${esc(s.why)}</td></tr>`).join(''):`<tr><td colspan="12" class="empty">${S.scanned?'No stock closed on a setup today.':esc(S.status||'Scanning…')}</td></tr>`;
  const ac=S.active||[];
  $('act').innerHTML=ac.length?ac.map(t=>`<tr ${row(t.sym)}><td class="sym">${esc(t.sym)}</td><td>${tag(t.setup)}</td><td class="nw">${dfmt(t.entry_date)}</td><td class="n">${f2(t.entry)}</td><td class="n">${f2(t.last)}</td><td class="n ${cls(t.ret_pct)}">${pc(t.ret_pct)}</td><td class="n ${cls(t.ret_pct)}">${inr(CAP*t.ret_pct/100)}</td><td class="n">${f2(t.stop)}${t.be?' <span class="mu">(breakeven)</span>':''}</td><td class="n">${f2(t.tgt)}</td><td class="n">${t.days}</td><td class="w">${esc(t.why)}</td></tr>`).join(''):`<tr><td colspan="11" class="empty">${S.scanned?'None open.':'–'}</td></tr>`;
  const st=S.setups||{};
- $('ss').innerHTML=['Breakout','Pullback','All'].map(n=>{const x=st[n]||{};return `<h3 style="margin-top:14px;font-size:16px">${n==='All'?'Both setups':n}</h3>`+(x.n?`<dl class="rows"><dt>Trades</dt><dd>${x.n}</dd><dt>Won</dt><dd>${x.win_pct.toFixed(0)}%</dd><dt>Average return</dt><dd class="${cls(x.avg_ret)}">${pc(x.avg_ret,2)}</dd><dt>Average R</dt><dd>${x.avg_r.toFixed(2)}</dd><dt>Profit factor</dt><dd>${x.pf?x.pf.toFixed(2):'–'}</dd><dt>Average hold</dt><dd>${x.avg_days.toFixed(1)} sessions</dd><dt>Best / worst</dt><dd><span class="up">${pc(x.best)}</span> / <span class="dn">${pc(x.worst)}</span></dd></dl>`:'<p class="note">No trades yet.</p>')}).join('')+'<p class="note">Returns are per trade on the capital put in, after costs. R is the result in units of the initial risk (entry to stop).</p>';
+ const sn=Object.keys(st).filter(k=>k!=='All');
+ const fsv=$('fs').value;$('fs').innerHTML='<option value="">All</option>'+sn.map(k=>`<option${k===fsv?' selected':''}>${esc(k)}</option>`).join('');
+ $('ss').innerHTML=sn.concat(['All']).map(n=>{const x=st[n]||{};return `<h3 style="margin-top:14px;font-size:16px">${n==='All'?'All setups':esc(n)}${x.builtin===false?' <span class="tag c">custom</span>':''}</h3>`+(x.n?`<dl class="rows"><dt>Trades</dt><dd>${x.n}</dd><dt>Won</dt><dd>${x.win_pct.toFixed(0)}%</dd><dt>Average return</dt><dd class="${cls(x.avg_ret)}">${pc(x.avg_ret,2)}</dd><dt>Average R</dt><dd>${x.avg_r==null?'–':x.avg_r.toFixed(2)}</dd><dt>Profit factor</dt><dd>${x.pf?x.pf.toFixed(2):'–'}</dd><dt>Average hold</dt><dd>${x.avg_days.toFixed(1)} sessions</dd><dt>Best / worst</dt><dd><span class="up">${pc(x.best)}</span> / <span class="dn">${pc(x.worst)}</span></dd></dl>`:'<p class="note">No trades yet.</p>')}).join('')+'<p class="note">Returns are per trade on the capital put in, after costs. R is the result in units of the initial risk (entry to stop).</p>';
  $('rs').disabled=!S.scanned;
 }
 function past(){
@@ -155,7 +201,7 @@ function past(){
  if(o==='r')a=a.slice().sort((x,y)=>y.ret_pct-x.ret_pct);else if(o==='w')a=a.slice().sort((x,y)=>x.ret_pct-y.ret_pct);
  const tot=a.reduce((z,t)=>z+t.ret_pct,0);
  $('pN').textContent=T.length?`${a.length} of ${T.length} trades, ${inr(CAP*tot/100)} in total at ${inr(CAP)} a trade`:'';
- $('past').innerHTML=a.length?a.slice(0,shown).map(t=>`<tr ${row(t.sym)}><td class="sym">${esc(t.sym)}</td><td>${tag(t.setup)}</td><td class="nw">${dfmt(t.signal_date)}</td><td class="nw">${dfmt(t.entry_date)}</td><td class="n">${f2(t.entry)}</td><td class="nw">${dfmt(t.exit_date)}</td><td class="n">${f2(t.exit)}</td><td class="nw">${RES[t.exit_code]||esc(t.exit_code)}</td><td class="n">${t.days}</td><td class="n ${cls(t.ret_pct)}">${pc(t.ret_pct)}</td><td class="n ${cls(t.ret_pct)}">${inr(CAP*t.ret_pct/100)}</td><td class="n">${t.r.toFixed(1)}</td><td class="w">${esc(t.why)} <b>Out:</b> ${esc(t.exit_why)}. Best ${pc(t.mfe_pct)}, worst ${pc(t.mae_pct)} while held.</td></tr>`).join(''):`<tr><td colspan="13" class="empty">${T.length?'No trades match these filters.':esc(S.status||'Scanning…')}</td></tr>`;
+ $('past').innerHTML=a.length?a.slice(0,shown).map(t=>`<tr ${row(t.sym)}><td class="sym">${esc(t.sym)}</td><td>${tag(t.setup)}</td><td class="nw">${dfmt(t.signal_date)}</td><td class="nw">${dfmt(t.entry_date)}</td><td class="n">${f2(t.entry)}</td><td class="nw">${dfmt(t.exit_date)}</td><td class="n">${f2(t.exit)}</td><td class="nw">${RES[t.exit_code]||esc(t.exit_code)}</td><td class="n">${t.days}</td><td class="n ${cls(t.ret_pct)}">${pc(t.ret_pct)}</td><td class="n ${cls(t.ret_pct)}">${inr(CAP*t.ret_pct/100)}</td><td class="n">${t.r==null?'–':t.r.toFixed(1)}</td><td class="w">${esc(t.why)} <b>Out:</b> ${esc(t.exit_why)}. Best ${pc(t.mfe_pct)}, worst ${pc(t.mae_pct)} while held.</td></tr>`).join(''):`<tr><td colspan="13" class="empty">${T.length?'No trades match these filters.':esc(S.status||'Scanning…')}</td></tr>`;
  $('more').hidden=a.length<=shown;
 }
 ['fw','fs','fo'].forEach(id=>$(id).addEventListener('change',()=>{shown=100;past()}));
@@ -198,6 +244,49 @@ function draw(){
  svg.innerHTML=g;
 }
 new ResizeObserver(()=>C&&draw()).observe($('ch'));
+// ---------- strategy builder ----------
+let R=null,RTEXT='';
+const post=async(u,b)=>{const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json().catch(()=>({error:'Unexpected answer from the server'}));if(!r.ok)throw new Error(j.error||('Error '+r.status));return j};
+$('exs').addEventListener('click',e=>{const b=e.target.closest('button');if(b){$('nl').value=b.textContent;$('nl').focus()}});
+async function build(kind){
+ const go=kind==='nl'?$('nlGo'):$('jsGo');go.disabled=true;$('nlS').className='note';
+ $('nlS').textContent=kind==='nl'?'Claude is writing the rules, then vectorbt backtests them…':'Backtesting…';
+ try{
+  if(kind==='nl'){const t=$('nl').value.trim();if(t.length<8)throw new Error('Describe the setup in a sentence or two');RTEXT=t;R=await post('/api/swing/strategy/parse',{text:t})}
+  else{let spec;try{spec=JSON.parse($('js').value)}catch(e){throw new Error('The JSON does not parse: '+e.message)}R=await post('/api/swing/strategy/test',{spec})}
+  $('js').value=JSON.stringify(R.spec,null,1);showR();$('nlS').textContent=`Backtested ${R.stocks} stocks in ${R.seconds}s.`;$('res').scrollIntoView({behavior:'smooth',block:'start'});
+ }catch(e){$('nlS').className='note err';$('nlS').textContent=e.message}
+ go.disabled=false;
+}
+function showR(){
+ const x=R.stats||{},sp=R.spec;$('res').hidden=false;$('rSS').textContent='';
+ $('rN').textContent=sp.name;$('rSum').textContent=sp.summary||'';$('rDesc').textContent='Rules as run: '+R.description;
+ $('rUns').hidden=!sp.unsupported;$('rUns').textContent=sp.unsupported?'Not included: '+sp.unsupported:'';
+ const k=[[x.n??0,'past trades'],[x.n?x.win_pct.toFixed(0)+'%':'–','won'],[x.n?pc(x.avg_ret,2):'–','average per trade'],[x.pf?x.pf.toFixed(2):'–','profit factor'],[x.n?x.avg_days.toFixed(1):'–','sessions held'],[x.n?inr(CAP*x.avg_ret/100*x.n):'–',`total at ${inr(CAP)} a trade`],[R.signals.length,'matches today'],[R.active.length,'still open']];
+ $('rK').innerHTML=k.map(([v,l])=>`<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+ $('rSig').innerHTML=R.signals.length?R.signals.map(s=>`<tr ${row(s.sym)}><td class="sym">${esc(s.sym)}</td><td class="n">${f2(s.close)}</td><td class="n">${f2(s.stop)}</td><td class="n">${f2(s.tgt)}</td><td class="n">${Math.floor(CAP/s.close)}</td><td class="w">${esc(s.why)}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">No stock matches on the latest candle.</td></tr>';
+ const lst=a=>a.length?'<dl class="rows">'+a.map(b=>`<dt>${esc(b.sym)} <span class="mu">${b.n} trades, ${b.win_pct.toFixed(0)}% won</span></dt><dd class="${cls(b.avg_ret)}">${pc(b.avg_ret)}</dd>`).join('')+'</dl>':'<p class="note">Not enough trades per stock.</p>';
+ $('rBest').innerHTML=lst(R.best||[]);$('rWorst').innerHTML=lst(R.worst||[]);rTrades();
+}
+function rTrades(){
+ if(!R)return;const w=$('rW').checked,a=R.trades.filter(t=>!w||t.ret_pct>0);
+ $('rTN').textContent=`${a.length} of ${R.ntrades}${R.ntrades>R.trades.length?' (latest '+R.trades.length+' kept)':''}`;
+ $('rTr').innerHTML=a.length?a.slice(0,300).map(t=>`<tr ${row(t.sym)}><td class="sym">${esc(t.sym)}</td><td class="nw">${dfmt(t.entry_date)}</td><td class="n">${f2(t.entry)}</td><td class="nw">${dfmt(t.exit_date)}</td><td class="n">${f2(t.exit)}</td><td class="nw" title="${esc(t.exit_why)}">${RES[t.exit_code]||esc(t.exit_code)}</td><td class="n">${t.days}</td><td class="n ${cls(t.ret_pct)}">${pc(t.ret_pct)}</td><td class="n ${cls(t.ret_pct)}">${inr(CAP*t.ret_pct/100)}</td></tr>`).join(''):'<tr><td colspan="9" class="empty">No trades.</td></tr>';
+}
+$('rW').addEventListener('change',rTrades);
+$('nlGo').addEventListener('click',()=>build('nl'));
+$('jsGo').addEventListener('click',()=>build('js'));
+$('nl').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))build('nl')});
+let LANG=null;
+async function loadB(i){if(!LANG)LANG=await (await fetch('/api/swing/strategy/language')).json();const b={...LANG.builtins[i]};delete b.builtin;b.name=b.name+' copy';$('js').value=JSON.stringify(b,null,1)}
+$('jsB1').addEventListener('click',()=>loadB(0));$('jsB2').addEventListener('click',()=>loadB(1));
+$('rSave').addEventListener('click',async()=>{try{await post('/api/swing/strategy/save',{spec:R.spec,text:RTEXT});$('rSS').textContent='Saved. It runs in every scan from now on; the tables above update after the next scan (a minute or so).';setTimeout(load,20000)}catch(e){$('rSS').className='note err';$('rSS').textContent=e.message}});
+function saved(){
+ const a=S.saved||[];
+ $('svd').innerHTML=a.length?'<h3 style="font-size:16px;margin-top:18px">Saved strategies</h3><div class="scroll"><table><thead><tr><th>Name</th><th>Rules</th><th></th></tr></thead><tbody>'+a.map(x=>`<tr><td class="sym nw">${esc(x.name)}</td><td class="w">${esc(x.summary||x.description)}${x.text?`<br><span class="mu">You wrote: “${esc(x.text)}”</span>`:''}</td><td><button type="button" class="bt" data-del="${esc(x.name)}" style="min-height:36px">Delete</button></td></tr>`).join('')+'</tbody></table></div>':'';
+}
+$('svd').addEventListener('click',async e=>{const b=e.target.closest('[data-del]');if(!b)return;if(!confirm(`Delete ${b.dataset.del}?`))return;await post('/api/swing/strategy/delete',{name:b.dataset.del}).catch(()=>{});setTimeout(load,15000);b.closest('tr').remove()});
+const _render=render;render=function(){_render();saved()};
 load();setInterval(load,60000);
 </script>
 </body></html>

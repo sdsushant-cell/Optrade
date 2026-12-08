@@ -6,10 +6,9 @@ Rules (long only, cash stocks; India does not allow overnight short positions in
   Pullback  uptrend (close > SMA200, SMA50 > SMA200, EMA20 > SMA50); in the 3 sessions before, price dipped to
             within 1% of the 20-day EMA or RSI fell below 45; today it closes above the previous high and the EMA20,
             with RSI 45-70: the dip is being bought.
-Trade plan: buy at the next session's open; stop 2 x ATR(14) below entry; target 4 x ATR above (2R); once the close
-is 2 ATR in profit the stop moves to entry; exit at the close after 20 sessions if neither is hit. A gap through the
-stop or target fills at the open. If one day's range touches both, the stop is assumed to come first.
-Costs: 0.25% of the entry value per round trip (STT on delivery both ways, exchange, stamp duty, GST).
+Trade plan: buy at the signal day's close; stop 2 x ATR(14) below; target 4 x ATR above (2R); once a close is 2 ATR in
+profit the stop moves to entry; exit at the close after 20 sessions if neither is hit. Backtests run in vectorbt on every
+stock at once (see strategy.py), for these two setups and for any saved custom strategy.
 """
 from __future__ import annotations
 
@@ -25,6 +24,7 @@ from urllib.parse import quote
 
 import requests
 
+import strategy as st
 from engine import IST
 
 log = logging.getLogger("swing")
@@ -35,8 +35,7 @@ UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, 
       "Accept": "text/csv,*/*"}
 YEARS = 3                  # history fetched; the first ~200 sessions only warm up the 200-day average
 WARM = 200
-STOP_ATR, TGT_ATR, BE_ATR, MAX_DAYS, COST_PCT = 2.0, 4.0, 2.0, 20, 0.25
-RULES = {"stop_atr": STOP_ATR, "target_atr": TGT_ATR, "breakeven_atr": BE_ATR, "max_days": MAX_DAYS, "cost_pct": COST_PCT}
+START = 60                 # sessions of history before the first backtest trade, for the indicators to settle
 
 
 # ---------- universe ----------
@@ -70,139 +69,14 @@ def _parse_n200(text: str) -> list[dict]:
     return out
 
 
-# ---------- indicators ----------
-def indicators(b: list[list]) -> dict:
-    """b: [[date, o, h, l, c, v]] oldest first."""
-    n = len(b)
-    c = [x[4] for x in b]
-    h = [x[2] for x in b]
-    l = [x[3] for x in b]
-    v = [x[5] for x in b]
-
-    def sma(a, k):
-        out, s = [None] * n, 0.0
-        for i in range(n):
-            s += a[i]
-            if i >= k:
-                s -= a[i - k]
-            if i >= k - 1:
-                out[i] = s / k
-        return out
-
-    ema = [None] * n
-    for i in range(n):
-        ema[i] = c[i] if i == 0 else c[i] * 2 / 21 + ema[i - 1] * 19 / 21
-    rsi, atr = [None] * n, [None] * n
-    ag = al = tr_avg = 0.0
-    for i in range(1, n):
-        ch = c[i] - c[i - 1]
-        tr = max(h[i] - l[i], abs(h[i] - c[i - 1]), abs(l[i] - c[i - 1]))
-        if i <= 14:
-            ag += max(ch, 0) / 14
-            al += max(-ch, 0) / 14
-            tr_avg += tr / 14
-        else:
-            ag = (ag * 13 + max(ch, 0)) / 14
-            al = (al * 13 + max(-ch, 0)) / 14
-            tr_avg = (tr_avg * 13 + tr) / 14
-        if i >= 14:
-            rsi[i] = 100 - 100 / (1 + ag / al) if al else 100.0
-            atr[i] = tr_avg
-    hh55 = [None] * n
-    for i in range(55, n):
-        hh55[i] = max(h[i - 55:i])
-    return {"c": c, "h": h, "l": l, "v": v, "o": [x[1] for x in b], "d": [x[0] for x in b],
-            "sma50": sma(c, 50), "sma200": sma(c, 200), "ema20": ema, "rsi": rsi, "atr": atr, "vol20": sma(v, 20), "hh55": hh55}
+def pd_index(b):
+    import pandas as pd
+    return pd.to_datetime([r[0] for r in b])
 
 
-def setup_at(x: dict, i: int) -> tuple[str, str] | None:
-    """(setup name, rationale) if a setup closes on bar i."""
-    if i < WARM or x["sma200"][i] is None or x["atr"][i] is None or x["rsi"][i] is None:
-        return None
-    c, s50, s200, e20, r = x["c"][i], x["sma50"][i], x["sma200"][i], x["ema20"][i], x["rsi"][i]
-    if not (c > s200 and s50 > s200):
-        return None
-    trend = f"close {c:,.2f} above the 200-day average {s200:,.2f} with the 50-day {s50:,.2f} above it"
-    vavg = x["vol20"][i - 1]
-    if x["hh55"][i] and c > x["hh55"][i] and vavg and x["v"][i] >= 1.5 * vavg and r < 80:
-        return "Breakout", (f"Closed at {c:,.2f}, above the 55-session high of {x['hh55'][i]:,.2f}, on {x['v'][i] / vavg:.1f}x the 20-day average volume; "
-                            f"{trend}; RSI {r:.0f}.")
-    if e20 > s50 and c > e20 and c > x["h"][i - 1] and 45 <= r <= 70:
-        lows = min(x["l"][i - 3:i])
-        e_prev = min(x["ema20"][i - 3:i])
-        rmin = min(rr for rr in x["rsi"][i - 3:i] if rr is not None)
-        if lows <= e_prev * 1.01 or rmin < 45:
-            dip = (f"dipped to {lows:,.2f}, within 1% of the 20-day EMA" if lows <= e_prev * 1.01 else f"RSI dipped to {rmin:.0f}")
-            return "Pullback", (f"Uptrend pullback: in the last 3 sessions price {dip}; today it closed at {c:,.2f}, above yesterday's high "
-                                f"{x['h'][i - 1]:,.2f} and the 20-day EMA {e20:,.2f}, RSI {r:.0f} turning up; {trend}.")
-    return None
-
-
-def backtest(sym: str, name: str, x: dict) -> tuple[list[dict], dict | None, dict | None]:
-    """Closed trades, the still-open trade (if any) and a signal on the last bar (if any)."""
-    n = len(x["c"])
-    trades, pos = [], None
-    for i in range(WARM, n):
-        o, h, l, c = x["o"][i], x["h"][i], x["l"][i], x["c"][i]
-        if pos and i >= pos["i"]:            # the entry bar itself can hit the stop or target
-            pos["days"] += 1
-            pos["mfe"] = max(pos["mfe"], h)
-            pos["mae"] = min(pos["mae"], l)
-            out = None
-            if o <= pos["stop"]:
-                out = (o, "stop_gap", f"opened at {o:,.2f}, below the {pos['stop']:,.2f} stop")
-            elif l <= pos["stop"]:
-                out = (pos["stop"], "breakeven" if pos["be"] else "stop", f"low {l:,.2f} hit the {'breakeven ' if pos['be'] else ''}stop {pos['stop']:,.2f}")
-            elif o >= pos["tgt"]:
-                out = (o, "target_gap", f"opened at {o:,.2f}, above the {pos['tgt']:,.2f} target")
-            elif h >= pos["tgt"]:
-                out = (pos["tgt"], "target", f"high {h:,.2f} reached the {pos['tgt']:,.2f} target")
-            elif pos["days"] >= MAX_DAYS:
-                out = (c, "time", f"{MAX_DAYS} sessions without hitting stop or target, closed at {c:,.2f}")
-            if out:
-                px, code, why = out
-                ret = (px / pos["entry"] - 1) * 100 - COST_PCT
-                trades.append({**{k: pos[k] for k in ("sym", "name", "setup", "signal_date", "entry_date", "entry", "stop0", "tgt", "atr", "why", "rsi")},
-                               "exit_date": x["d"][i], "exit": px, "exit_code": code, "exit_why": why, "days": pos["days"],
-                               "ret_pct": ret, "r": (px - pos["entry"]) / (pos["entry"] - pos["stop0"]),
-                               "mfe_pct": (pos["mfe"] / pos["entry"] - 1) * 100, "mae_pct": (pos["mae"] / pos["entry"] - 1) * 100})
-                pos = None
-            elif not pos["be"] and c >= pos["entry"] + BE_ATR * pos["atr"]:
-                pos["be"], pos["stop"] = True, pos["entry"]
-        if pos:
-            continue
-        s = setup_at(x, i)
-        if not s:
-            continue
-        a = x["atr"][i]
-        if i == n - 1:
-            sig = {"sym": sym, "name": name, "setup": s[0], "why": s[1], "date": x["d"][i], "close": c, "atr": a, "rsi": x["rsi"][i],
-                   "stop": c - STOP_ATR * a, "tgt": c + TGT_ATR * a, "risk_pct": STOP_ATR * a / c * 100,
-                   "volx": x["v"][i] / x["vol20"][i - 1] if x["vol20"][i - 1] else None,
-                   "chg_pct": (c / x["c"][i - 1] - 1) * 100, "sma50": x["sma50"][i], "sma200": x["sma200"][i], "ema20": x["ema20"][i]}
-            return trades, None, sig
-        e = x["o"][i + 1]
-        pos = {"sym": sym, "name": name, "setup": s[0], "why": s[1], "signal_date": x["d"][i], "entry_date": x["d"][i + 1], "i": i + 1,
-               "entry": e, "stop": e - STOP_ATR * a, "stop0": e - STOP_ATR * a, "tgt": e + TGT_ATR * a, "atr": a, "rsi": x["rsi"][i],
-               "days": 0, "be": False, "mfe": e, "mae": e}
-    active = None
-    if pos:
-        last = x["c"][-1]
-        active = {k: pos[k] for k in ("sym", "name", "setup", "signal_date", "entry_date", "entry", "stop", "stop0", "tgt", "atr", "why", "days", "be")}
-        active.update({"last": last, "ret_pct": (last / pos["entry"] - 1) * 100, "r": (last - pos["entry"]) / (pos["entry"] - pos["stop0"])})
-    return trades, active, None
-
-
-def stats(trades: list[dict]) -> dict:
-    n = len(trades)
-    if not n:
-        return {"n": 0}
-    wins = [t for t in trades if t["ret_pct"] > 0]
-    gw = sum(t["ret_pct"] for t in wins)
-    gl = -sum(t["ret_pct"] for t in trades if t["ret_pct"] <= 0)
-    return {"n": n, "win_pct": len(wins) / n * 100, "avg_ret": sum(t["ret_pct"] for t in trades) / n, "avg_r": sum(t["r"] for t in trades) / n,
-            "pf": gw / gl if gl else None, "avg_days": sum(t["days"] for t in trades) / n,
-            "best": max(t["ret_pct"] for t in trades), "worst": min(t["ret_pct"] for t in trades)}
+def col(frame, sym, idx):
+    v = frame[sym].reindex(idx).tolist()
+    return [None if x != x else round(x, 4) for x in v]
 
 
 # ---------- scanner ----------
@@ -225,6 +99,9 @@ class Scanner:
         self.saved_for = None
         self.kick = threading.Event()
         self.thread = None
+        self.panel: st.Panel | None = None
+        self.run_lock = threading.Lock()          # one vectorbt run at a time (the panel's indicator cache is shared)
+        self.saved_path = data / "strategies.json"
 
     def start(self, rest, fallback):
         """Called on every (daily) login with a fresh REST client. fallback() lists stocks to use without the Nifty 200 list."""
@@ -321,40 +198,108 @@ class Scanner:
                 elif b[-1][0] < today:
                     b.append(row)
 
+    # ---------- strategies ----------
+    def saved(self) -> list[dict]:
+        try:
+            return json.loads(self.saved_path.read_text(encoding="utf-8")) if self.saved_path.exists() else []
+        except ValueError:
+            return []
+
+    def strategies(self) -> list[dict]:
+        return [st.validate(x) | {"builtin": True} for x in st.BUILTINS] + [x | {"builtin": False} for x in self.saved()]
+
+    def save_strategy(self, spec: dict, text: str = "") -> dict:
+        s = st.validate(spec)
+        if s["name"].lower() in {b["name"].lower() for b in st.BUILTINS}:
+            raise st.SpecError(f"{s['name']} is a built-in setup's name; choose another")
+        s["text"] = text[:2000]
+        s["saved"] = dt.datetime.now(IST).strftime("%Y-%m-%d %H:%M")
+        keep = [x for x in self.saved() if x["name"].lower() != s["name"].lower()]
+        if len(keep) >= 12:
+            raise st.SpecError("Up to 12 custom strategies can be saved; delete one first")
+        self.saved_path.write_text(json.dumps(keep + [s], indent=1), encoding="utf-8")
+        self.kick.set()                           # rescan with it
+        return s
+
+    def delete_strategy(self, name: str) -> bool:
+        a = self.saved()
+        keep = [x for x in a if x["name"] != name]
+        self.saved_path.write_text(json.dumps(keep, indent=1), encoding="utf-8")
+        self.kick.set()
+        return len(keep) < len(a)
+
+    def try_strategy(self, spec: dict) -> dict:
+        """Backtest one spec on the loaded history without saving it."""
+        s = st.validate(spec)
+        if not self.panel:
+            raise st.SpecError("Daily candles are still loading; try again in a minute")
+        names = {u["sym"]: u.get("name", u["sym"]) for u in self.universe}
+        with self.run_lock:
+            t0 = time.time()
+            r = st.run(self.panel, s, start=self.panel.index[min(START, len(self.panel.index) - 1)])
+            secs = time.time() - t0
+        for t in r["trades"] + r["active"] + r["signals"]:
+            t["name"] = names.get(t["sym"], t["sym"])
+        r["trades"].sort(key=lambda t: t["exit_date"], reverse=True)
+        per = {}
+        for t in r["trades"]:
+            per.setdefault(t["sym"], []).append(t)
+        best = sorted(((k, st.stats(v)) for k, v in per.items() if len(v) >= 3), key=lambda kv: kv[1]["avg_ret"], reverse=True)
+        return {"spec": s, "description": st.describe(s), "stats": st.stats(r["trades"]), "signals": r["signals"], "active": r["active"],
+                "trades": r["trades"][:3000], "ntrades": len(r["trades"]), "seconds": round(secs, 2), "stocks": len(self.panel.columns),
+                "best": [{"sym": k, **v} for k, v in best[:10]], "worst": [{"sym": k, **v} for k, v in best[-10:][::-1]]}
+
     def _compute(self, now: dt.datetime):
-        names = {u["sym"]: u for u in self.universe}
-        trades, active, signals, charts = [], [], [], {}
+        names = {u["sym"]: u.get("name", u["sym"]) for u in self.universe}
+        self._set(f"Backtesting {len(self.bars)} stocks with vectorbt")
+        panel = st.Panel(self.bars)
+        start = panel.index[min(START, len(panel.index) - 1)]
+        trades, active, signals, setups, errors = [], [], [], {}, []
+        strats = self.strategies()
+        t0 = time.time()
+        with self.run_lock:
+            self.panel = panel
+            for s in strats:
+                try:
+                    r = st.run(panel, s, start=start)
+                except Exception as e:                     # a bad saved strategy must not stop the scan
+                    log.exception("strategy %s", s["name"])
+                    errors.append(f"{s['name']}: {e}")
+                    continue
+                for t in r["signals"] + r["active"]:
+                    t["builtin"] = s["builtin"]
+                trades += r["trades"]
+                active += r["active"]
+                signals += r["signals"]
+                setups[s["name"]] = st.stats(r["trades"]) | {"builtin": s["builtin"], "description": st.describe(s), "summary": s.get("summary", "")}
+            secs = time.time() - t0
+            charts = {}
+            ema20, sma50, sma200 = (panel.ind(st.E("ema", 20)), panel.ind(st.E("sma", 50)), panel.ind(st.E("sma", 200)))
         for sym, b in self.bars.items():
-            x = indicators(b)
-            tr, act, sig = backtest(sym, names.get(sym, {}).get("name", sym), x)
-            trades += tr
-            if act:
-                active.append(act)
-            if sig:
-                signals.append(sig)
             k = max(0, len(b) - 260)
-            charts[sym] = {"sym": sym, "name": names.get(sym, {}).get("name", sym), "bars": b[k:],
-                           "sma50": x["sma50"][k:], "sma200": x["sma200"][k:], "ema20": x["ema20"][k:]}
-        by_stock: dict[str, dict] = {}
+            idx = pd_index(b[k:])
+            charts[sym] = {"sym": sym, "name": names.get(sym, sym), "bars": b[k:],
+                           "sma50": col(sma50, sym, idx), "sma200": col(sma200, sym, idx), "ema20": col(ema20, sym, idx)}
+        for t in trades + active + signals:
+            t["name"] = names.get(t["sym"], t["sym"])
+        by_stock: dict[tuple, list] = {}
         for t in trades:
-            by_stock.setdefault(t["sym"], {}).setdefault(t["setup"], []).append(t)
-        for s in signals + active:
-            st = stats(by_stock.get(s["sym"], {}).get(s["setup"], []))
-            s["hist"] = st
-        signals.sort(key=lambda s: ((s["hist"].get("avg_ret") or -99) if s["hist"].get("n", 0) >= 3 else -50, s["setup"] == "Breakout"), reverse=True)
+            by_stock.setdefault((t["sym"], t["setup"]), []).append(t)
+        for x in signals + active:
+            x["hist"] = st.stats(by_stock.get((x["sym"], x["setup"]), []))
+        signals.sort(key=lambda x: ((x["hist"].get("avg_ret") or -99) if x["hist"].get("n", 0) >= 3 else -50), reverse=True)
         active.sort(key=lambda a: a["entry_date"], reverse=True)
         trades.sort(key=lambda t: t["exit_date"], reverse=True)
-        setups = {k: stats([t for t in trades if t["setup"] == k]) for k in ("Breakout", "Pullback")}
-        setups["All"] = stats(trades)
+        setups["All"] = st.stats(trades)
         last = max((b[-1][0] for b in self.bars.values()), default="")
         live = now.weekday() < 5 and last == now.date().isoformat() and now.hour * 60 + now.minute < 15 * 60 + 30
-        first = min((b[WARM][0] for b in self.bars.values() if len(b) > WARM), default="")
-        self.status = f"Scanned {len(self.bars)} stocks at {now:%H:%M}"
+        self.status = f"Scanned {len(self.bars)} stocks at {now:%H:%M} ({len(strats)} strategies in {secs:.1f}s)" + (f"; failed: {'; '.join(errors)}" if errors else "")
         with self.lock:
             self.trades, self.charts = trades, charts
             self.result = {"status": self.status, "universe": self.src, "scanned": len(self.bars), "asof": last, "provisional": live,
-                           "updated": now.strftime("%Y-%m-%d %H:%M"), "from": first, "signals": signals, "active": active,
-                           "setups": setups, "rules": RULES, "ntrades": len(trades)}
+                           "updated": now.strftime("%Y-%m-%d %H:%M"), "from": start.strftime("%Y-%m-%d"), "signals": signals, "active": active,
+                           "setups": setups, "ntrades": len(trades), "engine": f"vectorbt, {secs:.1f}s for {len(strats)} strategies",
+                           "saved": [{"name": x["name"], "summary": x.get("summary", ""), "text": x.get("text", ""), "description": st.describe(x)} for x in self.saved()]}
 
     def _save_signals(self, now: dt.datetime):
         """After the close, keep the day's final signals beside the scalper's logs, once per day."""

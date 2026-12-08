@@ -1,5 +1,5 @@
 FROM python:3.12-slim
-ENV PYTHONUNBUFFERED=1 HOST=0.0.0.0 PORT=8000 DATA_DIR=/data TZ=Asia/Kolkata
+ENV PYTHONUNBUFFERED=1 HOST=0.0.0.0 PORT=8000 DATA_DIR=/data TZ=Asia/Kolkata NUMBA_CACHE_DIR=/data/numba-cache MPLCONFIGDIR=/tmp/mpl
 WORKDIR /app
 COPY live/requirements.txt live/requirements.txt
 RUN pip install --no-cache-dir -r live/requirements.txt

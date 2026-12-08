@@ -29,6 +29,7 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
 from engine import DAY_MIN, IST, Engine, Portfolio, hms, minute_of
+import strategy as st
 from swing import Scanner
 from universe import INDEXES, load_universe, rank_stocks
 from upstox import Feed, Rest, cached_token, exchange_code, get_token, oauth_url, parse, to_minute_candles
@@ -485,6 +486,42 @@ def swing_trades_csv():
 def swing_chart(sym: str = ""):
     c = SCAN.chart(sym)
     return Response(json.dumps(c, default=str), media_type="application/json") if c else JSONResponse({"error": "unknown stock"}, 404)
+
+
+def _spec_call(fn):
+    try:
+        return fn()
+    except st.SpecError as e:
+        return JSONResponse({"error": str(e)}, 400)
+
+
+@api.post("/api/swing/strategy/parse")
+def strategy_parse(body: dict):
+    """Plain English -> spec with Claude, then a backtest of it on the loaded history."""
+    text = str(body.get("text", "")).strip()
+    if len(text) < 8:
+        return JSONResponse({"error": "Describe the setup in a sentence or two"}, 400)
+    return _spec_call(lambda: {**SCAN.try_strategy(st.from_text(text)), "text": text})
+
+
+@api.post("/api/swing/strategy/test")
+def strategy_test(body: dict):
+    return _spec_call(lambda: SCAN.try_strategy(body.get("spec") or {}))
+
+
+@api.post("/api/swing/strategy/save")
+def strategy_save(body: dict):
+    return _spec_call(lambda: {"ok": True, "spec": SCAN.save_strategy(body.get("spec") or {}, str(body.get("text", "")))})
+
+
+@api.post("/api/swing/strategy/delete")
+def strategy_delete(body: dict):
+    return {"ok": SCAN.delete_strategy(str(body.get("name", "")))}
+
+
+@api.get("/api/swing/strategy/language")
+def strategy_language():
+    return {"indicators": st.INDICATORS, "fields": st.FIELDS, "ops": st.OPS, "builtins": st.BUILTINS}
 
 
 @api.post("/api/swing/rescan")

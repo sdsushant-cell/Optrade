@@ -25,6 +25,7 @@ jobs:
       UPSTOX_CLIENT_SECRET: ${{ secrets.UPSTOX_CLIENT_SECRET }}
       UPSTOX_REDIRECT_URI: ${{ secrets.UPSTOX_REDIRECT_URI }}
       DASHBOARD_PASSWORD: ${{ secrets.DASHBOARD_PASSWORD }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       FLY_ORG: ${{ vars.FLY_ORG || 'personal' }}
     steps:
       - uses: actions/checkout@v4
@@ -80,7 +81,7 @@ jobs:
         if: inputs.action != 'stop' && inputs.action != 'status'
         run: |
           {
-            for v in UPSTOX_USERNAME UPSTOX_PASSWORD UPSTOX_PIN_CODE UPSTOX_TOTP_SECRET UPSTOX_CLIENT_ID UPSTOX_CLIENT_SECRET UPSTOX_REDIRECT_URI DASHBOARD_PASSWORD; do
+            for v in UPSTOX_USERNAME UPSTOX_PASSWORD UPSTOX_PIN_CODE UPSTOX_TOTP_SECRET UPSTOX_CLIENT_ID UPSTOX_CLIENT_SECRET UPSTOX_REDIRECT_URI DASHBOARD_PASSWORD ANTHROPIC_API_KEY; do
               [ -n "${!v}" ] && printf '%s=%s\n' "$v" "${!v}"   # UPSTOX_PIN_CODE is optional: PIN_MODE=manual asks on the dashboard
             done
           } | flyctl secrets import --app "$APP" --stage

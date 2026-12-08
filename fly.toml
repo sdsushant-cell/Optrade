@@ -33,6 +33,6 @@ primary_region = 'sin'   # Singapore: nearest Fly region to NSE (Mumbai is not o
     timeout = '5s'
 
 [[vm]]
-  memory = '1gb'                 # the Upstox instrument master is large to parse
+  memory = '2gb'                 # instrument master parsing plus vectorbt backtests of 200 stocks
   cpu_kind = 'shared'
   cpus = 1

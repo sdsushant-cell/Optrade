@@ -30,3 +30,7 @@ Each trading day gets a folder under `DATA_DIR/logs/YYYY-MM-DD/` (the Fly volume
 ## Swing scanner
 
 `/swing` (linked from the dashboard header) scans the Nifty 200 (NSE's published list, cached on the volume; the 200 most liquid F&O stocks if it cannot be downloaded) on daily Upstox candles for two long-only setups, breakouts and uptrend pullbacks, and replays the same rules over about two years to list every past trade with its result. Today's candle is built from live quotes and refreshed every 5 minutes in market hours; after the close the day's setups are saved to `logs/YYYY-MM-DD/swing_signals.csv`. Rules are in `live/swing.py`.
+
+### Custom strategies in plain English
+
+On `/swing`, **Build a strategy in plain English** sends your description to Claude (`claude-opus-5-5`, structured output), which writes it as a JSON rule spec (see `live/strategy.py`: indicators, comparisons, stops, targets, trailing and time exits). The spec is validated and backtested with vectorbt on every stock; nothing Claude writes is executed as code. Save a strategy to include it in every scan. Needs `ANTHROPIC_API_KEY` as a GitHub secret (imported to Fly on deploy); without it the JSON rules can still be edited and run by hand.
