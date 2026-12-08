@@ -169,8 +169,8 @@ class Feed:
             self._send("sub", list(keys), mode)
 
     def _send(self, method, keys, mode):
-        if not keys or not self.ws or not self.ws.sock:
-            return
+        if not keys or not self.ws or not self.ws.sock or not self.ws.sock.connected:
+            return                                      # not connected yet: _open sends everything in self.subs
         req = {"guid": str(uuid.uuid4()), "method": method, "data": {"mode": mode, "instrumentKeys": keys}}
         try:
             self.ws.send(json.dumps(req).encode(), opcode=websocket.ABNF.OPCODE_BINARY)
@@ -185,7 +185,7 @@ class Feed:
     def unsubscribe(self, keys):
         for mode_keys in self.subs.values():
             mode_keys.difference_update(keys)
-        if keys and self.ws and self.ws.sock:
+        if keys and self.ws and self.ws.sock and self.ws.sock.connected:
             req = {"guid": str(uuid.uuid4()), "method": "unsub", "data": {"instrumentKeys": list(keys)}}
             try:
                 self.ws.send(json.dumps(req).encode(), opcode=websocket.ABNF.OPCODE_BINARY)

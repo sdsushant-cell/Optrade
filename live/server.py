@@ -360,7 +360,9 @@ def login(password: str = Form("")):
 
 @api.get("/healthz")
 def healthz():
-    return {"ok": True, "status": A.status}
+    pf = A.pf
+    return {"ok": True, "status": A.status, "instruments": len(pf.engines) if pf else 0,
+            "ticking": sum(1 for e in pf.engines.values() if e.last_tick) if pf else 0}
 
 
 def state_json(sel: str | None = None) -> str:
