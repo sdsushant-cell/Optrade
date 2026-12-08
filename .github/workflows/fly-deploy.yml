@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: deploy, or stop (scale the app to zero machines)
+        description: deploy, stop (scale the app to zero machines), or status (read-only check)
         default: deploy
   push:
     branches: [main, claude/options-scalping-tool-ui-2sffab]
@@ -41,8 +41,18 @@ jobs:
           $HOME/.fly/bin/flyctl machines list --app "$APP"
           echo "::notice::App stopped. Fix the secrets, then run this workflow with action=deploy."
 
+      - name: Status (read-only, no restart)
+        if: inputs.action == 'status'
+        run: |
+          curl -fsSL https://fly.io/install.sh | sh
+          APP=$(sed -n "s/^app = '\(.*\)'/\1/p" fly.toml)
+          $HOME/.fly/bin/flyctl status --app "$APP"
+          echo "--- health"; curl -fsS "https://$APP.fly.dev/healthz"; echo
+          echo "--- recent server messages"
+          $HOME/.fly/bin/flyctl logs --app "$APP" --no-tail 2>&1 | grep -E "INFO|WARNING|ERROR|Error|Traceback|Exception" | grep -viE "logged in to upstox as" | tail -40
+
       - name: Check that every secret is set
-        if: inputs.action != 'stop'
+        if: inputs.action != 'stop' && inputs.action != 'status'
         run: |
           missing=""
           for v in FLY_API_TOKEN UPSTOX_USERNAME UPSTOX_PASSWORD UPSTOX_TOTP_SECRET UPSTOX_CLIENT_ID UPSTOX_CLIENT_SECRET UPSTOX_REDIRECT_URI DASHBOARD_PASSWORD; do
@@ -52,13 +62,13 @@ jobs:
           if [ ${#DASHBOARD_PASSWORD} -lt 10 ]; then echo "::error::DASHBOARD_PASSWORD must be at least 10 characters"; exit 1; fi
 
       - name: Install flyctl
-        if: inputs.action != 'stop'
+        if: inputs.action != 'stop' && inputs.action != 'status'
         run: |
           curl -fsSL https://fly.io/install.sh | sh
           echo "$HOME/.fly/bin" >> "$GITHUB_PATH"
 
       - name: Create the app and its volume (first run only)
-        if: inputs.action != 'stop'
+        if: inputs.action != 'stop' && inputs.action != 'status'
         run: |
           APP=$(sed -n "s/^app = '\(.*\)'/\1/p" fly.toml)
           REGION=$(sed -n "s/^primary_region = '\([a-z]*\)'.*/\1/p" fly.toml)
@@ -67,7 +77,7 @@ jobs:
           flyctl volumes list --app "$APP" --json | grep -q '"optrade_data"' || flyctl volumes create optrade_data --app "$APP" --region "$REGION" --size 1 --yes
 
       - name: Set app secrets
-        if: inputs.action != 'stop'
+        if: inputs.action != 'stop' && inputs.action != 'status'
         run: |
           {
             for v in UPSTOX_USERNAME UPSTOX_PASSWORD UPSTOX_PIN_CODE UPSTOX_TOTP_SECRET UPSTOX_CLIENT_ID UPSTOX_CLIENT_SECRET UPSTOX_REDIRECT_URI DASHBOARD_PASSWORD; do
@@ -76,15 +86,15 @@ jobs:
           } | flyctl secrets import --app "$APP" --stage
 
       - name: Deploy
-        if: inputs.action != 'stop'
+        if: inputs.action != 'stop' && inputs.action != 'status'
         run: flyctl deploy --app "$APP" --remote-only --ha=false --wait-timeout 300
 
       - name: Show the URL
-        if: inputs.action != 'stop'
+        if: inputs.action != 'stop' && inputs.action != 'status'
         run: echo "::notice::Live at https://$APP.fly.dev"
 
       - name: Check the app after start-up (health endpoint only, nothing behind the login)
-        if: inputs.action != 'stop'
+        if: inputs.action != 'stop' && inputs.action != 'status'
         run: |
           for i in $(seq 1 18); do
             s=$(curl -fsS "https://$APP.fly.dev/healthz" || true)
