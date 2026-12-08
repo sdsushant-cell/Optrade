@@ -29,9 +29,6 @@ log = logging.getLogger("upstox")
 
 
 # ---------- login ----------
-_pin_lock = threading.Lock()
-
-
 def cached_token() -> str | None:
     """Today's saved access token, if any. Upstox tokens expire at 03:30 IST the next morning."""
     today = dt.datetime.now(IST).date().isoformat()
@@ -50,18 +47,20 @@ def get_token(env_file: Path, force: bool = False, pin: str | None = None) -> st
     today = dt.datetime.now(IST).date().isoformat()
     if not force and (tok := cached_token()):
         return tok
-    with _pin_lock:
-        old = os.environ.get("UPSTOX_PIN_CODE")
-        try:
-            if pin is not None:
-                os.environ["UPSTOX_PIN_CODE"] = pin
-            upx = UpstoxTOTP.from_env_file(str(env_file))
-        finally:
-            if pin is not None:
-                if old is None:
-                    os.environ.pop("UPSTOX_PIN_CODE", None)
-                else:
-                    os.environ["UPSTOX_PIN_CODE"] = old
+    # Build the client from raw values. UpstoxTOTP.from_env_file() base64-encodes the PIN and the login
+    # call encodes it again, so Upstox would receive a scrambled PIN (upstox-totp 1.0.8).
+    env = lambda k, d="": os.getenv(k, d)
+    upx = UpstoxTOTP(
+        username=env("UPSTOX_USERNAME"),
+        password=env("UPSTOX_PASSWORD"),
+        pin_code=pin if pin is not None else env("UPSTOX_PIN_CODE"),
+        totp_secret=env("UPSTOX_TOTP_SECRET"),
+        client_id=env("UPSTOX_CLIENT_ID"),
+        client_secret=env("UPSTOX_CLIENT_SECRET"),
+        redirect_uri=env("UPSTOX_REDIRECT_URI"),
+        debug=env("UPSTOX_DEBUG", "false").lower() in ("true", "1", "yes", "on"),
+        sleep_time=int(env("UPSTOX_SLEEP_TIME", "1000")),
+    )
     res = upx.app_token.get_access_token()
     if not res.success or not res.data:
         raise RuntimeError(f"Upstox login failed: {getattr(res, 'error', None) or res}")
