@@ -12,6 +12,8 @@ import datetime as dt
 import json
 import logging
 import os
+import queue
+import re
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -23,7 +25,7 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
 from engine import DAY_MIN, IST, Engine, minute_of
-from upstox import INDEX_KEY, Feed, Rest, get_token, nifty_contracts, parse, to_minute_candles
+from upstox import INDEX_KEY, Feed, Rest, cached_token, get_token, nifty_contracts, parse, to_minute_candles
 
 HERE = Path(__file__).resolve().parent
 ENV = HERE / ".env"
@@ -34,6 +36,7 @@ SETTINGS = DATA / "settings.json"
 LOGDIR = DATA / "logs"
 PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")
 LOGIN_BLOCK = DATA / "login_blocked.json"
+MANUAL_PIN = os.getenv("PIN_MODE", "").lower() == "manual" or not os.getenv("UPSTOX_PIN_CODE")
 CRED_VARS = ("UPSTOX_USERNAME", "UPSTOX_PASSWORD", "UPSTOX_PIN_CODE", "UPSTOX_TOTP_SECRET", "UPSTOX_CLIENT_ID", "UPSTOX_CLIENT_SECRET", "UPSTOX_REDIRECT_URI")
 
 
@@ -62,6 +65,42 @@ class App:
         self.fut_key = None
         self.opt_keys: dict[str, tuple] = {}
         self.subscribed_atm = None
+        self.need_pin = False
+        self.pin_error = ""
+        self.pins: queue.Queue[str] = queue.Queue(maxsize=1)
+
+    def submit_pin(self, pin: str) -> bool:
+        if not self.need_pin:
+            return False
+        try:
+            self.pins.put_nowait(pin)
+            self.need_pin = False
+            self.set_status("Logging in to Upstox with your PIN")
+            return True
+        except queue.Full:
+            return False
+
+    def _pin_login(self, force: bool = False) -> str:
+        """Wait for the PIN typed in the dashboard, then make exactly one login attempt with it."""
+        if not force and (tok := cached_token()):
+            return tok
+        while True:
+            self.pin_error = self.pin_error or ""
+            self.need_pin = True
+            self.set_status("Waiting for your Upstox PIN: enter it on the dashboard to start today's session")
+            pin = self.pins.get()
+            try:
+                tok = get_token(ENV, force=True, pin=pin)
+                self.pin_error = ""
+                return tok
+            except Exception as e:
+                if not is_credential_error(e):
+                    self.pin_error = f"Could not reach Upstox: {e}"
+                else:
+                    self.pin_error = re.sub(r"\s*💡.*", "", str(e), flags=re.S).replace("Upstox login failed: ", "")
+                log.warning("PIN login failed: %s", self.pin_error)
+            finally:
+                pin = None
 
     def set_status(self, s: str):
         self.status = s
@@ -95,6 +134,15 @@ class App:
 
     def _boot(self):
         fp = creds_fingerprint()
+        if MANUAL_PIN:
+            token = self._pin_login()
+            rest = Rest(token)
+            try:
+                rest.get("/v2/user/profile")
+            except PermissionError:
+                token = self._pin_login(force=True)
+                rest = Rest(token)
+            return self._start(token, rest)
         if LOGIN_BLOCK.exists():
             try:
                 blocked = json.loads(LOGIN_BLOCK.read_text())
@@ -111,6 +159,9 @@ class App:
         except PermissionError:
             token = self._login(fp, force=True)
             rest = Rest(token)
+        return self._start(token, rest)
+
+    def _start(self, token: str, rest: Rest):
         self.set_status("Loading Nifty contracts")
         inst = nifty_contracts()
         self.fut_key = inst["future"]
@@ -238,10 +289,21 @@ def healthz():
 
 
 def state():
-    if A.engine:
-        return A.engine.snapshot()
-    return {"live": True, "status": A.status, "booting": True, "clock": dt.datetime.now(IST).strftime("%H:%M:%S"),
-            "candles": [], "trades": [], "log": [], "settings": {}}
+    s = A.engine.snapshot() if A.engine else {"live": True, "status": A.status, "booting": True, "clock": dt.datetime.now(IST).strftime("%H:%M:%S"),
+                                              "candles": [], "trades": [], "log": [], "settings": {}}
+    s["needPin"] = A.need_pin
+    s["pinError"] = A.pin_error
+    return s
+
+
+@api.post("/api/pin")
+async def post_pin(body: dict):
+    pin = str(body.get("pin", "")).strip()
+    if not re.fullmatch(r"\d{6}", pin):
+        return JSONResponse({"error": "The PIN is 6 digits"}, 400)
+    if not A.submit_pin(pin):
+        return JSONResponse({"error": "Not waiting for a PIN right now"}, 409)
+    return {"ok": True}
 
 
 @api.get("/")

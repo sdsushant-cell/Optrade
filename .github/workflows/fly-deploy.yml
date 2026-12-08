@@ -45,7 +45,7 @@ jobs:
         if: inputs.action != 'stop'
         run: |
           missing=""
-          for v in FLY_API_TOKEN UPSTOX_USERNAME UPSTOX_PASSWORD UPSTOX_PIN_CODE UPSTOX_TOTP_SECRET UPSTOX_CLIENT_ID UPSTOX_CLIENT_SECRET UPSTOX_REDIRECT_URI DASHBOARD_PASSWORD; do
+          for v in FLY_API_TOKEN UPSTOX_USERNAME UPSTOX_PASSWORD UPSTOX_TOTP_SECRET UPSTOX_CLIENT_ID UPSTOX_CLIENT_SECRET UPSTOX_REDIRECT_URI DASHBOARD_PASSWORD; do
             [ -n "${!v}" ] || missing="$missing $v"
           done
           if [ -n "$missing" ]; then echo "::error::Add these repository secrets (Settings > Secrets and variables > Actions):$missing"; exit 1; fi
@@ -71,7 +71,7 @@ jobs:
         run: |
           {
             for v in UPSTOX_USERNAME UPSTOX_PASSWORD UPSTOX_PIN_CODE UPSTOX_TOTP_SECRET UPSTOX_CLIENT_ID UPSTOX_CLIENT_SECRET UPSTOX_REDIRECT_URI DASHBOARD_PASSWORD; do
-              printf '%s=%s\n' "$v" "${!v}"
+              [ -n "${!v}" ] && printf '%s=%s\n' "$v" "${!v}"   # UPSTOX_PIN_CODE is optional: PIN_MODE=manual asks on the dashboard
             done
           } | flyctl secrets import --app "$APP" --stage
 

@@ -15,6 +15,15 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
+.pinb{background:var(--mist);border-bottom:1px solid var(--rule)}
+.pinb form{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;max-width:1240px}
+.pinrow{display:flex;gap:8px}
+.pinrow input{font:600 20px "Space Grotesk",sans-serif;letter-spacing:.3em;width:9.5em;min-height:44px;padding:6px 12px;border:1.5px solid var(--ink);border-radius:8px;background:var(--bg);color:var(--ink)}
+.pinrow input::placeholder{letter-spacing:0;font:500 16px Inter,sans-serif}
+.pinb button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.perr{flex-basis:100%;margin:0;color:var(--r);font-weight:600;font-size:14px}
+.perr:empty{display:none}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3,.fig-n{font-family:"Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;margin:0}
@@ -102,6 +111,14 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
  <div class="kpis" id="kpis"></div>
 </header>
 
+<section class="band pinb" id="pinBand" hidden>
+ <form id="pinF" autocomplete="off" novalidate>
+  <div><h2>Enter your Upstox PIN</h2><p class="note" style="margin:4px 0 0">Starts today's live session. The PIN is used once to log in and is never saved; the day's token is reused after that.</p></div>
+  <div class="pinrow"><label for="pin" class="vh">Upstox PIN</label><input id="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit PIN" autocomplete="off" required><button type="submit" class="pri" id="pinB">Log in</button></div>
+  <p class="perr" id="pinE" role="alert"></p>
+ </form>
+</section>
+
 <section class="band main">
  <div>
   <h2 id="chT">Nifty 50, 1-minute</h2>
@@ -114,7 +131,7 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
   <div class="panel">
    <h3>Strategy settings</h3>
    <form id="set" onsubmit="return false">
-    <label>Lots (<span id="lotq">65</span> qty each)<input type="number" id="lots" min="1" max="20" step="1"></label>
+    <label><span>Lots (<span id="lotq">65</span> qty each)</span><input type="number" id="lots" min="1" max="20" step="1"></label>
     <label>Stop loss, premium pts<input type="number" id="sl" min="2" max="60" step="1"></label>
     <label>Target, premium pts<input type="number" id="tgt" min="2" max="100" step="1"></label>
     <label>Trail arms at +pts<input type="number" id="trig" min="2" max="80" step="1"></label>
@@ -149,7 +166,7 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
 const $=id=>document.getElementById(id);
 const LOT=65,STEP=50,TPM=12,DAY=375,RATE=0.065,DTE=2,SPD=[1000,200,50];
 const DEF={lots:2,sl:12,tgt:20,trig:10,gap:6,tbars:8,maxt:12,dll:15000,maxspread:1.5,vwapf:true,rsif:true};
-let LIVE=false,lws=null;
+let LIVE=false,lws=null,pinSent=false;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const P={...DEF};
 try{Object.assign(P,JSON.parse(localStorage.getItem('nsc-set')||'{}'))}catch(e){}
@@ -244,10 +261,11 @@ function endDay(){if(S.ended)return;if(S.pos)exit('Market closed','eod');S.ended
 function stats(){const tr=S.trades,w=tr.filter(t=>t.net>0),l=tr.filter(t=>t.net<=0),real=tr.reduce((a,t)=>a+t.net,0),un=S.pos?(S.pos.ltp-S.pos.entry)*S.pos.qty:0;
  return{tr,w,l,real,un,net:real+un,chg:tr.reduce((a,t)=>a+t.chg,0),aw:w.length?w.reduce((a,t)=>a+t.net,0)/w.length:0,al:l.length?l.reduce((a,t)=>a+t.net,0)/l.length:0}}
 function kpis(){const x=stats(),ch=S.spot==null||S.open==null?0:S.spot-S.open;
+ if(LIVE){const show=!!S.needPin;if($('pinBand').hidden===show){$('pinBand').hidden=!show;if(show){$('pin').value='';$('pin').focus()}}if(show&&!pinSent){$('pinB').disabled=false;if(S.pinError)$('pinE').textContent=S.pinError}}
  if(LIVE&&S.lot)$('lotq').textContent=S.lot;
  if(LIVE)$('sub').textContent=`${S.status||''}${S.expiry?`. Expiry ${S.expiry}, lot ${S.lot}`:''}${S.stale&&S.marketOpen?'. No index tick for 15s':''}${S.marketOpen===false?'. Market closed, waiting for 09:15 IST':''}. Paper trading on live Upstox data.`;
  $('kpis').innerHTML=[[S.spot==null?'–':f1(S.spot),S.open?`Nifty spot, ${ch>=0?'+':'−'}${f1(Math.abs(ch))} (${(ch/S.open*100).toFixed(2)}%)`:'Nifty spot'],[inr(x.net),S.pos?`Net P&L, incl. ${inr(x.un)} open`:'Net P&L today'],[String(x.tr.length),`Trades, ${x.w.length} won ${x.l.length} lost`],[x.tr.length?Math.round(x.w.length/x.tr.length*100)+'%':'–','Win rate'],[x.l.length&&x.w.length?(x.w.reduce((a,t)=>a+t.net,0)/-x.l.reduce((a,t)=>a+t.net,0)).toFixed(2):'–',x.tr.length?`Profit factor, avg ${inr(x.aw)} / ${inr(x.al)}`:'Profit factor'],[inr(x.chg),'Charges paid']].map(([a,b])=>`<div class="kpi"><b>${a}</b><span>${b}</span></div>`).join('');
- $('clk').textContent=(S.ended?'Closed ':'')+now();$('live').classList.toggle('paused',!S.run);$('run').textContent=S.ended?'Closed':S.run?'Pause':'Resume';$('run').disabled=S.ended;
+ $('clk').textContent=(S.ended?'Closed ':'')+now();$('live').classList.toggle('paused',S.run===false);$('run').textContent=S.ended?'Closed':S.run===false?'Resume':'Pause';$('run').hidden=LIVE&&!S.candles.length&&!S.spot;$('run').disabled=S.ended;
  document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.s===S.spd)))}
 function posCard(){const p=S.pos;
  if(!p){$('pos').innerHTML=`<h3>Flat</h3><p class="pnl mu">No position</p><p class="why">${S.ended?'Session is over.':S.halt?'Daily loss limit reached, standing aside.':S.cool>0?`Cooling off ${S.cool} min after the last exit.`:'Waiting for an EMA 9/21 cross that agrees with VWAP and RSI.'}</p>`;return}
@@ -302,6 +320,13 @@ function save(){if(LIVE){fetch('/api/settings',{method:'POST',headers:{'Content-
 $('run').addEventListener('click',()=>{if(S.ended)return;if(LIVE){fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run:!S.run})}).catch(()=>{});return}S.run=!S.run;log(S.run?'Resumed.':'Paused by user.','info');req()});
 $('reset').addEventListener('click',()=>{newDay();dT=dL=true;req()});
 document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{S.spd=+b.dataset.s;req()}));
+$('pinF').addEventListener('submit',async e=>{e.preventDefault();const pin=$('pin').value.trim();
+ if(!/^\d{6}$/.test(pin)){$('pinE').textContent='Enter the 6 digits of your PIN.';return}
+ $('pinB').disabled=true;$('pinE').textContent='';pinSent=true;
+ try{const r=await fetch('/api/pin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin})});$('pin').value='';
+  if(!r.ok){const j=await r.json().catch(()=>({}));$('pinE').textContent=j.error||'The server refused the PIN.';$('pinB').disabled=false}}
+ catch(err){$('pinE').textContent='Could not reach the server.';$('pinB').disabled=false}
+ setTimeout(()=>{pinSent=false},3000)});
 $('cp').addEventListener('click',async()=>{const q=v=>`"${String(v).replace(/"/g,'""')}"`;
  const csv=['n,in,out,strike,type,qty,entry,exit,pts,charges,net,entry_rationale,exit_reason'].concat(S.trades.map(t=>[t.n,t.tin,t.tout,t.k,t.type,t.qty,f2(t.entry),f2(t.exit),f2(t.pts),t.chg.toFixed(2),t.net.toFixed(2),q(t.why),q(t.out)].join(','))).join('\n');
  try{await navigator.clipboard.writeText(csv);$('cpS').textContent=`Copied ${S.trades.length} rows`}catch(e){$('cpS').textContent='Clipboard blocked by the browser'}});

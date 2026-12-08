@@ -29,18 +29,39 @@ log = logging.getLogger("upstox")
 
 
 # ---------- login ----------
-def get_token(env_file: Path, force: bool = False) -> str:
-    """Return today's access token, logging in with TOTP when there is none.
-    Upstox tokens expire at 03:30 IST the next morning, so one login a day is enough."""
+_pin_lock = threading.Lock()
+
+
+def cached_token() -> str | None:
+    """Today's saved access token, if any. Upstox tokens expire at 03:30 IST the next morning."""
     today = dt.datetime.now(IST).date().isoformat()
-    if not force and TOKEN_FILE.exists():
+    try:
+        saved = json.loads(TOKEN_FILE.read_text())
+        if saved.get("date") == today and saved.get("token"):
+            return saved["token"]
+    except (ValueError, OSError):
+        pass
+    return None
+
+
+def get_token(env_file: Path, force: bool = False, pin: str | None = None) -> str:
+    """Return today's access token, logging in with TOTP when there is none.
+    pin: a PIN typed in the dashboard; used for this one login, never written anywhere."""
+    today = dt.datetime.now(IST).date().isoformat()
+    if not force and (tok := cached_token()):
+        return tok
+    with _pin_lock:
+        old = os.environ.get("UPSTOX_PIN_CODE")
         try:
-            saved = json.loads(TOKEN_FILE.read_text())
-            if saved.get("date") == today and saved.get("token"):
-                return saved["token"]
-        except (ValueError, OSError):
-            pass
-    upx = UpstoxTOTP.from_env_file(str(env_file))
+            if pin is not None:
+                os.environ["UPSTOX_PIN_CODE"] = pin
+            upx = UpstoxTOTP.from_env_file(str(env_file))
+        finally:
+            if pin is not None:
+                if old is None:
+                    os.environ.pop("UPSTOX_PIN_CODE", None)
+                else:
+                    os.environ["UPSTOX_PIN_CODE"] = old
     res = upx.app_token.get_access_token()
     if not res.success or not res.data:
         raise RuntimeError(f"Upstox login failed: {getattr(res, 'error', None) or res}")

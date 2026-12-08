@@ -11,6 +11,7 @@ primary_region = 'sin'   # Singapore: nearest Fly region to NSE (Mumbai is not o
   PORT = '8000'
   DATA_DIR = '/data'
   TZ = 'Asia/Kolkata'
+  PIN_MODE = 'manual'   # ask for the Upstox PIN on the dashboard each day instead of storing it
 
 [mounts]
   source = 'optrade_data'
