@@ -68,14 +68,53 @@ def charges(entry: float, exit_: float, qty: int, side: str) -> float:
     return sell * 0.0000278 + min(qty * 0.000166, 8.30)
 
 
+class Market:
+    """What differs between markets: clock, session, tick, money, fees and default settings."""
+
+    def __init__(self, code, tz, open_min, day_min, last_entry, square_off, tick, cur, cur_locale, charges, defaults, fee_word, name):
+        self.code, self.tz, self.open_min, self.day_min = code, tz, open_min, day_min
+        self.last_entry, self.square_off, self.tick, self.cur = last_entry, square_off, tick, cur
+        self.locale, self.charges, self.defaults, self.fee_word, self.name = cur_locale, charges, defaults, fee_word, name
+
+    def minute(self, t: dt.datetime) -> int:
+        t = t.astimezone(self.tz)
+        return t.hour * 60 + t.minute - self.open_min
+
+    def hms(self, t: dt.datetime) -> str:
+        return t.astimezone(self.tz).strftime("%H:%M:%S")
+
+    def hm(self, m: int) -> str:
+        t = self.open_min + m
+        return f"{t // 60:02d}:{t % 60:02d}"
+
+    def money(self, x: float) -> str:
+        if self.locale == "en-IN":
+            n = f"{abs(x):,.0f}"
+            if abs(x) >= 1e5:                       # 12,34,567 grouping
+                w = str(int(round(abs(x))))
+                n = ",".join([w[:-3][::-1][i:i + 2][::-1] for i in range(0, len(w[:-3]), 2)][::-1]) + "," + w[-3:]
+            return ("−" if x < 0 else "") + self.cur + n
+        return ("−" if x < 0 else "") + f"{self.cur}{abs(x):,.0f}"
+
+    def money2(self, x: float) -> str:
+        return self.money(x) if abs(x) >= 1 else f"{self.cur}{x:.2f}"
+
+    def rnd(self, x: float) -> float:
+        return round(round(x / self.tick) * self.tick + 1e-9, 2)
+
+
+US = Market("us", ET, 570, DAY_MIN, LAST_ENTRY, SQUARE_OFF, 0.01, "$", "en-US", charges, DEFAULTS, "fees", "US")
+
+
 class USPortfolio:
-    def __init__(self, logdir: Path, settings: dict):
+    def __init__(self, logdir: Path, settings: dict, mk: Market = US):
+        self.mk = mk
         self.lock = threading.RLock()
         if settings.get("v") != SETTINGS_VERSION:
             settings = {}
-        self.P = {**DEFAULTS, **{k: v for k, v in settings.items() if k in DEFAULTS}}
+        self.P = {**mk.defaults, **{k: v for k, v in settings.items() if k in mk.defaults}}
         self.disabled: set[str] = set(settings.get("disabled", []))
-        self.date = dt.datetime.now(ET).date()
+        self.date = dt.datetime.now(mk.tz).date()
         self.dir = logdir / self.date.isoformat()
         self.dir.mkdir(parents=True, exist_ok=True)
         self.engines: dict[str, USEngine] = {}
@@ -90,8 +129,8 @@ class USPortfolio:
         return {**self.P, "v": SETTINGS_VERSION, "disabled": sorted(self.disabled)}
 
     def note(self, sym, msg, kind="info", bold="", now=None, data=None):
-        now = now or dt.datetime.now(ET)
-        e = {"t": hms(now), "s": sym, "b": bold, "m": msg, "c": kind}
+        now = now or dt.datetime.now(self.mk.tz)
+        e = {"t": self.mk.hms(now), "s": sym, "b": bold, "m": msg, "c": kind}
         self.log.insert(0, e)
         del self.log[1500:]
         with open(self.dir / "decisions.jsonl", "a", encoding="utf-8") as f:
@@ -116,7 +155,7 @@ class USPortfolio:
         if sym in self.disabled:
             return "trading is switched off for this stock", "disabled"
         if self.halt:
-            return f"daily loss limit of {usd(P['dll'])} already hit", "loss_limit"
+            return f"daily loss limit of {self.mk.money(P['dll'])} already hit", "loss_limit"
         if len(self.trades) >= P["maxt"]:
             return f"the {P['maxt']}-trade daily cap is reached", "trade_cap"
         if self.open_count() >= P["maxopen"]:
@@ -131,17 +170,17 @@ class USPortfolio:
         day = sum(x["net"] for x in self.trades)
         if not self.halt and day <= -self.P["dll"]:
             self.halt = True
-            self.note("ALL", f"Daily loss limit hit at {usd(day)}. No new entries for the rest of the session.", "loss", now=now)
+            self.note("ALL", f"Daily loss limit hit at {self.mk.money(day)}. No new entries for the rest of the session.", "loss", now=now)
 
     def heartbeat(self):
-        now = dt.datetime.now(ET)
+        now = dt.datetime.now(self.mk.tz)
         with self.lock:
             for e in self.engines.values():
                 e.heartbeat(now)
-            if minute_of(now) >= DAY_MIN and not self.ended and any(e.today for e in self.engines.values()):
+            if self.mk.minute(now) >= self.mk.day_min and not self.ended and any(e.today for e in self.engines.values()):
                 self.ended = True
                 net = sum(x["net"] for x in self.trades)
-                self.note("ALL", f"Session closed. {len(self.trades)} trades across {len({t['sym'] for t in self.trades})} stocks, net {usd(net)}.", now=now)
+                self.note("ALL", f"Session closed. {len(self.trades)} trades across {len({t['sym'] for t in self.trades})} stocks, net {self.mk.money(net)}.", now=now)
 
     def set_run(self, run: bool):
         with self.lock:
@@ -151,8 +190,8 @@ class USPortfolio:
     def update_settings(self, s: dict) -> dict:
         with self.lock:
             for k, v in s.items():
-                if k in DEFAULTS:
-                    d = DEFAULTS[k]
+                if k in self.mk.defaults:
+                    d = self.mk.defaults[k]
                     self.P[k] = bool(v) if isinstance(d, bool) else type(d)(v)
             if "disabled" in s:
                 was = self.disabled
@@ -163,9 +202,10 @@ class USPortfolio:
                     self.note("ALL", (msg + (". Open positions are still managed to their exit." if off else ".")) if msg else "Trading list unchanged.")
                     return self.settings_blob()
             P = self.P
-            self.note("ALL", f"Settings changed: budget {usd(P['budget'])} a trade, stop {P['sl']}%, target {P['tgt']}%, trail at +{P['trig']}% with a {P['gap']}% gap, "
-                             f"time stop {P['tbars']} min, max {P['maxopen']} open, cap {P['maxt']} trades, loss limit {usd(P['dll'])}, max spread {P['maxspread']}%, "
-                             f"VWAP filter {'on' if P['vwapf'] else 'off'}, RSI filter {'on' if P['rsif'] else 'off'}, shorts {'on' if P['shorts'] else 'off'}, fractional shares {'on (longs only)' if P['frac'] else 'off'}.")
+            self.note("ALL", f"Settings changed: budget {self.mk.money(P['budget'])} a trade, stop {P['sl']}%, target {P['tgt']}%, trail at +{P['trig']}% with a {P['gap']}% gap, "
+                             f"time stop {P['tbars']} min, max {P['maxopen']} open, cap {P['maxt']} trades, loss limit {self.mk.money(P['dll'])}, max spread {P['maxspread']}%, "
+                             f"VWAP filter {'on' if P['vwapf'] else 'off'}, RSI filter {'on' if P['rsif'] else 'off'}, shorts {'on' if P['shorts'] else 'off'}"
+                             + (f", fractional shares {'on (longs only)' if P['frac'] else 'off'}" if "frac" in P else "") + ".")
             return self.settings_blob()
 
 
@@ -173,7 +213,9 @@ class USEngine:
     """One stock: 1-minute candles from ticks or polled bars, EMA 9/21, VWAP, RSI 14 and at most one position."""
 
     def __init__(self, pf: USPortfolio, row: dict):
-        self.pf, self.sym, self.name = pf, row["sym"], row["name"]
+        self.pf, self.sym, self.name, self.mk = pf, row["sym"], row["name"], pf.mk
+        self.key = row.get("key")
+        self.ext_vw = None                       # the exchange's own VWAP, when the feed sends one
         self.beta, self.dvol, self.rng = row.get("beta"), row.get("dollar_vol"), row.get("range_pct")
         self.candles: list[dict] = []
         self.cur: dict | None = None
@@ -217,20 +259,22 @@ class USEngine:
             self.vv += c["v"]
         self.tw_sum += c["c"]
         self.tw_n += 1
+        if self.ext_vw and self.today:
+            return self.ext_vw
         return self.pv / self.vv if self.vv else self.tw_sum / self.tw_n
 
     def _new_session(self):
         self.candles, self.cur, self.today = [], None, True
         self.pv = self.vv = self.tw_sum = self.tw_n = 0.0
-        self.open = None
+        self.open = self.ext_vw = None
         self.cur_vol0 = self.day_vol
 
     def warmup(self, bars: list[dict], meta: dict):
         """bars: 1-minute bars from the last few sessions. Earlier sessions seed EMA/RSI; the latest is drawn."""
-        today = dt.datetime.now(ET).date()
+        today = dt.datetime.now(self.mk.tz).date()
         days = sorted({b["d"] for b in bars})
         show = today if today in days else (days[-1] if days else None)
-        now_m = minute_of(dt.datetime.now(ET))
+        now_m = self.mk.minute(dt.datetime.now(self.mk.tz))
         for b in bars:
             if b["d"] == today and b["m"] >= now_m:
                 continue                         # the minute still forming
@@ -258,8 +302,8 @@ class USEngine:
             return
         if q.get("market_hours") not in (None, 1):     # pre/post-market prints do not build regular candles
             return
-        m = minute_of(now)
-        if m < 0 or m >= DAY_MIN:
+        m = self.mk.minute(now)
+        if m < 0 or m >= self.mk.day_min:
             return
         self.price, self.last_tick, self.src = px, now, "stream"
         if q.get("bid") and q.get("ask") and q["ask"] >= q["bid"] > 0:
@@ -270,6 +314,8 @@ class USEngine:
             self.open = q.get("open") or px
         if q.get("prev_close"):
             self.prev_close = q["prev_close"]
+        if q.get("vwap"):
+            self.ext_vw = q["vwap"]
         dv = q.get("day_volume")
         if dv:
             self.day_vol = dv
@@ -290,7 +336,7 @@ class USEngine:
 
     def on_bars(self, bars: list[dict], meta: dict, now: dt.datetime):
         """Polled 1-minute bars (when the stream is quiet): close every finished minute exactly as Yahoo reports it."""
-        today = now.astimezone(ET).date()
+        today = now.astimezone(self.mk.tz).date()
         bars = [b for b in bars if b["d"] == today]
         if not bars:
             return
@@ -298,7 +344,7 @@ class USEngine:
             self._new_session()
         self.src = "poll"
         last_m = self.candles[-1]["m"] if self.candles else -1
-        nm = minute_of(now)
+        nm = self.mk.minute(now)
         done = [b for b in bars if last_m < b["m"] < nm]
         for b in bars:
             if b["m"] <= last_m:
@@ -318,19 +364,19 @@ class USEngine:
             self._manage(now)
 
     def heartbeat(self, now: dt.datetime):
-        m = minute_of(now)
+        m = self.mk.minute(now)
         if self.tracking:
-            self._track(now, flush=m >= DAY_MIN)
+            self._track(now, flush=m >= self.mk.day_min)
         if self.cur and m > self.cur["m"] + (1 if self.src == "poll" else 0):   # polled bars are closed by the next poll
             self._close_candle(now)
         if self.pos:
             self._manage(now)
-            if m >= DAY_MIN and self.pos:
+            if m >= self.mk.day_min and self.pos:
                 self._exit("Market closed", now)
 
     def _close_candle(self, now=None):
         c, self.cur = self.cur, None
-        self._push(c, now or dt.datetime.now(ET))
+        self._push(c, now or dt.datetime.now(self.mk.tz))
 
     def _push(self, c: dict, now: dt.datetime, signal: bool = True):
         c["vw"] = self._vwap(c)
@@ -348,7 +394,7 @@ class USEngine:
     def _fill(self, buy: bool, now) -> tuple[float, str]:
         if self._quote_ok(now):
             return (self.ask, "ask") if buy else (self.bid, "bid")
-        return c2(self.price * (1 + SLIP if buy else 1 - SLIP)), "last ± 2 bps"
+        return self.mk.rnd(self.price * (1 + SLIP if buy else 1 - SLIP)), "last ± 2 bps"
 
     def _mark(self, now) -> float:
         """Price the open position would close at now."""
@@ -357,7 +403,7 @@ class USEngine:
     # ---------- strategy ----------
     def _features(self, c, up, now) -> dict:
         ok = self._quote_ok(now)
-        return {"dir": "long" if up else "short", "time": hms(now), "minute": c["m"], "price": c["c"], "e9": c["e9"], "e21": c["e21"],
+        return {"dir": "long" if up else "short", "time": self.mk.hms(now), "minute": c["m"], "price": c["c"], "e9": c["e9"], "e21": c["e21"],
                 "ema_gap_pct": (c["e9"] - c["e21"]) / c["c"] * 100, "vwap": c["vw"], "vwap_dist_pct": (c["c"] - c["vw"]) / c["vw"] * 100,
                 "rsi": c["rsi"], "candles": len(self.candles), "bid": self.bid if ok else None, "ask": self.ask if ok else None,
                 "spread_pct": (self.ask - self.bid) / self.ask * 100 if ok else None, "beta": self.beta, "range_pct": self.rng,
@@ -394,8 +440,8 @@ class USEngine:
 
         if len(a) < 10:
             return rej("the session has under 10 minutes of candles, too early to trust VWAP", "early")
-        if c["m"] + 1 >= LAST_ENTRY:
-            return rej("after 15:30, too late in the session for a new scalp", "late")
+        if c["m"] + 1 >= self.mk.last_entry:
+            return rej(f"after {self.mk.hm(self.mk.last_entry)}, too late in the session for a new scalp", "late")
         if dn and not P["shorts"]:
             return rej("short selling is switched off in the settings", "no_shorts")
         if self.cool > 0:
@@ -415,31 +461,31 @@ class USEngine:
             if sp > P["maxspread"]:
                 return rej(f"the spread is {self.ask - self.bid:.2f} ({sp:.2f}% of {self.ask:.2f}), wider than the {P['maxspread']}% limit", "spread")
         fill, how = self._fill(up, now)
-        if P["frac"] and up:                       # fractional longs: the whole budget, to 0.0001 share
+        if P.get("frac") and up:                       # fractional longs: the whole budget, to 0.0001 share
             qty = math.floor(P["budget"] / fill * 10 ** FRAC_DP) / 10 ** FRAC_DP
             if qty * fill < FRAC_MIN:
-                return rej(f"the budget buys under {usd(FRAC_MIN)} of stock", "budget")
+                return rej(f"the budget buys under {self.mk.money(FRAC_MIN)} of stock", "budget")
             if float(qty).is_integer():
                 qty = int(qty)
         else:                                      # shorts are always whole shares: brokers don't lend fractions
             qty = int(P["budget"] // fill)
         if qty <= 0:
-            if dn and P["frac"]:
-                return rej(f"one share costs {usd(fill)}, above the {usd(P['budget'])} budget, and fractional shares can't be sold short", "budget")
-            return rej(f"one share costs {usd(fill)}, above the {usd(P['budget'])} budget per trade", "budget")
+            if dn and P.get("frac"):
+                return rej(f"one share costs {self.mk.money(fill)}, above the {self.mk.money(P['budget'])} budget, and fractional shares can't be sold short", "budget")
+            return rej(f"one share costs {self.mk.money(fill)}, above the {self.mk.money(P['budget'])} budget per trade", "budget")
         self._enter("long" if up else "short", fill, how, qty, c, now, f)
         self._signal(f, "taken", "taken", "entered", now)
 
     def _enter(self, side, fill, how, qty, c, now, f):
         P = self.pf.P
         k = 1 if side == "long" else -1
-        st, tg = c2(fill * (1 - k * P["sl"] / 100)), c2(fill * (1 + k * P["tgt"] / 100))
+        st, tg = self.mk.rnd(fill * (1 - k * P["sl"] / 100)), self.mk.rnd(fill * (1 + k * P["tgt"] / 100))
         rel = "above" if side == "long" else "below"
         why = (f"EMA9 {c['e9']:,.2f} crossed {rel} EMA21 {c['e21']:,.2f}; price {c['c']:,.2f} is {abs(c['c'] - c['vw']):,.2f} {rel} VWAP {c['vw']:,.2f}; "
-               f"RSI {c['rsi']:.0f} confirms momentum. {'Bought' if side == 'long' else 'Sold short'} {fq(qty)} share{'' if qty == 1 else 's'}{' (fractional)' if not float(qty).is_integer() else ''} at {fill:,.2f} ({how}), {usd(fill * qty)} notional. "
+               f"RSI {c['rsi']:.0f} confirms momentum. {'Bought' if side == 'long' else 'Sold short'} {fq(qty)} share{'' if qty == 1 else 's'}{' (fractional)' if not float(qty).is_integer() else ''} at {fill:,.2f} ({how}), {self.mk.money(fill * qty)} notional. "
                f"Stop {P['sl']}% at {st:,.2f}, target {P['tgt']}% at {tg:,.2f}, {P['tgt'] / P['sl']:.1f}R.")
         self.pos = {"sym": self.sym, "side": side, "qty": qty, "entry": fill, "stop": st, "tgt": tg, "best": fill, "worst": fill, "trail": False,
-                    "bars": 0, "ei": len(self.candles) - 1, "tin": hms(now), "t0": now, "ltp": fill, "why": why, "f": f, "settings": self.pf.settings_blob()}
+                    "bars": 0, "ei": len(self.candles) - 1, "tin": self.mk.hms(now), "t0": now, "ltp": fill, "why": why, "f": f, "settings": self.pf.settings_blob()}
         self.ls = st
         self.note(why, "buy", f"{'BUY' if side == 'long' else 'SHORT'} {fq(qty)} {self.sym} @ {fill:,.2f}.", now,
                   {"code": "entry", "side": side, "qty": qty, "fill": fill, "stop": st, "target": tg, **f})
@@ -453,7 +499,7 @@ class USEngine:
         p["best"] = max(p["best"], mk) if long else min(p["best"], mk)
         p["worst"] = min(p["worst"], mk) if long else max(p["worst"], mk)
         if (p["best"] - p["entry"]) * k >= p["entry"] * P["trig"] / 100:
-            ns = c2(p["best"] * (1 - k * P["gap"] / 100))
+            ns = self.mk.rnd(p["best"] * (1 - k * P["gap"] / 100))
             if (ns - p["stop"]) * k > 0:
                 if not p["trail"]:
                     p["trail"] = True
@@ -471,27 +517,27 @@ class USEngine:
                 return self._exit(f"Trailing stop hit at {mk:,.2f}, {abs(1 - mk / p['best']) * 100:.2f}% off the {p['best']:,.2f} extreme"
                                   + (", profit locked" if (mk - p["entry"]) * k >= 0 else ", price gapped through the trail"), now)
             return self._exit(f"Stop loss hit: {mk:,.2f} went through the {p['stop']:,.2f} stop, loss cut as planned", now)
-        if minute_of(now) >= SQUARE_OFF:
-            return self._exit("Square-off at 15:50, nothing carried overnight", now)
+        if self.mk.minute(now) >= self.mk.square_off:
+            return self._exit(f"Square-off at {self.mk.hm(self.mk.square_off)}, nothing carried overnight", now)
 
     def _exit(self, reason, now):
         p = self.pos
         px = self._mark(now)
         k = 1 if p["side"] == "long" else -1
         pts = (px - p["entry"]) * k
-        chg = charges(p["entry"], px, p["qty"], p["side"])
+        chg = self.mk.charges(p["entry"], px, p["qty"], p["side"])
         code = next((c for w, c in (("Target", "target"), ("Trailing stop", "trail_stop"), ("Stop loss", "stop"), ("Time stop", "time_stop"),
                                     ("Opposite", "opposite"), ("Square-off", "square_off"), ("Market closed", "close")) if reason.startswith(w)), "other")
         best, worst = p["best"], p["worst"]
         t = {"sym": self.sym, "side": p["side"], "qty": p["qty"], "entry": p["entry"], "exit": px, "pts": pts, "chg": chg, "net": pts * p["qty"] - chg,
-             "tin": p["tin"], "tout": hms(now), "ei": p["ei"], "xi": len(self.candles), "why": p["why"], "out": reason,
+             "tin": p["tin"], "tout": self.mk.hms(now), "ei": p["ei"], "xi": len(self.candles), "why": p["why"], "out": reason,
              "date": self.pf.date.isoformat(), "ret_pct": pts / p["entry"] * 100, "mins_held": (now - p["t0"]).total_seconds() / 60,
              "bars": p["bars"], "mfe_pct": (best - p["entry"]) * k / p["entry"] * 100, "mae_pct": (worst - p["entry"]) * k / p["entry"] * 100,
              "peak": best, "trough": worst, "trail": p["trail"], "exit_code": code, "f": p.get("f"), "settings": p.get("settings")}
         self.pos = None
         self.cool = 2
         self.pf.record(t, now)
-        self.note(f"{reason}. {pts:+,.2f} a share ({t['ret_pct']:+.2f}%), net {usd(t['net'])} after {usd(chg) if chg >= 1 else f'${chg:.2f}'} fees.",
+        self.note(f"{reason}. {pts:+,.2f} a share ({t['ret_pct']:+.2f}%), net {self.mk.money(t['net'])} after {self.mk.money2(chg)} {self.mk.fee_word}.",
                   "win" if t["net"] >= 0 else "loss", f"{'SELL' if k == 1 else 'COVER'} {fq(t['qty'])} {self.sym} @ {px:,.2f}.", now,
                   {"code": "exit_" + code, "exit": px, "pts": pts, "net": t["net"], "charges": chg, "mfe_pct": t["mfe_pct"], "mae_pct": t["mae_pct"]})
 

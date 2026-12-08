@@ -32,6 +32,7 @@ from engine import DAY_MIN, IST, Engine, Portfolio, hms, minute_of
 import strategy as st
 from swing import Scanner
 from usengine import USApp
+from inengine import INApp
 from universe import INDEXES, load_universe, rank_stocks
 from upstox import Feed, Rest, cached_token, exchange_code, get_token, oauth_url, parse, to_minute_candles
 
@@ -266,6 +267,8 @@ class App:
             ranked, _ = rank_stocks(rest, unds, 200)
             return [{"sym": s, "name": s, "key": unds[s].spot_key} for s in ranked]
         SCAN.start(rest, fallback)
+        if os.getenv("NSE_ENABLED", "1") == "1":
+            IN.start(rest, self.feed, lambda: [{"sym": s, "name": unds[s].name, "key": unds[s].spot_key} for s in rank_stocks(rest, unds, 200)[0]])
 
     def _resubscribe(self, e: Engine):
         """Keep ATM ±3 strikes subscribed (option_greeks mode) and drop strikes that have drifted far away."""
@@ -288,10 +291,15 @@ class App:
 
     def on_feed(self, key: str, f: dict):
         hit = self.keymap.get(key)
+        inhit = key in IN.keys
+        if not (hit and self.pf) and not inhit:
+            return
+        q = parse(f)
+        if inhit:
+            IN.on_feed(key, f, q)
         if not hit or not self.pf:
             return
         e, role = hit
-        q = parse(f)
         with self.pf.lock:
             if role == "spot" and q["ltp"]:
                 e.on_spot(q["ltp"], q["atp"] if e.kind == "stock" else None)
@@ -323,6 +331,7 @@ class App:
 A = App()
 SCAN = Scanner(DATA, LOGDIR)
 US = USApp(DATA, int(os.getenv("US_STOCKS", "30")))
+IN = INApp(DATA, SCAN, int(os.getenv("NSE_STOCKS", "100")))
 
 
 @asynccontextmanager
@@ -379,7 +388,9 @@ def healthz():
     return {"ok": True, "status": A.status, "instruments": len(pf.engines) if pf else 0,
             "ticking": sum(1 for e in pf.engines.values() if e.last_tick) if pf else 0, "swing": SCAN.status,
             "us": {"status": US.status, "stocks": len(US.pf.engines) if US.pf else 0,
-                   "ticking": sum(1 for e in US.pf.engines.values() if e.last_tick) if US.pf else 0, "mode": US.mode}}
+                   "ticking": sum(1 for e in US.pf.engines.values() if e.last_tick) if US.pf else 0, "mode": US.mode},
+            "nse": {"status": IN.status, "stocks": len(IN.pf.engines) if IN.pf else 0,
+                    "ticking": sum(1 for e in IN.pf.engines.values() if e.last_tick) if IN.pf else 0}}
 
 
 def state_json(sel: str | None = None) -> str:
@@ -590,66 +601,72 @@ decisions.jsonl  The dashboard's decision log, one JSON object per line.
 """
 
 
-@api.get("/us")
-def us_page():
-    return FileResponse(HERE.parent / "us.html")
+IN_README = US_README.replace("US stock scalper", "NSE stock scalper").replace("New York trading day. Times are New York time.", "NSE trading day. Times are IST.") \
+    .replace("chg = SEC fee + FINRA TAF on the sell leg (commission-free broker assumed).", "chg = estimated intraday (MIS) charges: brokerage, STT, exchange, SEBI, stamp duty, GST.") \
+    .replace("bid/ask when streamed", "bid/ask") + "\nPrices, bid/ask and VWAP come from the Upstox feed. The universe and its beta/turnover are in the first decision-log line.\n"
 
 
-@api.get("/api/us/state")
-def us_state(sel: str = ""):
-    return Response(json.dumps(US.state(sel), default=str), media_type="application/json")
+def stock_routes(prefix: str, app, page: str, readme: str, zipname: str):
+    """The same endpoints for each stock scalper: /<prefix> page, state, settings, run, today's CSV, logs zip, websocket."""
+
+    @api.get(f"/{prefix}", name=f"{prefix}_page")
+    def page_():
+        return FileResponse(HERE.parent / page)
+
+    @api.get(f"/api/{prefix}/state", name=f"{prefix}_state")
+    def state_(sel: str = ""):
+        return Response(json.dumps(app.state(sel), default=str), media_type="application/json")
+
+    @api.post(f"/api/{prefix}/settings", name=f"{prefix}_settings")
+    async def settings_(body: dict):
+        try:
+            return app.save_settings(body)
+        except RuntimeError:
+            return JSONResponse({"error": "not ready"}, 503)
+
+    @api.post(f"/api/{prefix}/run", name=f"{prefix}_run")
+    async def run_(body: dict):
+        if app.pf:
+            app.pf.set_run(bool(body.get("run", True)))
+        return {"ok": True}
+
+    @api.get(f"/api/{prefix}/trades.csv", name=f"{prefix}_csv")
+    def csv_():
+        p = app.pf.dir / "trades.csv" if app.pf else None
+        return PlainTextResponse(p.read_text(encoding="utf-8") if p and p.exists() else "", media_type="text/csv")
+
+    @api.get(f"/api/{prefix}/logs.zip", name=f"{prefix}_zip")
+    def zip_(start: str = "", end: str = ""):
+        return _zip_logs(app.logdir, zipname, readme, start, end)
+
+    @api.websocket(f"/ws-{prefix}", name=f"{prefix}_ws")
+    async def ws_(sock: WebSocket):
+        if not authed(sock.cookies):
+            await sock.close(code=4401)
+            return
+        await sock.accept()
+        sel = {"s": sock.query_params.get("sel", "")}
+
+        async def reader():
+            while True:
+                try:
+                    sel["s"] = str(json.loads(await sock.receive_text()).get("sel", ""))[:30]
+                except ValueError:
+                    pass
+
+        task = asyncio.create_task(reader())
+        try:
+            while True:
+                await sock.send_text(json.dumps(app.state(sel["s"]), default=str))
+                await asyncio.sleep(0.5)
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            task.cancel()
 
 
-@api.post("/api/us/settings")
-async def us_settings(body: dict):
-    try:
-        return US.save_settings(body)
-    except RuntimeError:
-        return JSONResponse({"error": "not ready"}, 503)
-
-
-@api.post("/api/us/run")
-async def us_run(body: dict):
-    if US.pf:
-        US.pf.set_run(bool(body.get("run", True)))
-    return {"ok": True}
-
-
-@api.get("/api/us/trades.csv")
-def us_trades_csv():
-    p = US.pf.dir / "trades.csv" if US.pf else None
-    return PlainTextResponse(p.read_text(encoding="utf-8") if p and p.exists() else "", media_type="text/csv")
-
-
-@api.get("/api/us/logs.zip")
-def us_logs_zip(start: str = "", end: str = ""):
-    return _zip_logs(US.logdir, "optrade-us-logs", US_README, start, end)
-
-
-@api.websocket("/ws-us")
-async def ws_us(sock: WebSocket):
-    if not authed(sock.cookies):
-        await sock.close(code=4401)
-        return
-    await sock.accept()
-    sel = {"s": sock.query_params.get("sel", "")}
-
-    async def reader():
-        while True:
-            try:
-                sel["s"] = str(json.loads(await sock.receive_text()).get("sel", ""))[:20]
-            except ValueError:
-                pass
-
-    task = asyncio.create_task(reader())
-    try:
-        while True:
-            await sock.send_text(json.dumps(US.state(sel["s"]), default=str))
-            await asyncio.sleep(0.5)
-    except (WebSocketDisconnect, RuntimeError):
-        pass
-    finally:
-        task.cancel()
+stock_routes("us", US, "us.html", US_README, "optrade-us-logs")
+stock_routes("in", IN, "us.html", IN_README, "optrade-nse-logs")
 
 
 @api.websocket("/ws")

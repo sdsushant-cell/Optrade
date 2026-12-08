@@ -44,3 +44,12 @@ On `/swing`, **Build a strategy in plain English** reads your description with a
 - **Fills**: at the streamed bid/ask when fresh, otherwise last price ± 2 bps. Fees: SEC fee and FINRA TAF on the sell leg, commission-free broker assumed.
 - **Logs**: `logs-us/<date>/` with `trades.csv`, `signals.csv` (price 5/10/15 minutes after every cross, taken or skipped) and `decisions.jsonl`; download from the page with *All US logs (zip)*.
 - It runs independently of the Upstox login. Set `US_ENABLED=0` to turn it off.
+
+## NSE stock scalper
+
+`/in` runs the same stock engine as `/us` (`live/usengine.py`, with the NSE market profile in `live/inengine.py`) on Indian stocks, intraday, long and short. Session 09:15–15:30 IST, last entry 15:00, square-off 15:15, ₹0.05 ticks.
+
+- **Universe**, re-ranked on every daily Upstox login from the swing scanner's Nifty 200 daily history: of the 150 stocks with the most 20-day turnover, the `NSE_STOCKS` (default 100) with the highest 60-session beta to the Nifty 50.
+- **Data**: the options scalper's Upstox feed (full mode): last price, bid/ask, the exchange VWAP and day volume. The previous session's 1-minute candles seed EMA/RSI; today's candles so far are loaded at start.
+- **Charges** are estimated for an intraday (MIS) order: brokerage 0.03% or ₹20 an order (lower), STT 0.025% on the sell, NSE transaction 0.00297%, SEBI fee, stamp duty 0.003% on the buy, 18% GST.
+- **Logs**: `logs-in/<date>/` with `trades.csv`, `signals.csv`, `decisions.jsonl`; *All NSE logs (zip)* on the page. Set `NSE_ENABLED=0` to turn it off.
