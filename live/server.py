@@ -1,7 +1,8 @@
 """Run:  python server.py   then open http://localhost:8000
 
-Logs in to Upstox with TOTP, streams live Nifty, futures and ATM option quotes,
-and paper-trades the scalping strategy. No orders are ever placed.
+Logs in to Upstox, streams live prices for Nifty, Bank Nifty, Sensex and the most
+liquid F&O stocks with their near-the-money options, and paper-trades the scalping
+strategy across all of them. No orders are ever placed.
 """
 from __future__ import annotations
 
@@ -23,10 +24,11 @@ from pathlib import Path
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
-from engine import DAY_MIN, IST, Engine, minute_of
-from upstox import INDEX_KEY, Feed, Rest, cached_token, exchange_code, get_token, oauth_url, nifty_contracts, parse, to_minute_candles
+from engine import DAY_MIN, IST, Engine, Portfolio, hms, minute_of
+from universe import INDEXES, load_universe, rank_stocks
+from upstox import Feed, Rest, cached_token, exchange_code, get_token, oauth_url, parse, to_minute_candles
 
 HERE = Path(__file__).resolve().parent
 ENV = HERE / ".env"
@@ -65,13 +67,13 @@ log = logging.getLogger("scalper")
 
 class App:
     def __init__(self):
-        self.engine: Engine | None = None
+        self.pf: Portfolio | None = None
+        self.keymap: dict[str, tuple] = {}       # instrument_key -> (engine, "spot" | "fut" | "opt")
+        self.opt_subs: dict[str, set] = {}       # sym -> option keys subscribed
+        self.sub_atm: dict[str, float] = {}
         self.feed: Feed | None = None
         self.status = "Starting"
         self.error = ""
-        self.fut_key = None
-        self.opt_keys: dict[str, tuple] = {}
-        self.subscribed_atm = None
         self.need_pin = False
         self.pin_error = ""
         self.pins: queue.Queue[str] = queue.Queue(maxsize=1)
@@ -145,8 +147,8 @@ class App:
 
     def set_status(self, s: str):
         self.status = s
-        if self.engine:
-            self.engine.status = s
+        if self.pf:
+            self.pf.status = s
         log.info(s)
 
     def boot(self):
@@ -204,71 +206,101 @@ class App:
         return self._start(token, rest)
 
     def _start(self, token: str, rest: Rest):
-        self.set_status("Loading Nifty contracts")
-        inst = nifty_contracts()
-        self.fut_key = inst["future"]
-        self.opt_keys = {v: k for k, v in inst["chain"].items()}
+        self.set_status("Loading F&O contracts for indices and stocks")
+        unds = load_universe()
+        top, basis = rank_stocks(rest, unds, int(os.getenv("STOCKS", "50")))
+        chosen = [x for x in INDEXES if x in unds] + top
         settings = {}
         if SETTINGS.exists():
             try:
                 settings = json.loads(SETTINGS.read_text())
             except ValueError:
                 pass
-        eng = Engine(lot=inst["lot"], step=50, expiry=inst["expiry"], logdir=LOGDIR, settings=settings)
-        eng.chain = inst["chain"]
-        self.set_status("Loading today's candles")
-        now_m = minute_of(dt.datetime.now(IST))
-        upto = min(now_m, DAY_MIN)
-        idx = [c[:5] for c in to_minute_candles(rest.intraday(INDEX_KEY), upto)]
-        fut = {c[0]: c[1:] for c in to_minute_candles(rest.intraday(self.fut_key), upto)} if self.fut_key else {}
-        eng.warmup(idx, fut)
-        eng.note(f"Connected to Upstox. Paper trading the {inst['expiry']} weekly expiry, lot size {inst['lot']}. "
-                 "Strategy: buy the ATM CE on a bullish EMA 9/21 cross and the ATM PE on a bearish one, only when spot agrees with VWAP and RSI shows momentum. "
-                 "Fills are simulated at the live bid and ask; no order is sent to the broker.")
-        self.engine = eng
-        self.subscribed_atm = None
+        pf = Portfolio(LOGDIR, settings)
+        keymap: dict[str, tuple] = {}
+        upto = min(minute_of(dt.datetime.now(IST)), DAY_MIN)
+        for i, sym in enumerate(chosen):
+            u = unds[sym]
+            self.set_status(f"Loading today's candles ({i + 1}/{len(chosen)}: {u.name})")
+            expiry = dt.datetime.fromtimestamp(u.expiry_ms / 1000, IST).date().isoformat()
+            e = Engine(pf, sym, u.name, u.kind, u.lot, expiry, u.chain, bse=u.exchange == "BSE")
+            idx, vol = [], {}
+            try:
+                spot = to_minute_candles(rest.intraday(u.spot_key), upto)
+                idx = [c[:5] for c in spot]
+                if u.kind == "stock":
+                    vol = {c[0]: c[1:] for c in spot}                     # stocks carry their own volume
+                elif u.fut_key:
+                    vol = {c[0]: c[1:] for c in to_minute_candles(rest.intraday(u.fut_key), upto)}
+            except Exception as ex:
+                log.warning("history for %s failed: %s", sym, ex)
+            e.warmup(idx, vol)
+            pf.engines[sym] = e
+            keymap[u.spot_key] = (e, "spot")
+            if u.kind == "index" and u.fut_key:
+                keymap[u.fut_key] = (e, "fut")
+            for k in u.chain.values():
+                keymap[k] = (e, "opt")
+            time.sleep(0.15)                                              # stay well inside Upstox's request limits
+        idx_names = ", ".join(unds[x].name for x in chosen if unds[x].kind == "index")
+        pf.note("ALL", f"Connected to Upstox. Paper trading {len(chosen)} underlyings: {idx_names} and the top {len(top)} F&O stocks by {basis}. "
+                       "Each uses its nearest expiry and its own lot size. Rules: buy the ATM CE on a bullish EMA 9/21 cross and the ATM PE on a bearish one, "
+                       "only when price agrees with VWAP and RSI shows momentum. Fills are simulated at the live bid and ask; no order is sent to the broker.")
+        self.keymap, self.opt_subs, self.sub_atm = keymap, {}, {}
+        self.pf = pf
         self.feed = Feed(token, self.on_feed, self.set_status)
-        self.feed.subscribe([INDEX_KEY] + ([self.fut_key] if self.fut_key else []), "full")
+        spot_keys = [unds[x].spot_key for x in chosen] + [unds[x].fut_key for x in chosen if unds[x].kind == "index" and unds[x].fut_key]
+        self.feed.subscribe(spot_keys, "full")
         self.feed.start()
-        self._resubscribe()
+        with pf.lock:
+            for e in pf.engines.values():
+                self._resubscribe(e)
         self.set_status("Connecting to the live feed")
 
-    def _resubscribe(self):
-        """Keep ATM ±4 strikes subscribed in option_greeks mode so an entry always has a fresh quote."""
-        e = self.engine
-        if not e or not e.spot:
+    def _resubscribe(self, e: Engine):
+        """Keep ATM ±3 strikes subscribed (option_greeks mode) and drop strikes that have drifted far away."""
+        a = e.atm()
+        if a is None or self.sub_atm.get(e.sym) == a:
             return
-        atm = round(e.spot / 50) * 50
-        if atm == self.subscribed_atm:
-            return
-        self.subscribed_atm = atm
-        keys = [e.chain[(atm + i * 50, t)] for i in range(-4, 5) for t in ("CE", "PE") if (atm + i * 50, t) in e.chain]
-        self.feed.subscribe(keys, "option_greeks")
+        self.sub_atm[e.sym] = a
+        want = {e.chain[(k, t)] for k in e.window(3) for t in ("CE", "PE") if (k, t) in e.chain}
+        keep = {e.chain[(k, t)] for k in e.window(6) for t in ("CE", "PE") if (k, t) in e.chain}
+        have = self.opt_subs.setdefault(e.sym, set())
+        drop = [k for k in have if k not in keep and not (e.pos and e.pos["key"] == k)]
+        if drop:
+            self.feed.unsubscribe(drop)
+            have.difference_update(drop)
+        new = list(want - have)
+        if new:
+            self.feed.subscribe(new, "option_greeks")
+            have.update(new)
 
     def on_feed(self, key: str, f: dict):
-        e = self.engine
-        if not e:
+        hit = self.keymap.get(key)
+        if not hit or not self.pf:
             return
+        e, role = hit
         q = parse(f)
-        if key == INDEX_KEY and q["ltp"]:
-            e.on_index(q["ltp"])
-            self._resubscribe()
-        elif key == self.fut_key:
-            e.on_future(q["ltp"], q["atp"])
-        elif key in self.opt_keys:
-            e.on_option(key, q)
+        with self.pf.lock:
+            if role == "spot" and q["ltp"]:
+                e.on_spot(q["ltp"], q["atp"] if e.kind == "stock" else None)
+                self._resubscribe(e)
+            elif role == "fut":
+                e.on_future(q["ltp"], q["atp"])
+            elif role == "opt":
+                e.on_option(key, q)
 
     def heartbeat(self):
         while True:
             time.sleep(1)
-            e = self.engine
-            if not e:
+            pf = self.pf
+            if not pf:
                 continue
             try:
-                e.heartbeat()
+                pf.heartbeat()
                 now = dt.datetime.now(IST)
-                if now.date() != e.date and now.time() >= dt.time(8, 45):   # new trading day: fresh login and contracts
-                    self.engine = None
+                if now.date() != pf.date and now.time() >= dt.time(8, 45):   # new trading day: fresh login, contracts and ranking
+                    self.pf = None
                     if self.feed:
                         self.feed.stop = True
                         self.feed.ws and self.feed.ws.close()
@@ -331,14 +363,22 @@ def healthz():
     return {"ok": True, "status": A.status}
 
 
-def state():
-    s = A.engine.snapshot() if A.engine else {"live": True, "status": A.status, "booting": True, "clock": dt.datetime.now(IST).strftime("%H:%M:%S"),
-                                              "candles": [], "trades": [], "log": [], "settings": {}}
-    s["needPin"] = A.need_pin
-    s["pinError"] = A.pin_error
-    s["needOauth"] = A.need_oauth
-    s["oauthError"] = A.oauth_error
-    return s
+def state_json(sel: str | None = None) -> str:
+    """Everything the dashboard shows: a summary of every instrument plus full detail for the selected one."""
+    now = dt.datetime.now(IST)
+    base = {"live": True, "clock": hms(now), "marketOpen": 0 <= minute_of(now) < DAY_MIN, "nextIn": 60 - now.second,
+            "needPin": A.need_pin, "pinError": A.pin_error, "needOauth": A.need_oauth, "oauthError": A.oauth_error}
+    pf = A.pf
+    if not pf:
+        return json.dumps({**base, "status": A.status, "booting": True, "candles": [], "trades": [], "log": [], "settings": {}, "instruments": []})
+    with pf.lock:
+        e = pf.engines.get(sel or "") or pf.engines.get("NIFTY") or next(iter(pf.engines.values()), None)
+        s = {**base, "status": pf.status, "trades": pf.trades, "log": pf.log[:200], "halt": pf.halt, "run": pf.run, "ended": pf.ended,
+             "settings": pf.settings_blob(), "logdir": str(pf.dir), "openCount": pf.open_count(),
+             "instruments": [x.summary(now) for x in pf.engines.values()]}
+        if e:
+            s.update(e.detail(now))
+        return json.dumps(s, default=str)
 
 
 # Returning from upstox.com is a cross-site navigation, so the SameSite=Strict dashboard cookie is withheld on any
@@ -383,29 +423,29 @@ def index():
 
 
 @api.get("/api/state")
-def get_state():
-    return JSONResponse(state())
+def get_state(sel: str = ""):
+    return Response(state_json(sel), media_type="application/json")
 
 
 @api.post("/api/settings")
 async def post_settings(body: dict):
-    if not A.engine:
+    if not A.pf:
         return JSONResponse({"error": "not ready"}, 503)
-    P = A.engine.update_settings(body)
+    P = A.pf.update_settings(body)
     SETTINGS.write_text(json.dumps(P, indent=1))
     return P
 
 
 @api.post("/api/run")
 async def post_run(body: dict):
-    if A.engine:
-        A.engine.set_run(bool(body.get("run", True)))
+    if A.pf:
+        A.pf.set_run(bool(body.get("run", True)))
     return {"ok": True}
 
 
 @api.get("/api/trades.csv")
 def trades_csv():
-    p = A.engine.dir / "trades.csv" if A.engine else None
+    p = A.pf.dir / "trades.csv" if A.pf else None
     return PlainTextResponse(p.read_text(encoding="utf-8") if p and p.exists() else "", media_type="text/csv")
 
 
@@ -415,12 +455,24 @@ async def ws(sock: WebSocket):
         await sock.close(code=4401)
         return
     await sock.accept()
+    sel = {"s": sock.query_params.get("sel", "")}
+
+    async def reader():                       # the dashboard tells us which instrument is selected
+        while True:
+            try:
+                sel["s"] = str(json.loads(await sock.receive_text()).get("sel", ""))[:40]
+            except ValueError:
+                pass
+
+    task = asyncio.create_task(reader())
     try:
         while True:
-            await sock.send_text(json.dumps(state(), default=str))
+            await sock.send_text(state_json(sel["s"]))
             await asyncio.sleep(0.5)
     except (WebSocketDisconnect, RuntimeError):
         pass
+    finally:
+        task.cancel()
 
 
 if __name__ == "__main__":

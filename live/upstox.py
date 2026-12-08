@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import gzip
 import json
 import logging
 import os
@@ -21,8 +20,6 @@ from upstox_totp import UpstoxTOTP
 from engine import IST, minute_of
 
 API = "https://api.upstox.com"
-INDEX_KEY = "NSE_INDEX|Nifty 50"
-INSTRUMENTS_URL = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
 HERE = Path(__file__).resolve().parent
 TOKEN_FILE = Path(os.getenv("DATA_DIR", str(HERE))) / ".token.json"
 log = logging.getLogger("upstox")
@@ -128,25 +125,7 @@ class Rest:
         return list(reversed(j.get("data", {}).get("candles", [])))
 
 
-# ---------- instruments ----------
-def nifty_contracts() -> dict:
-    """Nearest-expiry Nifty options, the near-month future and the lot size, from Upstox's instrument master."""
-    r = requests.get(INSTRUMENTS_URL, timeout=60)
-    r.raise_for_status()
-    rows = json.loads(gzip.decompress(r.content))
-    now_ms = time.time() * 1000
-    fo = [x for x in rows if x.get("segment") == "NSE_FO" and x.get("underlying_key") == INDEX_KEY and (x.get("expiry") or 0) >= now_ms]
-    if not fo:
-        raise RuntimeError("No live Nifty F&O contracts found in the instrument master")
-    futs = sorted((x for x in fo if x.get("instrument_type") == "FUT"), key=lambda x: x["expiry"])
-    opts = [x for x in fo if x.get("instrument_type") in ("CE", "PE")]
-    exp = min(x["expiry"] for x in opts)
-    chain = {(int(x["strike_price"]), x["instrument_type"]): x["instrument_key"] for x in opts if x["expiry"] == exp}
-    lot = int(next(x for x in opts if x["expiry"] == exp).get("lot_size") or 75)
-    exp_date = dt.datetime.fromtimestamp(exp / 1000, IST).date()
-    return {"chain": chain, "future": futs[0]["instrument_key"] if futs else None, "lot": lot, "expiry": exp_date.isoformat()}
-
-
+# ---------- history ----------
 def to_minute_candles(raw: list[list], upto: int) -> list[tuple]:
     out = []
     for ts, o, h, l, c, *_ in raw:
@@ -202,6 +181,16 @@ class Feed:
         new = [k for k in keys if k not in self.subs.setdefault(mode, set())]
         self.subs[mode].update(new)
         self._send("sub", new, mode)
+
+    def unsubscribe(self, keys):
+        for mode_keys in self.subs.values():
+            mode_keys.difference_update(keys)
+        if keys and self.ws and self.ws.sock:
+            req = {"guid": str(uuid.uuid4()), "method": "unsub", "data": {"instrumentKeys": list(keys)}}
+            try:
+                self.ws.send(json.dumps(req).encode(), opcode=websocket.ABNF.OPCODE_BINARY)
+            except Exception as e:
+                log.warning("unsubscribe failed: %s", e)
 
     def _msg(self, ws, data):
         if isinstance(data, str):
