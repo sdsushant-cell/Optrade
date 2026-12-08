@@ -34,3 +34,13 @@ Each trading day gets a folder under `DATA_DIR/logs/YYYY-MM-DD/` (the Fly volume
 ### Custom strategies in plain English
 
 On `/swing`, **Build a strategy in plain English** reads your description with a built-in, offline phrase reader (`live/nlparse.py`; no AI service or API key) and turns it into a JSON rule spec (see `live/strategy.py`: indicators, comparisons, stops, targets, trailing and time exits). Words it can't read are listed as left out rather than guessed. The spec is validated and backtested with vectorbt on every stock, and the JSON can be edited and run by hand. Save a strategy to include it in every scan.
+
+## US stock scalper
+
+`/us` paper-trades US stocks intraday with the same rules as the options scalper, on the stock itself: a bullish EMA 9/21 cross on 1-minute candles goes long, a bearish one goes short (switch shorts off in the settings), only when price agrees with VWAP and RSI shows momentum. Stops, target and trail are % of the stock price; size comes from a dollar budget per trade. Session 09:30–16:00 New York time, last entry 15:30, square-off 15:50.
+
+- **Universe**, re-ranked every New York morning: about 70 liquid, usually high-beta names; those with a 60-session beta to SPY of 1.2 or more, the `US_STOCKS` (default 30) with the most 20-day dollar volume.
+- **Data**: Yahoo Finance, no account or key (`live/usfeed.py`). Live prices come from Yahoo's price stream; if it goes quiet, 1-minute bars are polled. These endpoints are unofficial and can change or rate-limit without notice.
+- **Fills**: at the streamed bid/ask when fresh, otherwise last price ± 2 bps. Fees: SEC fee and FINRA TAF on the sell leg, commission-free broker assumed.
+- **Logs**: `logs-us/<date>/` with `trades.csv`, `signals.csv` (price 5/10/15 minutes after every cross, taken or skipped) and `decisions.jsonl`; download from the page with *All US logs (zip)*.
+- It runs independently of the Upstox login. Set `US_ENABLED=0` to turn it off.

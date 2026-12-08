@@ -118,6 +118,7 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
   <div><h1 id="h1">Nifty options scalper</h1><p class="sub" id="sub">ATM weekly options, EMA 9/21 crossover with VWAP and RSI confirmation. Paper trading on a simulated feed.</p></div>
   <div class="ctl">
    <a id="swL" href="/swing" hidden style="color:var(--bink);font-weight:600">Swing scanner →</a>
+   <a id="usL" href="/us" hidden style="color:var(--bink);font-weight:600">US stocks →</a>
    <span class="live" id="live"><span class="dot"></span><span id="clk">09:15:00</span></span>
    <button class="pri" id="run" type="button">Pause</button>
    <div class="seg" id="seg" role="group" aria-label="Simulation speed"><button type="button" data-s="0" title="5× market time">5×</button><button type="button" data-s="1" title="25× market time">25×</button><button type="button" data-s="2" title="100× market time">100×</button></div>
@@ -380,7 +381,7 @@ $('cp').addEventListener('click',async()=>{const q=v=>`"${String(v).replace(/"/g
 const roC=new ResizeObserver(()=>{if(S)drawChart()});roC.observe($('ch'));
 const roE=new ResizeObserver(()=>{if(S)drawEq()});roE.observe($('eq'));
 function loop(){if(LIVE)return;if(S.run&&!S.ended){tick();req()}setTimeout(loop,SPD[S.spd]||200)}
-function goLive(){LIVE=true;$('dl').hidden=false;$('swL').hidden=false;$('seg').hidden=true;$('reset').hidden=true;$('h1').textContent='F&O options scalper';document.title='F&O Options Scalper';
+function goLive(){LIVE=true;$('dl').hidden=false;$('swL').hidden=false;$('usL').hidden=false;$('seg').hidden=true;$('reset').hidden=true;$('h1').textContent='F&O options scalper';document.title='F&O Options Scalper';
  try{SEL=localStorage.getItem('nsc-sel')||''}catch(e){}
  $('foot').textContent='Live market data from Upstox, paper fills only: no order is ever sent to the broker. Entries fill at the live ask, exits at the live bid. Instruments: Nifty, Bank Nifty, Sensex and the most liquid F&O stocks, each on its nearest expiry. VWAP: the stock\'s own VWAP, or the index futures VWAP shifted by the live basis. Charges estimated: ₹20 a leg brokerage, STT 0.1% on sell, exchange 0.035% (NSE) or 0.0325% (BSE), SEBI fee, stamp duty, 18% GST. Every trade, every signal (taken or skipped, with the option price 5, 10 and 15 min later) and every decision is saved per day; download them all with All logs (zip). Not investment advice.';
  let synced=false;

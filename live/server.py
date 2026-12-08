@@ -31,6 +31,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 from engine import DAY_MIN, IST, Engine, Portfolio, hms, minute_of
 import strategy as st
 from swing import Scanner
+from usengine import USApp
 from universe import INDEXES, load_universe, rank_stocks
 from upstox import Feed, Rest, cached_token, exchange_code, get_token, oauth_url, parse, to_minute_candles
 
@@ -321,12 +322,15 @@ class App:
 
 A = App()
 SCAN = Scanner(DATA, LOGDIR)
+US = USApp(DATA, int(os.getenv("US_STOCKS", "30")))
 
 
 @asynccontextmanager
 async def lifespan(app):
     threading.Thread(target=A.boot, daemon=True).start()
     threading.Thread(target=A.heartbeat, daemon=True).start()
+    if os.getenv("US_ENABLED", "1") == "1":
+        US.start()                       # independent of the Upstox login
     yield
 
 
@@ -373,7 +377,9 @@ def login(password: str = Form("")):
 def healthz():
     pf = A.pf
     return {"ok": True, "status": A.status, "instruments": len(pf.engines) if pf else 0,
-            "ticking": sum(1 for e in pf.engines.values() if e.last_tick) if pf else 0, "swing": SCAN.status}
+            "ticking": sum(1 for e in pf.engines.values() if e.last_tick) if pf else 0, "swing": SCAN.status,
+            "us": {"status": US.status, "stocks": len(US.pf.engines) if US.pf else 0,
+                   "ticking": sum(1 for e in US.pf.engines.values() if e.last_tick) if US.pf else 0, "mode": US.mode}}
 
 
 def state_json(sel: str | None = None) -> str:
@@ -537,22 +543,24 @@ def list_logs():
     return [{"date": d.name, "files": {f.name: f.stat().st_size for f in sorted(d.iterdir()) if f.is_file()}} for d in days]
 
 
-@api.get("/api/logs.zip")
-def logs_zip(start: str = "", end: str = ""):
-    """Every saved day (or the days from start to end, YYYY-MM-DD) as one zip: trades.csv, signals.csv, decisions.jsonl per day."""
+def _zip_logs(root: Path, prefix: str, readme: str, start: str, end: str) -> Response:
     buf = io.BytesIO()
-    n = 0
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for d in sorted(LOGDIR.glob("????-??-??")) if LOGDIR.exists() else []:
+        for d in sorted(root.glob("????-??-??")) if root.exists() else []:
             if not d.is_dir() or (start and d.name < start) or (end and d.name > end):
                 continue
             for f in sorted(d.iterdir()):
                 if f.is_file():
-                    z.write(f, f"optrade-logs/{d.name}/{f.name}")
-                    n += 1
-        z.writestr("optrade-logs/README.txt", LOG_README)
-    name = f"optrade-logs-{start or 'all'}{'-to-' + end if end else ''}.zip"
+                    z.write(f, f"{prefix}/{d.name}/{f.name}")
+        z.writestr(f"{prefix}/README.txt", readme)
+    name = f"{prefix}-{start or 'all'}{'-to-' + end if end else ''}.zip"
     return Response(buf.getvalue(), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@api.get("/api/logs.zip")
+def logs_zip(start: str = "", end: str = ""):
+    """Every saved day (or the days from start to end, YYYY-MM-DD) as one zip: trades.csv, signals.csv, decisions.jsonl per day."""
+    return _zip_logs(LOGDIR, "optrade-logs", LOG_README, start, end)
 
 
 LOG_README = """Optrade paper-trading logs, one folder per trading day (IST).
@@ -567,6 +575,81 @@ signals.csv      Every EMA 9/21 cross after warm-up, taken or skipped, with the 
 decisions.jsonl  The dashboard's decision log, one JSON object per line; "data" holds the same fields in structured form.
 trades_old_*.csv Trades written by an earlier version, in its older column layout.
 """
+
+
+US_README = """Optrade US stock scalper paper-trading logs, one folder per New York trading day. Times are New York time.
+
+trades.csv       One row per closed paper trade (side long or short). f_* columns are the market at entry (EMA, VWAP, RSI,
+                 bid/ask when streamed, beta, typical daily range, data source). mfe_pct / mae_pct are the best and worst move
+                 while held, as % of entry in the trade's favour. exit_code: target, stop, trail_stop, time_stop, opposite,
+                 square_off, close. chg = SEC fee + FINRA TAF on the sell leg (commission-free broker assumed).
+signals.csv      Every EMA 9/21 cross, taken or skipped, with the skip code (early, late, no_shorts, cooldown, paused, disabled,
+                 loss_limit, trade_cap, max_open, vwap, rsi_high, rsi_low, spread, budget) and the stock price at the signal
+                 (px0) and 5/10/15 minutes later; ret*_pct are signed in the signal's direction.
+decisions.jsonl  The dashboard's decision log, one JSON object per line.
+"""
+
+
+@api.get("/us")
+def us_page():
+    return FileResponse(HERE.parent / "us.html")
+
+
+@api.get("/api/us/state")
+def us_state(sel: str = ""):
+    return Response(json.dumps(US.state(sel), default=str), media_type="application/json")
+
+
+@api.post("/api/us/settings")
+async def us_settings(body: dict):
+    try:
+        return US.save_settings(body)
+    except RuntimeError:
+        return JSONResponse({"error": "not ready"}, 503)
+
+
+@api.post("/api/us/run")
+async def us_run(body: dict):
+    if US.pf:
+        US.pf.set_run(bool(body.get("run", True)))
+    return {"ok": True}
+
+
+@api.get("/api/us/trades.csv")
+def us_trades_csv():
+    p = US.pf.dir / "trades.csv" if US.pf else None
+    return PlainTextResponse(p.read_text(encoding="utf-8") if p and p.exists() else "", media_type="text/csv")
+
+
+@api.get("/api/us/logs.zip")
+def us_logs_zip(start: str = "", end: str = ""):
+    return _zip_logs(US.logdir, "optrade-us-logs", US_README, start, end)
+
+
+@api.websocket("/ws-us")
+async def ws_us(sock: WebSocket):
+    if not authed(sock.cookies):
+        await sock.close(code=4401)
+        return
+    await sock.accept()
+    sel = {"s": sock.query_params.get("sel", "")}
+
+    async def reader():
+        while True:
+            try:
+                sel["s"] = str(json.loads(await sock.receive_text()).get("sel", ""))[:20]
+            except ValueError:
+                pass
+
+    task = asyncio.create_task(reader())
+    try:
+        while True:
+            await sock.send_text(json.dumps(US.state(sel["s"]), default=str))
+            await asyncio.sleep(0.5)
+    except (WebSocketDisconnect, RuntimeError):
+        pass
+    finally:
+        task.cancel()
 
 
 @api.websocket("/ws")
