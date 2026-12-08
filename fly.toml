@@ -11,7 +11,8 @@ primary_region = 'sin'   # Singapore: nearest Fly region to NSE (Mumbai is not o
   PORT = '8000'
   DATA_DIR = '/data'
   TZ = 'Asia/Kolkata'
-  PIN_MODE = 'manual'   # ask for the Upstox PIN on the dashboard each day instead of storing it
+  UPSTOX_LOGIN = 'oauth'   # daily 'Log in with Upstox' button: Upstox's official login page, no PIN stored or handled here
+  UPSTOX_OAUTH_REDIRECT = 'https://optrade-scalper-88w3q.fly.dev/callback'   # must also be the Redirect URL on the Upstox developer app
 
 [mounts]
   source = 'optrade_data'

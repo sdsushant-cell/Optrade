@@ -21,6 +21,9 @@
 .pinrow input{font:600 20px "Space Grotesk",sans-serif;letter-spacing:.3em;width:9.5em;min-height:44px;padding:6px 12px;border:1.5px solid var(--ink);border-radius:8px;background:var(--bg);color:var(--ink)}
 .pinrow input::placeholder{letter-spacing:0;font:500 16px Inter,sans-serif}
 .pinb button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.oarow{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;max-width:1240px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:8px;background:var(--ink);color:var(--bg);font-weight:600;text-decoration:none;white-space:nowrap}
+.btn:focus-visible{outline:3px solid var(--e9);outline-offset:2px}
 .perr{flex-basis:100%;margin:0;color:var(--r);font-weight:600;font-size:14px}
 .perr:empty{display:none}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -110,6 +113,14 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
  </div>
  <div class="kpis" id="kpis"></div>
 </header>
+
+<section class="band pinb" id="oaBand" hidden>
+ <div class="oarow">
+  <div><h2>Log in with Upstox</h2><p class="note" style="margin:4px 0 0">Starts today's live session. You sign in on Upstox's own page with your mobile, OTP and PIN; this app never sees them and only receives the day's token.</p></div>
+  <a class="btn" id="oaB" href="/upstox/login">Log in with Upstox</a>
+  <p class="perr" id="oaE" role="alert"></p>
+ </div>
+</section>
 
 <section class="band pinb" id="pinBand" hidden>
  <form id="pinF" autocomplete="off" novalidate>
@@ -261,6 +272,7 @@ function endDay(){if(S.ended)return;if(S.pos)exit('Market closed','eod');S.ended
 function stats(){const tr=S.trades,w=tr.filter(t=>t.net>0),l=tr.filter(t=>t.net<=0),real=tr.reduce((a,t)=>a+t.net,0),un=S.pos?(S.pos.ltp-S.pos.entry)*S.pos.qty:0;
  return{tr,w,l,real,un,net:real+un,chg:tr.reduce((a,t)=>a+t.chg,0),aw:w.length?w.reduce((a,t)=>a+t.net,0)/w.length:0,al:l.length?l.reduce((a,t)=>a+t.net,0)/l.length:0}}
 function kpis(){const x=stats(),ch=S.spot==null||S.open==null?0:S.spot-S.open;
+ if(LIVE){$('oaBand').hidden=!S.needOauth;$('oaE').textContent=S.needOauth?(S.oauthError||''):'';}
  if(LIVE){const show=!!S.needPin;if($('pinBand').hidden===show){$('pinBand').hidden=!show;if(show){$('pin').value='';$('pin').focus()}}if(show&&!pinSent){$('pinB').disabled=false;if(S.pinError)$('pinE').textContent=S.pinError}}
  if(LIVE&&S.lot)$('lotq').textContent=S.lot;
  if(LIVE)$('sub').textContent=`${S.status||''}${S.expiry?`. Expiry ${S.expiry}, lot ${S.lot}`:''}${S.stale&&S.marketOpen?'. No index tick for 15s':''}${S.marketOpen===false?'. Market closed, waiting for 09:15 IST':''}. Paper trading on live Upstox data.`;

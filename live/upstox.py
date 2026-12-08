@@ -74,6 +74,42 @@ def get_token(env_file: Path, force: bool = False, pin: str | None = None) -> st
     return token
 
 
+AUTH_DIALOG = "https://api.upstox.com/v2/login/authorization/dialog"
+
+
+def oauth_url(client_id: str, redirect_uri: str, state: str) -> str:
+    """Upstox's own login page. The user types mobile, OTP and PIN there; we never see them."""
+    from urllib.parse import urlencode
+    return AUTH_DIALOG + "?" + urlencode({"response_type": "code", "client_id": client_id, "redirect_uri": redirect_uri, "state": state})
+
+
+def exchange_code(code: str, client_id: str, client_secret: str, redirect_uri: str) -> str:
+    """Swap the one-time code from Upstox's redirect for today's access token, and cache it."""
+    r = requests.post(API + "/v2/login/authorization/token", timeout=20,
+                      headers={"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"},
+                      data={"code": code, "client_id": client_id, "client_secret": client_secret,
+                            "redirect_uri": redirect_uri, "grant_type": "authorization_code"})
+    try:
+        j = r.json()
+    except ValueError:
+        j = {}
+    if r.status_code != 200 or not j.get("access_token"):
+        errs = j.get("errors") or [{}]
+        msg = "; ".join(f"{e.get('errorCode', '')} {e.get('message', '')}".strip() for e in errs) or f"HTTP {r.status_code}"
+        raise RuntimeError(f"Upstox did not issue a token: {msg}")
+    save_token(j["access_token"])
+    log.info("Logged in to Upstox through the official login page")
+    return j["access_token"]
+
+
+def save_token(token: str):
+    TOKEN_FILE.write_text(json.dumps({"date": dt.datetime.now(IST).date().isoformat(), "token": token}))
+    try:
+        TOKEN_FILE.chmod(0o600)
+    except OSError:
+        pass
+
+
 class Rest:
     def __init__(self, token: str):
         self.s = requests.Session()

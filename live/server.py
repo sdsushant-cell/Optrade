@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import queue
+import secrets
 import re
 import threading
 import time
@@ -25,7 +26,7 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 
 from engine import DAY_MIN, IST, Engine, minute_of
-from upstox import INDEX_KEY, Feed, Rest, cached_token, get_token, nifty_contracts, parse, to_minute_candles
+from upstox import INDEX_KEY, Feed, Rest, cached_token, exchange_code, get_token, oauth_url, nifty_contracts, parse, to_minute_candles
 
 HERE = Path(__file__).resolve().parent
 ENV = HERE / ".env"
@@ -36,7 +37,13 @@ SETTINGS = DATA / "settings.json"
 LOGDIR = DATA / "logs"
 PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")
 LOGIN_BLOCK = DATA / "login_blocked.json"
-MANUAL_PIN = os.getenv("PIN_MODE", "").lower() == "manual" or not os.getenv("UPSTOX_PIN_CODE")
+# How the server gets the day's Upstox token:
+#   oauth  - "Log in with Upstox" button: Upstox's own page, the official flow (no PIN or TOTP handled here)
+#   pin    - type the PIN on the dashboard; TOTP generated from UPSTOX_TOTP_SECRET
+#   totp   - fully automatic from secrets (UPSTOX_PIN_CODE required)
+LOGIN_MODE = os.getenv("UPSTOX_LOGIN", "").lower() or ("pin" if os.getenv("PIN_MODE", "").lower() == "manual" or not os.getenv("UPSTOX_PIN_CODE") else "totp")
+MANUAL_PIN = LOGIN_MODE == "pin"
+OAUTH_REDIRECT = os.getenv("UPSTOX_OAUTH_REDIRECT") or os.getenv("UPSTOX_REDIRECT_URI", "")
 CRED_VARS = ("UPSTOX_USERNAME", "UPSTOX_PASSWORD", "UPSTOX_PIN_CODE", "UPSTOX_TOTP_SECRET", "UPSTOX_CLIENT_ID", "UPSTOX_CLIENT_SECRET", "UPSTOX_REDIRECT_URI")
 
 
@@ -68,6 +75,40 @@ class App:
         self.need_pin = False
         self.pin_error = ""
         self.pins: queue.Queue[str] = queue.Queue(maxsize=1)
+        self.need_oauth = False
+        self.oauth_error = ""
+        self.oauth_states: dict[str, float] = {}
+        self.tokens: queue.Queue[str] = queue.Queue(maxsize=1)
+
+    def new_oauth_state(self) -> str:
+        now = time.time()
+        self.oauth_states = {k: t for k, t in self.oauth_states.items() if now - t < 600}
+        st = secrets.token_urlsafe(24)
+        self.oauth_states[st] = now
+        return st
+
+    def oauth_callback(self, code: str, state: str):
+        if not state or self.oauth_states.pop(state, None) is None:
+            raise ValueError("This login link has expired or was not started from the dashboard. Press Log in with Upstox again.")
+        tok = exchange_code(code, os.getenv("UPSTOX_CLIENT_ID", ""), os.getenv("UPSTOX_CLIENT_SECRET", ""), OAUTH_REDIRECT)
+        self.oauth_error = ""
+        self.need_oauth = False
+        try:
+            self.tokens.put_nowait(tok)
+        except queue.Full:
+            pass
+
+    def _oauth_login(self, force: bool = False) -> str:
+        """Wait until the user completes Upstox's official login from the dashboard."""
+        if not force and (tok := cached_token()):
+            return tok
+        while not self.tokens.empty():
+            self.tokens.get_nowait()
+        self.need_oauth = True
+        self.set_status("Waiting for you to log in with Upstox: press the button on the dashboard to start today's session")
+        tok = self.tokens.get()
+        self.need_oauth = False
+        return tok
 
     def submit_pin(self, pin: str) -> bool:
         if not self.need_pin:
@@ -134,13 +175,14 @@ class App:
 
     def _boot(self):
         fp = creds_fingerprint()
-        if MANUAL_PIN:
-            token = self._pin_login()
+        if LOGIN_MODE in ("oauth", "pin"):
+            login = self._oauth_login if LOGIN_MODE == "oauth" else self._pin_login
+            token = login()
             rest = Rest(token)
             try:
                 rest.get("/v2/user/profile")
             except PermissionError:
-                token = self._pin_login(force=True)
+                token = login(force=True)
                 rest = Rest(token)
             return self._start(token, rest)
         if LOGIN_BLOCK.exists():
@@ -254,7 +296,8 @@ def authed(cookies) -> bool:
 
 @api.middleware("http")
 async def guard(request: Request, call_next):
-    if request.url.path in ("/login", "/healthz") or authed(request.cookies):
+    # /callback arrives from upstox.com, where the SameSite cookie is not sent; it is protected by the one-time state instead
+    if request.url.path in ("/login", "/healthz", "/callback") or authed(request.cookies):
         return await call_next(request)
     if request.url.path.startswith("/api/"):
         return JSONResponse({"error": "login required"}, 401)
@@ -293,7 +336,35 @@ def state():
                                               "candles": [], "trades": [], "log": [], "settings": {}}
     s["needPin"] = A.need_pin
     s["pinError"] = A.pin_error
+    s["needOauth"] = A.need_oauth
+    s["oauthError"] = A.oauth_error
     return s
+
+
+# Returning from upstox.com is a cross-site navigation, so the SameSite=Strict dashboard cookie is withheld on any
+# redirect in that chain. A page that navigates on its own starts a same-site request that carries the cookie.
+BOUNCE = HTMLResponse('<!DOCTYPE html><meta charset="utf-8"><meta http-equiv="refresh" content="0;url=/"><title>Back to the dashboard</title><p>Back to the dashboard. <a href="/">Continue</a></p>')
+
+
+@api.get("/upstox/login")
+def upstox_login():
+    """Send the (dashboard-authenticated) user to Upstox's own login page."""
+    if not A.need_oauth:
+        return RedirectResponse("/", 303)
+    return RedirectResponse(oauth_url(os.getenv("UPSTOX_CLIENT_ID", ""), OAUTH_REDIRECT, A.new_oauth_state()), 303)
+
+
+@api.get("/callback")
+def upstox_callback(code: str = "", state: str = "", error: str = "", error_description: str = ""):
+    if error or not code:
+        A.oauth_error = f"Upstox login was not completed: {error_description or error or 'no code returned'}"
+        return BOUNCE
+    try:
+        A.oauth_callback(code, state)
+    except Exception as e:
+        A.oauth_error = str(e)
+        log.warning("Upstox login failed: %s", e)
+    return BOUNCE
 
 
 @api.post("/api/pin")
