@@ -11,6 +11,7 @@ import csv
 import datetime as dt
 import json
 import logging
+import math
 import threading
 import time
 from pathlib import Path
@@ -25,7 +26,7 @@ STALE_S = 15           # a bid/ask older than this is not used for a fill
 SLIP = 0.0002          # 2 bps each side when no live bid/ask is known
 
 DEFAULTS = {"budget": 10000, "sl": 0.5, "tgt": 1.0, "trig": 0.5, "gap": 0.3, "tbars": 15, "maxt": 40, "maxopen": 4,
-            "dll": 500, "maxspread": 0.15, "vwapf": True, "rsif": True, "shorts": True}
+            "dll": 500, "maxspread": 0.15, "vwapf": True, "rsif": True, "shorts": True, "frac": False}
 SETTINGS_VERSION = 1
 FEATURES = ["dir", "time", "minute", "price", "e9", "e21", "ema_gap_pct", "vwap", "vwap_dist_pct", "rsi", "candles", "bid", "ask",
             "spread_pct", "beta", "range_pct", "quote_age_s", "src"]
@@ -46,6 +47,15 @@ def hms(t: dt.datetime) -> str:
 
 def usd(x: float) -> str:
     return ("−" if x < 0 else "") + f"${abs(x):,.0f}"
+
+
+FRAC_DP = 4            # fractional quantities to 0.0001 share, as most fractional brokers allow
+FRAC_MIN = 1.0         # and at least $1 notional
+
+
+def fq(q: float) -> str:
+    """Share quantity for display: whole numbers as they are, fractions to 4 places."""
+    return f"{q:,.0f}" if float(q).is_integer() else f"{q:,.4f}".rstrip("0")
 
 
 def c2(x: float) -> float:
@@ -155,7 +165,7 @@ class USPortfolio:
             P = self.P
             self.note("ALL", f"Settings changed: budget {usd(P['budget'])} a trade, stop {P['sl']}%, target {P['tgt']}%, trail at +{P['trig']}% with a {P['gap']}% gap, "
                              f"time stop {P['tbars']} min, max {P['maxopen']} open, cap {P['maxt']} trades, loss limit {usd(P['dll'])}, max spread {P['maxspread']}%, "
-                             f"VWAP filter {'on' if P['vwapf'] else 'off'}, RSI filter {'on' if P['rsif'] else 'off'}, shorts {'on' if P['shorts'] else 'off'}.")
+                             f"VWAP filter {'on' if P['vwapf'] else 'off'}, RSI filter {'on' if P['rsif'] else 'off'}, shorts {'on' if P['shorts'] else 'off'}, fractional shares {'on (longs only)' if P['frac'] else 'off'}.")
             return self.settings_blob()
 
 
@@ -405,8 +415,17 @@ class USEngine:
             if sp > P["maxspread"]:
                 return rej(f"the spread is {self.ask - self.bid:.2f} ({sp:.2f}% of {self.ask:.2f}), wider than the {P['maxspread']}% limit", "spread")
         fill, how = self._fill(up, now)
-        qty = int(P["budget"] // fill)
-        if qty < 1:
+        if P["frac"] and up:                       # fractional longs: the whole budget, to 0.0001 share
+            qty = math.floor(P["budget"] / fill * 10 ** FRAC_DP) / 10 ** FRAC_DP
+            if qty * fill < FRAC_MIN:
+                return rej(f"the budget buys under {usd(FRAC_MIN)} of stock", "budget")
+            if float(qty).is_integer():
+                qty = int(qty)
+        else:                                      # shorts are always whole shares: brokers don't lend fractions
+            qty = int(P["budget"] // fill)
+        if qty <= 0:
+            if dn and P["frac"]:
+                return rej(f"one share costs {usd(fill)}, above the {usd(P['budget'])} budget, and fractional shares can't be sold short", "budget")
             return rej(f"one share costs {usd(fill)}, above the {usd(P['budget'])} budget per trade", "budget")
         self._enter("long" if up else "short", fill, how, qty, c, now, f)
         self._signal(f, "taken", "taken", "entered", now)
@@ -417,12 +436,12 @@ class USEngine:
         st, tg = c2(fill * (1 - k * P["sl"] / 100)), c2(fill * (1 + k * P["tgt"] / 100))
         rel = "above" if side == "long" else "below"
         why = (f"EMA9 {c['e9']:,.2f} crossed {rel} EMA21 {c['e21']:,.2f}; price {c['c']:,.2f} is {abs(c['c'] - c['vw']):,.2f} {rel} VWAP {c['vw']:,.2f}; "
-               f"RSI {c['rsi']:.0f} confirms momentum. {'Bought' if side == 'long' else 'Sold short'} {qty} shares at {fill:,.2f} ({how}), {usd(fill * qty)} notional. "
+               f"RSI {c['rsi']:.0f} confirms momentum. {'Bought' if side == 'long' else 'Sold short'} {fq(qty)} share{'' if qty == 1 else 's'}{' (fractional)' if not float(qty).is_integer() else ''} at {fill:,.2f} ({how}), {usd(fill * qty)} notional. "
                f"Stop {P['sl']}% at {st:,.2f}, target {P['tgt']}% at {tg:,.2f}, {P['tgt'] / P['sl']:.1f}R.")
         self.pos = {"sym": self.sym, "side": side, "qty": qty, "entry": fill, "stop": st, "tgt": tg, "best": fill, "worst": fill, "trail": False,
                     "bars": 0, "ei": len(self.candles) - 1, "tin": hms(now), "t0": now, "ltp": fill, "why": why, "f": f, "settings": self.pf.settings_blob()}
         self.ls = st
-        self.note(why, "buy", f"{'BUY' if side == 'long' else 'SHORT'} {qty} {self.sym} @ {fill:,.2f}.", now,
+        self.note(why, "buy", f"{'BUY' if side == 'long' else 'SHORT'} {fq(qty)} {self.sym} @ {fill:,.2f}.", now,
                   {"code": "entry", "side": side, "qty": qty, "fill": fill, "stop": st, "target": tg, **f})
 
     def _manage(self, now):
@@ -473,7 +492,7 @@ class USEngine:
         self.cool = 2
         self.pf.record(t, now)
         self.note(f"{reason}. {pts:+,.2f} a share ({t['ret_pct']:+.2f}%), net {usd(t['net'])} after {usd(chg) if chg >= 1 else f'${chg:.2f}'} fees.",
-                  "win" if t["net"] >= 0 else "loss", f"{'SELL' if k == 1 else 'COVER'} {t['qty']} {self.sym} @ {px:,.2f}.", now,
+                  "win" if t["net"] >= 0 else "loss", f"{'SELL' if k == 1 else 'COVER'} {fq(t['qty'])} {self.sym} @ {px:,.2f}.", now,
                   {"code": "exit_" + code, "exit": px, "pts": pts, "net": t["net"], "charges": chg, "mfe_pct": t["mfe_pct"], "mae_pct": t["mae_pct"]})
 
     # ---------- signal follow-up: the stock price 5, 10 and 15 minutes after every signal ----------

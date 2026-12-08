@@ -151,8 +151,9 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
     <label class="ck"><input type="checkbox" id="vwapf">VWAP filter</label>
     <label class="ck"><input type="checkbox" id="rsif">RSI filter</label>
     <label class="ck"><input type="checkbox" id="shorts">Allow shorts</label>
+    <label class="ck"><input type="checkbox" id="frac">Fractional shares</label>
    </form>
-   <p class="note">Shares are sized to fit the budget at the entry price. Changes apply from the next entry and are remembered.</p>
+   <p class="note">Shares are sized to fit the budget at the entry price: whole shares, or with Fractional shares on, the full budget to 0.0001 of a share on longs. Shorts stay whole shares, since brokers do not lend fractions. Changes apply from the next entry and are remembered.</p>
   </div>
  </div>
 </section>
@@ -177,10 +178,11 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
 <script>
 {
 const $=id=>document.getElementById(id);
-const ids=['budget','maxopen','sl','tgt','trig','gap','tbars','maxt','dll','maxspread'],cks=['vwapf','rsif','shorts'];
+const ids=['budget','maxopen','sl','tgt','trig','gap','tbars','maxt','dll','maxspread'],cks=['vwapf','rsif','shorts','frac'];
 const P={};let S=null,SEL='',lws=null,pend=false,dT=true,dL=true,synced=false;
 try{SEL=localStorage.getItem('us-sel')||''}catch(e){}
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fq=q=>Number.isInteger(+q)?String(q):(+q).toFixed(4).replace(/0+$/,'');
 const f2=x=>x==null?'–':x.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const usd=x=>(x<0?'−':'')+'$'+Math.abs(Math.round(x)).toLocaleString('en-US');
 const usd2=x=>(x<0?'−':'')+'$'+Math.abs(x).toFixed(2);
@@ -199,7 +201,7 @@ function kpis(){const x=stats(),ms={open:'Market open',pre:'Pre-market',closed:'
 function posCard(){const p=S.pos;
  if(!p){$('pos').innerHTML=`<h3>${esc(S.sel||'')} flat</h3><p class="pnl mu">No position</p><p class="why">${!S.marketOpen?'Market closed.':S.halt?'Daily loss limit reached, standing aside.':S.cool>0?`Cooling off ${S.cool} min after the last exit.`:'Waiting for an EMA 9/21 cross that agrees with VWAP and RSI.'}</p>`;return}
  const k=p.side==='long'?1:-1,pts=(p.ltp-p.entry)*k,span=(p.tgt-p.stop)*k,at=Math.max(0,Math.min(100,(p.ltp-p.stop)*k/span*100)),ent=(p.entry-p.stop)*k/span*100,[c,lab]=side(p.side);
- $('pos').innerHTML=`<h3><span class="${c}">${lab}</span> ${esc(p.sym)} <span class="mu" style="font-weight:500">${p.qty} shares</span></h3><p class="pnl ${cls(pts)}">${usd(pts*p.qty)}</p><div class="mu" style="font-size:14px">${sgn(pts)} a share (${(pts/p.entry*100).toFixed(2)}%), before fees</div>
+ $('pos').innerHTML=`<h3><span class="${c}">${lab}</span> ${esc(p.sym)} <span class="mu" style="font-weight:500">${fq(p.qty)} shares</span></h3><p class="pnl ${cls(pts)}">${usd(pts*p.qty)}</p><div class="mu" style="font-size:14px">${sgn(pts)} a share (${(pts/p.entry*100).toFixed(2)}%), before fees</div>
  <div class="meter"><i style="left:${ent}%"></i><b style="left:${at}%"></b></div><div class="ml"><span>${p.trail?'Trail':'Stop'} ${f2(p.stop)}</span><span>Target ${f2(p.tgt)}</span></div>
  <dl class="rows"><dt>Entry, ${esc(p.tin)}</dt><dd>${f2(p.entry)}</dd><dt>Exit price now</dt><dd>${f2(p.ltp)}</dd><dt>Best</dt><dd>${f2(p.best)}</dd><dt>Held</dt><dd>${p.bars} min</dd></dl><p class="why">${esc(p.why)}</p>`}
 function readCard(){const a=S.candles||[],c=a[a.length-1];
@@ -207,13 +209,13 @@ function readCard(){const a=S.candles||[],c=a[a.length-1];
  const g=c.e9-c.e21,v=S.spot-c.vw,b=g>0&&v>0?['up','Bullish, long side armed']:g<0&&v<0?['dn',S.settings&&S.settings.shorts?'Bearish, short side armed':'Bearish (shorts off)']:['','Mixed, no clean setup'];
  $('read').innerHTML=`<h3>Market read</h3><dl class="rows"><dt>Bias</dt><dd><b class="${b[0]}">${b[1]}</b></dd><dt>EMA9 − EMA21</dt><dd class="${cls(g)}">${sgn(g)}</dd><dt>Price − VWAP</dt><dd class="${cls(v)}">${sgn(v)}</dd><dt>RSI 14</dt><dd>${c.rsi.toFixed(1)}</dd><dt>Bid / ask</dt><dd>${S.bid&&S.ask?f2(S.bid)+' / '+f2(S.ask):'not streamed'}</dd><dt>Beta, daily range</dt><dd>${S.beta??'–'}, ${S.rng??'–'}%</dd><dt>Data</dt><dd>${S.mode==='poll'?'polled bars':'price stream'}</dd>${S.marketOpen?`<dt>Next candle in</dt><dd>${S.nextIn}s</dd>`:''}</dl>`}
 function blotter(){const tr=(S.trades||[]).slice().reverse();$('blT').textContent=`Trade blotter, ${tr.length} closed`;
- $('bl').innerHTML=tr.length?tr.map(t=>{const[c,l]=side(t.side);return `<tr><td data-l="#">${t.n}</td><td data-l="In">${esc(t.tin)}</td><td data-l="Out">${esc(t.tout)}</td><td data-l="Stock"><span class="sym">${esc(t.sym)}</span> <span class="tag ${c}">${l}</span></td><td class="n" data-l="Qty">${t.qty}</td><td class="n" data-l="Entry">${f2(t.entry)}</td><td class="n" data-l="Exit">${f2(t.exit)}</td><td class="n ${cls(t.pts)}" data-l="Per share">${sgn(t.pts)}</td><td class="n" data-l="Fees">${usd2(t.chg)}</td><td class="n ${cls(t.net)}" data-l="Net P&L"><b>${usd(t.net)}</b></td><td class="w" data-l="Why in, why out"><b>In:</b> ${esc(t.why)}<br><b>Out:</b> ${esc(t.out)}.</td></tr>`}).join(''):`<tr><td colspan="11" class="mu">No closed trades yet today. Entries start after 10 minutes of the session and a confirmed cross.</td></tr>`}
+ $('bl').innerHTML=tr.length?tr.map(t=>{const[c,l]=side(t.side);return `<tr><td data-l="#">${t.n}</td><td data-l="In">${esc(t.tin)}</td><td data-l="Out">${esc(t.tout)}</td><td data-l="Stock"><span class="sym">${esc(t.sym)}</span> <span class="tag ${c}">${l}</span></td><td class="n" data-l="Qty">${fq(t.qty)}</td><td class="n" data-l="Entry">${f2(t.entry)}</td><td class="n" data-l="Exit">${f2(t.exit)}</td><td class="n ${cls(t.pts)}" data-l="Per share">${sgn(t.pts)}</td><td class="n" data-l="Fees">${usd2(t.chg)}</td><td class="n ${cls(t.net)}" data-l="Net P&L"><b>${usd(t.net)}</b></td><td class="w" data-l="Why in, why out"><b>In:</b> ${esc(t.why)}<br><b>Out:</b> ${esc(t.out)}.</td></tr>`}).join(''):`<tr><td colspan="11" class="mu">No closed trades yet today. Entries start after 10 minutes of the session and a confirmed cross.</td></tr>`}
 function logList(){const only=$('lfSel').checked,sk=$('lfSkip').checked,cur=S.sel;
  $('log').innerHTML=(S.log||[]).filter(e=>(!only||e.s===cur||e.s==='ALL')&&(sk||e.c!=='skip')).slice(0,250).map(e=>`<li class="k-${e.c}"><time>${esc(e.t)}</time><span>${e.s&&e.s!=='ALL'?`<span class="sym">${esc(e.s)}</span> `:''}${e.b?`<b>${esc(e.b)}</b> `:''}${esc(e.m)}</span></li>`).join('')||'<li><span></span><span class="mu">Nothing to show with these filters.</span></li>'}
 ['lfSel','lfSkip'].forEach(id=>$(id).addEventListener('change',()=>{dL=true;req()}));
 function watch(){const L=S.instruments||[],cur=S.sel;$('wlT').textContent=`Watchlist, ${L.length} stocks`;
  $('wl').innerHTML=L.map(i=>{const g=i.e9!=null?i.e9-i.e21:0,v=i.vw!=null&&i.spot!=null?i.spot-i.vw:0,b=g>0&&v>0?['up','Bullish']:g<0&&v<0?['dn','Bearish']:['','Mixed'],p=i.pos,k=p&&p.side==='long'?1:-1;
-  return `<tr data-s="${esc(i.sym)}" aria-selected="${i.sym===cur}"><td><span class="sym">${esc(i.sym)}</span> <span class="mu">${esc(i.name)}</span>${i.stale&&S.marketOpen?' <span class="mu">no ticks</span>':''}</td><td class="n">${f2(i.spot)}</td><td class="n ${cls(i.chg||0)}">${i.chg==null?'–':(i.chg>=0?'+':'−')+Math.abs(i.chg).toFixed(2)+'%'}</td><td class="n">${i.beta==null?'–':i.beta.toFixed(2)}</td><td class="n">${big(i.dvol)}</td><td class="${b[0]}">${b[1]}</td><td class="n">${i.rsi==null?'–':i.rsi.toFixed(0)}</td><td>${p?`<span class="tag ${side(p.side)[0]}">${side(p.side)[1]} ${p.qty}</span> <span class="${cls((p.ltp-p.entry)*k)}">${usd((p.ltp-p.entry)*k*p.qty)}</span>`:'<span class="mu">flat</span>'}</td><td class="n">${i.trades}</td><td class="n ${cls(i.net)}">${i.trades?usd(i.net):'–'}</td><td><input type="checkbox" data-t="${esc(i.sym)}" ${i.on?'checked':''} aria-label="Trade ${esc(i.sym)}"></td></tr>`}).join('');
+  return `<tr data-s="${esc(i.sym)}" aria-selected="${i.sym===cur}"><td><span class="sym">${esc(i.sym)}</span> <span class="mu">${esc(i.name)}</span>${i.stale&&S.marketOpen?' <span class="mu">no ticks</span>':''}</td><td class="n">${f2(i.spot)}</td><td class="n ${cls(i.chg||0)}">${i.chg==null?'–':(i.chg>=0?'+':'−')+Math.abs(i.chg).toFixed(2)+'%'}</td><td class="n">${i.beta==null?'–':i.beta.toFixed(2)}</td><td class="n">${big(i.dvol)}</td><td class="${b[0]}">${b[1]}</td><td class="n">${i.rsi==null?'–':i.rsi.toFixed(0)}</td><td>${p?`<span class="tag ${side(p.side)[0]}">${side(p.side)[1]} ${fq(p.qty)}</span> <span class="${cls((p.ltp-p.entry)*k)}">${usd((p.ltp-p.entry)*k*p.qty)}</span>`:'<span class="mu">flat</span>'}</td><td class="n">${i.trades}</td><td class="n ${cls(i.net)}">${i.trades?usd(i.net):'–'}</td><td><input type="checkbox" data-t="${esc(i.sym)}" ${i.on?'checked':''} aria-label="Trade ${esc(i.sym)}"></td></tr>`}).join('');
  const opts=L.map(i=>`<option value="${esc(i.sym)}">${esc(i.sym)} · ${esc(i.name)}</option>`).join('');if($('pick').dataset.o!==opts){$('pick').innerHTML=opts;$('pick').dataset.o=opts}$('pick').value=cur||'';
  $('chT').textContent=`${S.sel||''} ${S.name?'· '+S.name:''}, 1-minute${S.today===false?' (previous session)':''}`}
 function choose(sym){SEL=sym;try{localStorage.setItem('us-sel',sym)}catch(e){}if(lws&&lws.readyState===1)lws.send(JSON.stringify({sel:sym}))}
