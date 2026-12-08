@@ -497,7 +497,7 @@ def _spec_call(fn):
 
 @api.post("/api/swing/strategy/parse")
 def strategy_parse(body: dict):
-    """Plain English -> spec with Claude, then a backtest of it on the loaded history."""
+    """Plain English -> spec with the offline reader, then a backtest of it on the loaded history."""
     text = str(body.get("text", "")).strip()
     if len(text) < 8:
         return JSONResponse({"error": "Describe the setup in a sentence or two"}, 400)

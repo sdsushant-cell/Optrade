@@ -111,10 +111,17 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
 </section>
 
 <section class="band" style="padding-top:0" id="bld">
- <div class="sec"><h2>Build a strategy in plain English</h2><span class="note">Claude turns your description into rules; vectorbt backtests them on every stock.</span></div>
+ <div class="sec"><h2>Build a strategy in plain English</h2><span class="note">A built-in phrase reader turns your description into rules (offline, no AI service); vectorbt backtests them on every stock.</span></div>
  <label for="nl" class="note" style="display:block;margin:0 0 6px">Describe the setup: when to buy, and when to sell if you have a view.</label>
  <textarea id="nl" maxlength="4000" placeholder="e.g. Buy when the 20-day EMA crosses above the 50-day EMA, RSI is between 50 and 65 and volume is above its 20-day average. Stop 6% below entry, target 15%, exit after 30 sessions."></textarea>
  <div class="ex" id="exs"><button type="button">Buy on a 52-week-high close with volume twice the 20-day average; 8% stop, 20% target</button><button type="button">Buy when 2-day RSI crosses above 10 while price is above the 200-day average; sell when the close is above the 5-day average or after 10 days, 5% stop</button><button type="button">MACD crosses above its signal line below zero, close above the 50-day average; trail 7%</button><button type="button">Close above the upper Bollinger band (20, 2) with ADX above 25; stop 2 ATR, target 5 ATR</button></div>
+ <details class="note" style="margin:8px 0 0"><summary>Phrases it understands</summary>
+  <p style="margin:6px 0 0"><b>Indicators:</b> close, open, high, low, volume, N-day SMA/EMA (or "average"), RSI, MACD, MACD signal, MACD histogram, ATR, ADX, Bollinger upper/lower/middle (N, K), N-day high/low, 52-week high/low, average volume, N-day change %.</p>
+  <p style="margin:4px 0 0"><b>Tests:</b> above, below, at least, at most, crosses above/below, between A and B, rising/falling, Nx or N% above, yesterday's or N days ago. Named setups: golden cross, death cross, green/red candle, gap up/down, volume surge, oversold, overbought, uptrend.</p>
+  <p style="margin:4px 0 0"><b>Joining:</b> "and", "with", "while" or commas mean all must hold; "or" means any. "Sell/exit when …" adds an exit rule.</p>
+  <p style="margin:4px 0 0"><b>Exits:</b> "stop 5%" or "stop 2 ATR", "target 15%" or "target 4 ATR", "risk reward 1:3", "trail 7%", "move stop to breakeven after 1 ATR", "exit after 20 days". With no stop or target it uses 2 ATR and 4 ATR.</p>
+  <p style="margin:4px 0 0">Anything it can't read is listed as left out, never guessed; check the rules shown before trusting the backtest.</p>
+ </details>
  <div class="row"><button type="button" class="bt pri" id="nlGo">Build and backtest</button><span class="note" id="nlS" aria-live="polite" style="margin:0"></span></div>
  <div id="res" hidden>
   <h3 id="rN" style="margin-top:18px"></h3>
@@ -134,7 +141,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
   </div>
  </div>
  <details style="margin-top:16px"><summary>Edit the rules directly (JSON)</summary>
-  <p class="note">The exact rules the backtest runs. Edit and run them; no API key is needed for this. Available indicators are listed under <a href="/api/swing/strategy/language" target="_blank" rel="noopener">the strategy language</a>.</p>
+  <p class="note">The exact rules the backtest runs. Edit and run them; Available indicators are listed under <a href="/api/swing/strategy/language" target="_blank" rel="noopener">the strategy language</a>.</p>
   <label for="js" class="vh" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Strategy JSON</label>
   <textarea id="js" class="code" spellcheck="false"></textarea>
   <div class="row"><button type="button" class="bt" id="jsGo">Run these rules</button><button type="button" class="bt" id="jsB1">Load Breakout</button><button type="button" class="bt" id="jsB2">Load Pullback</button></div>
@@ -250,7 +257,7 @@ const post=async(u,b)=>{const r=await fetch(u,{method:'POST',headers:{'Content-T
 $('exs').addEventListener('click',e=>{const b=e.target.closest('button');if(b){$('nl').value=b.textContent;$('nl').focus()}});
 async function build(kind){
  const go=kind==='nl'?$('nlGo'):$('jsGo');go.disabled=true;$('nlS').className='note';
- $('nlS').textContent=kind==='nl'?'Claude is writing the rules, then vectorbt backtests them…':'Backtesting…';
+ $('nlS').textContent=kind==='nl'?'Reading the rules, then vectorbt backtests them…':'Backtesting…';
  try{
   if(kind==='nl'){const t=$('nl').value.trim();if(t.length<8)throw new Error('Describe the setup in a sentence or two');RTEXT=t;R=await post('/api/swing/strategy/parse',{text:t})}
   else{let spec;try{spec=JSON.parse($('js').value)}catch(e){throw new Error('The JSON does not parse: '+e.message)}R=await post('/api/swing/strategy/test',{spec})}

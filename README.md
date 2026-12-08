@@ -33,4 +33,4 @@ Each trading day gets a folder under `DATA_DIR/logs/YYYY-MM-DD/` (the Fly volume
 
 ### Custom strategies in plain English
 
-On `/swing`, **Build a strategy in plain English** sends your description to Claude (`claude-opus-5-5`, structured output), which writes it as a JSON rule spec (see `live/strategy.py`: indicators, comparisons, stops, targets, trailing and time exits). The spec is validated and backtested with vectorbt on every stock; nothing Claude writes is executed as code. Save a strategy to include it in every scan. Needs `ANTHROPIC_API_KEY` as a GitHub secret (imported to Fly on deploy); without it the JSON rules can still be edited and run by hand.
+On `/swing`, **Build a strategy in plain English** reads your description with a built-in, offline phrase reader (`live/nlparse.py`; no AI service or API key) and turns it into a JSON rule spec (see `live/strategy.py`: indicators, comparisons, stops, targets, trailing and time exits). Words it can't read are listed as left out rather than guessed. The spec is validated and backtested with vectorbt on every stock, and the JSON can be edited and run by hand. Save a strategy to include it in every scan.

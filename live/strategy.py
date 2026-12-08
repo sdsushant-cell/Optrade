@@ -1,6 +1,6 @@
 """Swing strategies as data, backtested with vectorbt across every stock at once.
 
-A strategy is a JSON spec, never code, so one written by Claude from plain English is checked and run safely:
+A strategy is a JSON spec, never code, so one read from plain English is checked and run safely:
   entry_all  conditions that must all hold on the signal day's close
   entry_any  optional: at least one of these must also hold
   exit_any   optional: any of these closes an open trade at that day's close
@@ -19,7 +19,6 @@ from __future__ import annotations
 import copy
 import json
 import logging
-import os
 import re
 
 import numpy as np
@@ -47,7 +46,7 @@ NAMES = {"close": "close", "open": "open", "high": "high", "low": "low", "volume
          "bb_lower": "lower Bollinger band", "bb_mid": "Bollinger mid band", "macd": "MACD", "macd_signal": "MACD signal", "macd_hist": "MACD histogram",
          "stoch_k": "stochastic %K", "adx": "ADX", "day_change": "day's change %", "gap": "opening gap %"}
 
-# ---------- JSON schema (for Claude's structured output and for validation) ----------
+# ---------- JSON schema (for validation) ----------
 _num = {"type": ["number", "null"]}
 _int = {"type": ["integer", "null"]}
 EXPR = {"type": "object", "additionalProperties": False, "required": ["ind", "n", "of", "k", "shift", "mult", "value"],
@@ -525,58 +524,8 @@ def stats(trades: list[dict]) -> dict:
             "best": max(t["ret_pct"] for t in trades), "worst": min(t["ret_pct"] for t in trades)}
 
 
-# ---------- plain English -> spec, with Claude ----------
-PROMPT = """You translate a trader's description of a long-only swing-trading setup for Indian cash stocks (daily candles) into a strategy spec.
-
-The spec language:
-- entry_all: conditions that must all be true at the signal day's close. entry_any: optional list where at least one must also be true.
-- exit_any: optional conditions that sell at that day's close.
-- stop / target: {"type": "atr", "value": multiple of ATR(14) from entry} or {"type": "pct", "value": percent from entry} or {"type": "none", "value": null}.
-- trail_pct: trailing stop percent under the highest high since entry, or null. breakeven_atr: move the stop to entry once a close is this many ATR in profit, or null.
-- max_days: sell at the close after this many sessions, or null.
-- A condition is {"left": expr, "op": one of > < >= <= crosses_above crosses_below, "right": expr}.
-- An expr is {"ind", "n", "of", "k", "shift", "mult", "value"}; unused fields are null, shift is 0 unless you mean an earlier session.
-  ind is one of: """ + "; ".join(f"{k} ({v})" for k, v in INDICATORS.items()) + """.
-  "of" (for sma, ema, highest, lowest) is one of close, open, high, low, volume, rsi. "shift": 1 means yesterday's value. "mult" scales the value (e.g. 1.5 × average volume). Constants use ind "value".
-- "Above the 52-week high" means close > highest(n=250, of=high, shift=1). "Volume surge" without a number means volume >= 1.5 × avg_volume(20, shift 1).
-
-Rules:
-- Express exactly what the trader asked; do not add filters they did not mention. If they give no stop or target, use stop 2 ATR and target 4 ATR and say so in the summary.
-- If something cannot be expressed (fundamentals, news, intraday timing, short selling, options, other stocks or indices, sector data), leave it out and explain in "unsupported". Use "" when everything was expressed.
-- name: 2-4 words. summary: one or two plain sentences restating the rules as you encoded them, with every number."""
-
-
+# ---------- plain English -> spec, offline ----------
 def from_text(text: str) -> dict:
-    """Ask Claude to turn a plain-English setup into a spec, then validate it."""
-    if not os.getenv("ANTHROPIC_API_KEY"):
-        raise SpecError("Plain-English strategies need an Anthropic API key: add ANTHROPIC_API_KEY to the GitHub secrets and redeploy. "
-                        "You can still edit and run the JSON spec below.")
-    import anthropic
-
-    client = anthropic.Anthropic()
-    try:
-        r = client.beta.messages.create(
-            model="claude-opus-5-5", max_tokens=16000,
-            betas=["server-side-fallback-2026-07-01"], fallbacks="default",
-            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
-            system=PROMPT, messages=[{"role": "user", "content": text[:4000]}])
-    except anthropic.AuthenticationError:
-        raise SpecError("The Anthropic API key was rejected; check ANTHROPIC_API_KEY")
-    except anthropic.RateLimitError:
-        raise SpecError("The Anthropic API is rate limiting requests; try again in a minute")
-    except anthropic.BadRequestError as e:
-        raise SpecError(f"The Anthropic API refused the request: {e.message}")
-    except anthropic.APIStatusError as e:
-        raise SpecError(f"The Anthropic API returned an error ({e.status_code}); try again")
-    except anthropic.APIConnectionError:
-        raise SpecError("Could not reach the Anthropic API; try again")
-    if r.stop_reason == "refusal":
-        raise SpecError("Claude declined to translate this description")
-    if r.stop_reason == "max_tokens":
-        raise SpecError("The description was too long to translate; shorten it")
-    text_out = next((b.text for b in r.content if b.type == "text"), "")
-    try:
-        spec = json.loads(text_out)
-    except ValueError:
-        raise SpecError("Claude's answer was not a valid spec; try rephrasing")
-    return validate(spec)
+    """Read a plain-English setup with the built-in phrase reader (nlparse.py); no network, no model."""
+    import nlparse
+    return nlparse.parse(text)
