@@ -33,6 +33,21 @@ DATA.mkdir(parents=True, exist_ok=True)
 SETTINGS = DATA / "settings.json"
 LOGDIR = DATA / "logs"
 PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")
+LOGIN_BLOCK = DATA / "login_blocked.json"
+CRED_VARS = ("UPSTOX_USERNAME", "UPSTOX_PASSWORD", "UPSTOX_PIN_CODE", "UPSTOX_TOTP_SECRET", "UPSTOX_CLIENT_ID", "UPSTOX_CLIENT_SECRET", "UPSTOX_REDIRECT_URI")
+
+
+class LoginBlocked(Exception):
+    """Upstox refused the credentials themselves; retrying would only burn PIN attempts and can lock the account."""
+
+
+def creds_fingerprint() -> str:
+    return hashlib.sha256("\x00".join(["optrade-login"] + [os.getenv(v, "") for v in CRED_VARS]).encode()).hexdigest()
+
+
+def is_credential_error(e: Exception) -> bool:
+    name = type(e).__name__
+    return "UDAPI" in str(e) or name in ("ValidationError", "ConfigurationError") or "login failed" in str(e).lower()
 SESSION = hashlib.sha256((PASSWORD + os.getenv("UPSTOX_CLIENT_SECRET", "") + "optrade").encode()).hexdigest()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("scalper")
@@ -59,20 +74,42 @@ class App:
             try:
                 self._boot()
                 return
+            except LoginBlocked as e:
+                self.error = str(e)
+                self.set_status(f"Error: Login stopped, not retrying: {e} Fix the Upstox secrets in GitHub and redeploy.")
+                return
             except Exception as e:
                 self.error = str(e)
                 self.set_status(f"Error: {e}. Retrying in 60s")
                 log.exception("boot failed")
                 time.sleep(60)
 
+    def _login(self, fp: str, force: bool = False) -> str:
+        try:
+            return get_token(ENV, force=force)
+        except Exception as e:
+            if not is_credential_error(e):
+                raise                                  # network trouble: ordinary retry
+            LOGIN_BLOCK.write_text(json.dumps({"fp": fp, "at": dt.datetime.now(IST).strftime("%Y-%m-%d %H:%M IST"), "error": str(e)[:300]}))
+            raise LoginBlocked(str(e)) from e
+
     def _boot(self):
+        fp = creds_fingerprint()
+        if LOGIN_BLOCK.exists():
+            try:
+                blocked = json.loads(LOGIN_BLOCK.read_text())
+            except ValueError:
+                blocked = {}
+            if blocked.get("fp") == fp:
+                raise LoginBlocked(f"Upstox rejected these same credentials at {blocked.get('at')}: {blocked.get('error')}")
+            LOGIN_BLOCK.unlink(missing_ok=True)   # credentials changed since the failure: one fresh attempt
         self.set_status("Logging in to Upstox with TOTP")
-        token = get_token(ENV)
+        token = self._login(fp)
         rest = Rest(token)
         try:
             rest.get("/v2/user/profile")
         except PermissionError:
-            token = get_token(ENV, force=True)
+            token = self._login(fp, force=True)
             rest = Rest(token)
         self.set_status("Loading Nifty contracts")
         inst = nifty_contracts()
