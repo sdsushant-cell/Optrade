@@ -195,6 +195,13 @@ def comparison(clause: str, subject: dict | None) -> list[dict] | None:
     m = re.search(r"\bgaps? down (?:by |of )?" + NUM + "%", c)
     if m:
         return [C(E("gap"), "<=", V(-float(m.group(1))))]
+    m = re.fullmatch(r"(?:a )?gaps? (up|down)(?: open(?:ing)?)?", c)
+    if m:
+        return [C(E("gap"), ">" if m.group(1) == "up" else "<", V(0))]
+    m = re.search(r"\b(\d+) days? (?:% )?(?:change|return|roc|momentum|performance)(?: %)? (gt|gte|lt|lte) (-|minus )?" + NUM + r" ?%?", c)
+    if m:
+        v = float(m.group(4)) * (-1 if m.group(3) else 1)
+        return [C(E("roc", int(m.group(1))), {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}[m.group(2)], V(v))]
     m = re.search(r"\b(?:up|rises?|gains?|jumps?) (?:by )?" + NUM + r"%(?: or more)? (?:in|over) (?:last )?(\d+) days?\b", c)
     if m:
         return [C(E("roc", int(m.group(2))), ">=", V(float(m.group(1))))]
@@ -355,17 +362,17 @@ def parse(text: str) -> dict:
         if not spec["entry_any"]:
             pass
     rr = spec.pop("_rr", None)
-    if rr and spec["target"]["type"] == "none" and spec["stop"]["type"] != "none":
-        spec["target"] = {"type": spec["stop"]["type"], "value": spec["stop"]["value"] * rr}
     defaults = []
     if spec["stop"]["type"] == "none" and not spec["trail_pct"] and not spec["exit_any"]:
         spec["stop"] = {"type": "atr", "value": 2.0}
         defaults.append("stop 2 ATR")
+    if rr and spec["target"]["type"] == "none" and spec["stop"]["type"] != "none":
+        spec["target"] = {"type": spec["stop"]["type"], "value": round(spec["stop"]["value"] * rr, 2)}
     if spec["target"]["type"] == "none" and not spec["trail_pct"] and not spec["exit_any"] and not spec["max_days"]:
-        spec["target"] = {"type": "atr", "value": 4.0} if spec["stop"]["type"] == "atr" else {"type": spec["stop"]["type"], "value": spec["stop"]["value"] * 2}
+        spec["target"] = {"type": spec["stop"]["type"], "value": round(spec["stop"]["value"] * 2, 2)}
         defaults.append("target at twice the stop")
     if defaults:
-        notes.append(("No stop or target was given" if len(defaults) == 2 else "No stop was given" if "stop" in defaults[0] else "No target was given")
+        notes.append(("No stop or target was given" if len(defaults) == 2 else "No stop was given" if defaults[0].startswith("stop") else "No target was given")
                      + ", so " + " and ".join(defaults) + (" are" if len(defaults) == 2 else " is") + " used.")
     spec["name"] = name_for(spec)
     if unread:

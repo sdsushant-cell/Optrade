@@ -56,6 +56,13 @@ textarea.code{font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;min-height:260
 .warn{border-left:4px solid var(--e21);padding:8px 12px;background:var(--mist);font-size:14px;margin:10px 0}
 .err{color:var(--r);font-weight:600}
 .ex{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.sg{margin-top:10px}.sgh{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.ft{display:flex;flex-wrap:wrap;gap:4px}.ft button{min-height:30px;font-size:12px;padding:0 10px;border-color:var(--rule);font-weight:600}.ft button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-top:8px}
+.cards button{display:flex;flex-direction:column;align-items:stretch;gap:4px;text-align:left;padding:10px 12px;min-height:0;height:auto;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;cursor:pointer}
+.cards button:hover,.cards button:focus-visible{border-color:var(--g);background:var(--mist)}
+.cards .k{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--gt)}
+.cards .t{font-weight:700;font-size:14px}.cards .p{font-size:13px;line-height:1.4}.cards .w{font-size:12px;color:var(--mu);line-height:1.4}
 .ex button{min-height:34px;font-size:13px;font-weight:500;border-color:var(--rule);padding:0 10px;text-align:left}
 .mk{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));border-top:2px solid var(--ink);margin:12px 0}
 .mk div{padding:8px 10px 6px 0}.mk b{display:block;font:700 22px/1.1 "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}.mk span{font-size:13px;color:var(--mu)}
@@ -114,7 +121,12 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
  <div class="sec"><h2>Build a strategy in plain English</h2><span class="note">A built-in phrase reader turns your description into rules (offline, no AI service); vectorbt backtests them on every stock.</span></div>
  <label for="nl" class="note" style="display:block;margin:0 0 6px">Describe the setup: when to buy, and when to sell if you have a view.</label>
  <textarea id="nl" maxlength="4000" placeholder="e.g. Buy when the 20-day EMA crosses above the 50-day EMA, RSI is between 50 and 65 and volume is above its 20-day average. Stop 6% below entry, target 15%, exit after 30 sessions."></textarea>
- <div class="ex" id="exs"><button type="button">Buy on a 52-week-high close with volume twice the 20-day average; 8% stop, 20% target</button><button type="button">Buy when 2-day RSI crosses above 10 while price is above the 200-day average; sell when the close is above the 5-day average or after 10 days, 5% stop</button><button type="button">MACD crosses above its signal line below zero, close above the 50-day average; trail 7%</button><button type="button">Close above the upper Bollinger band (20, 2) with ADX above 25; stop 2 ATR, target 5 ATR</button></div>
+ <div class="sg">
+  <div class="sgh"><span class="note" style="margin:0">Start from a sample (tap one to load it, then change the numbers):</span>
+   <div class="ft" id="exF" role="group" aria-label="Sample style"><button type="button" aria-pressed="true" data-c="">All</button><button type="button" aria-pressed="false" data-c="t">Trend</button><button type="button" aria-pressed="false" data-c="b">Breakout</button><button type="button" aria-pressed="false" data-c="r">Dip &amp; reversal</button><button type="button" aria-pressed="false" data-c="m">Momentum</button></div></div>
+  <div class="cards" id="exs"></div>
+  <div class="ex" id="exX"><span class="note" style="margin:0;align-self:center">Add an exit:</span></div>
+ </div>
  <details class="note" style="margin:8px 0 0"><summary>Phrases it understands</summary>
   <p style="margin:6px 0 0"><b>Indicators:</b> close, open, high, low, volume, N-day SMA/EMA (or "average"), RSI, MACD, MACD signal, MACD histogram, ATR, ADX, Bollinger upper/lower/middle (N, K), N-day high/low, 52-week high/low, average volume, N-day change %.</p>
   <p style="margin:4px 0 0"><b>Tests:</b> above, below, at least, at most, crosses above/below, between A and B, rising/falling, Nx or N% above, yesterday's or N days ago. Named setups: golden cross, death cross, green/red candle, gap up/down, volume surge, oversold, overbought, uptrend.</p>
@@ -254,7 +266,30 @@ new ResizeObserver(()=>C&&draw()).observe($('ch'));
 // ---------- strategy builder ----------
 let R=null,RTEXT='';
 const post=async(u,b)=>{const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json().catch(()=>({error:'Unexpected answer from the server'}));if(!r.ok)throw new Error(j.error||('Error '+r.status));return j};
-$('exs').addEventListener('click',e=>{const b=e.target.closest('button');if(b){$('nl').value=b.textContent;$('nl').focus()}});
+const EXS=[
+ ['t','Golden cross','Buy on a golden cross with RSI above 50; stop 2 ATR, trail 8%','Slow trend change: the 50-day average moves above the 200-day. Rare signals, long holds.'],
+ ['t','Pullback in an uptrend','Buy when close crosses above the 20-day EMA while the 50-day EMA is above the 200-day EMA; stop 5%, target 12%, exit after 25 days','Buys the bounce back above the 20-day line in a stock that is already trending up.'],
+ ['t','Fast average cross','Buy on a 20/50 EMA cross with ADX above 20 and volume above its 20-day average; stop 6%, target 15%, exit after 30 days','A quicker trend signal, filtered for trend strength (ADX) and participation (volume).'],
+ ['t','Rising trend, fresh push','Buy when the 50-day EMA is rising and close crosses above the 10-day EMA; stop 1 ATR, target 3 ATR, move stop to breakeven after 1 ATR','Enters as price turns up inside a rising trend; the stop moves to cost once it is 1 ATR in profit.'],
+ ['b','52-week high on volume','Buy on a 52-week-high close with volume twice the 20-day average; 8% stop, 20% target','Classic breakout: new yearly high with heavy buying.'],
+ ['b','20-day high breakout','Buy when close crosses above the 20-day high with volume 2x average and RSI above 60; stop 1.5 ATR, target 3 ATR','Short-range breakout with strong momentum; ATR-based exits adapt to each stock.'],
+ ['b','Bollinger squeeze breakout','Close above the upper Bollinger band (20, 2) with ADX above 25; stop 2 ATR, target 5 ATR','Price escapes its normal range while a trend is already in force.'],
+ ['b','Gap and go','Buy on a gap up with a green candle and a volume surge; stop 4%, target 8%, exit after 5 days','Opens above yesterday’s close, holds the gains and trades heavy volume. Short hold.'],
+ ['r','RSI(2) dip in an uptrend','Buy when 2-day RSI crosses above 10 while price is above the 200-day average; sell when the close is above the 5-day average or after 10 days, 5% stop','Buys a short, sharp dip in a long-term uptrend and sells into the first bounce.'],
+ ['r','Lower band snap-back','Buy when close is below the lower Bollinger band and 2-day RSI is below 5 while close is above the 200-day SMA; sell when close is above the 5-day EMA; stop 8%','Deeply stretched below its range, expecting a return toward the average.'],
+ ['r','Oversold turn','Buy when RSI crosses above 30 and close is above the 100-day SMA; stop 2 ATR, risk reward 1:3','RSI leaves oversold in a stock still above its 100-day line; target is three times the risk.'],
+ ['m','MACD turn below zero','MACD crosses above its signal line below zero, close above the 50-day average; trail 7%','Momentum turns up early, while MACD is still negative; a trailing stop rides the move.'],
+ ['m','Strong 20-day momentum','Buy when the 20-day change is above 10% and close is above the 50-day EMA and RSI is between 55 and 70; trail 10%, exit after 40 days','Leaders that are already up 10% in a month, but not yet overbought.'],
+ ['m','Big up day','Buy when the stock is up 4% today with volume 2x average and close above the 50-day SMA; stop 2 ATR, target 4 ATR','A large one-day move on heavy volume, in a stock above its 50-day line.'],
+];
+const EXITS=['stop 2 ATR','stop 5%','target 4 ATR','target 15%','risk reward 1:3','trail 7%','move stop to breakeven after 1 ATR','exit after 20 days','sell when close crosses below the 20-day EMA'];
+const CAT={t:'Trend',b:'Breakout',r:'Dip & reversal',m:'Momentum'};
+function exDraw(c){$('exs').innerHTML=EXS.filter(x=>!c||x[0]===c).map(x=>`<button type="button" data-p="${esc(x[2])}"><span class="k">${CAT[x[0]]}</span><span class="t">${esc(x[1])}</span><span class="p">${esc(x[2])}</span><span class="w">${esc(x[3])}</span></button>`).join('')}
+exDraw('');
+$('exF').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$('exF').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));exDraw(b.dataset.c)});
+$('exs').addEventListener('click',e=>{const b=e.target.closest('button');if(b){$('nl').value=b.dataset.p;$('nl').focus();$('nl').scrollIntoView({block:'nearest',behavior:'smooth'})}});
+$('exX').insertAdjacentHTML('beforeend',EXITS.map(x=>`<button type="button">+ ${esc(x)}</button>`).join(''));
+$('exX').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const t=$('nl').value.trim().replace(/[;,.]+$/,'');$('nl').value=(t?t+'; ':'')+b.textContent.slice(2);$('nl').focus()});
 async function build(kind){
  const go=kind==='nl'?$('nlGo'):$('jsGo');go.disabled=true;$('nlS').className='note';
  $('nlS').textContent=kind==='nl'?'Reading the rules, then vectorbt backtests them…':'Backtesting…';
