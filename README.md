@@ -18,3 +18,11 @@ Paper-trading scalper for Nifty weekly options. Buys the ATM CE on a bullish EMA
 
 Trades go to `live/logs/<date>/trades.csv`; every decision to `live/logs/<date>/decisions.jsonl`.
 Strategy settings changed in the page are saved to `live/settings.json`.
+
+## Logs for analysis
+
+Each trading day gets a folder under `DATA_DIR/logs/YYYY-MM-DD/` (the Fly volume in the cloud). On the dashboard, **All logs (zip)** downloads every day (`/api/logs.zip?start=YYYY-MM-DD&end=YYYY-MM-DD` narrows it), and `/api/logs` lists the saved days.
+
+- `trades.csv`: one row per paper trade with the market at entry (`f_*` columns: EMA gap, VWAP distance, RSI, option bid/ask/spread, delta, IV, time), best and worst premium while held (`mfe_pct`, `mae_pct`), minutes held, `exit_code`, and the settings in force as JSON.
+- `signals.csv`: every EMA cross after warm-up, taken or skipped, with a skip `code` and the ATM option's mid price at the signal and 5, 10 and 15 minutes later. Comparing skipped rows with taken ones shows what each filter costs or saves.
+- `decisions.jsonl`: the decision log; each line's `data` holds the same fields in structured form.

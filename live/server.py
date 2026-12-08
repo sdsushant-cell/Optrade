@@ -7,6 +7,8 @@ strategy across all of them. No orders are ever placed.
 from __future__ import annotations
 
 import asyncio
+import io
+import zipfile
 import hashlib
 import hmac
 import datetime as dt
@@ -266,7 +268,8 @@ class App:
         want = {e.chain[(k, t)] for k in e.window(3) for t in ("CE", "PE") if (k, t) in e.chain}
         keep = {e.chain[(k, t)] for k in e.window(6) for t in ("CE", "PE") if (k, t) in e.chain}
         have = self.opt_subs.setdefault(e.sym, set())
-        drop = [k for k in have if k not in keep and not (e.pos and e.pos["key"] == k)]
+        watched = e.watch_keys()                       # options still being followed after a signal
+        drop = [k for k in have if k not in keep and k not in watched and not (e.pos and e.pos["key"] == k)]
         if drop:
             self.feed.unsubscribe(drop)
             have.difference_update(drop)
@@ -449,6 +452,45 @@ async def post_run(body: dict):
 def trades_csv():
     p = A.pf.dir / "trades.csv" if A.pf else None
     return PlainTextResponse(p.read_text(encoding="utf-8") if p and p.exists() else "", media_type="text/csv")
+
+
+@api.get("/api/logs")
+def list_logs():
+    """Days with saved logs, newest first, and the files in each."""
+    days = sorted((d for d in LOGDIR.glob("????-??-??") if d.is_dir()), reverse=True) if LOGDIR.exists() else []
+    return [{"date": d.name, "files": {f.name: f.stat().st_size for f in sorted(d.iterdir()) if f.is_file()}} for d in days]
+
+
+@api.get("/api/logs.zip")
+def logs_zip(start: str = "", end: str = ""):
+    """Every saved day (or the days from start to end, YYYY-MM-DD) as one zip: trades.csv, signals.csv, decisions.jsonl per day."""
+    buf = io.BytesIO()
+    n = 0
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for d in sorted(LOGDIR.glob("????-??-??")) if LOGDIR.exists() else []:
+            if not d.is_dir() or (start and d.name < start) or (end and d.name > end):
+                continue
+            for f in sorted(d.iterdir()):
+                if f.is_file():
+                    z.write(f, f"optrade-logs/{d.name}/{f.name}")
+                    n += 1
+        z.writestr("optrade-logs/README.txt", LOG_README)
+    name = f"optrade-logs-{start or 'all'}{'-to-' + end if end else ''}.zip"
+    return Response(buf.getvalue(), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+LOG_README = """Optrade paper-trading logs, one folder per trading day (IST).
+
+trades.csv       One row per closed paper trade. f_* columns are the market at entry (EMA, VWAP, RSI, option quote,
+                 spread, delta, IV). mfe_pct / mae_pct are the best and worst premium reached while held, as % of entry.
+                 exit_code: target, stop, trail_stop, time_stop, opposite, square_off, close. settings = rules in force.
+signals.csv      Every EMA 9/21 cross after warm-up, taken or skipped, with the skip code (vwap, rsi_high, rsi_low, spread,
+                 budget, max_open, trade_cap, loss_limit, disabled, paused, cooldown, late, no_quote, stale_quote) and the
+                 ATM option's mid price at the signal (px0) and 5/10/15 minutes later, plus its best and worst in 15 minutes.
+                 Compare ret*_pct of skipped vs taken rows to see what each filter keeps out.
+decisions.jsonl  The dashboard's decision log, one JSON object per line; "data" holds the same fields in structured form.
+trades_old_*.csv Trades written by an earlier version, in its older column layout.
+"""
 
 
 @api.websocket("/ws")

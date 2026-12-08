@@ -25,7 +25,15 @@ STALE_S = 10           # an option quote older than this is not traded on
 
 DEFAULTS = {"budget": 25000, "sl": 10.0, "tgt": 16.0, "trig": 8.0, "gap": 5.0, "tbars": 8, "maxt": 30, "maxopen": 3,
             "dll": 15000, "maxspread": 2.0, "vwapf": True, "rsif": True}
-SETTINGS_VERSION = 2   # v1 used points and lots for Nifty only
+SETTINGS_VERSION = 2
+FEATURES = ["dir", "time", "minute", "spot", "e9", "e21", "ema_gap_pct", "vwap", "vwap_src", "vwap_dist_pct", "rsi", "candles",
+            "strike", "opt", "opt_ltp", "bid", "ask", "spread_pct", "delta", "iv", "quote_age_s"]
+TRADE_COLS = (["n", "date", "sym", "kind", "tin", "tout", "k", "type", "expiry", "key", "lots", "qty", "entry", "exit", "pts", "ret_pct", "chg", "net",
+               "mins_held", "bars", "mfe_pct", "mae_pct", "peak", "trough", "trail", "exit_code", "spot_in", "spot_out"]
+              + [f"f_{k}" for k in FEATURES] + ["settings", "why", "out"])
+SIGNAL_COLS = (["date", "sym", "kind", "lot", "expiry", "decision", "code", "reason"] + FEATURES
+               + ["px0", "px5", "px10", "px15", "max15", "min15", "ret5_pct", "ret10_pct", "ret15_pct", "best15_pct", "worst15_pct", "settings"])
+TRACK_MIN = 15         # how long the option is followed after every signal, taken or skipped   # v1 used points and lots for Nifty only
 
 
 def minute_of(t: dt.datetime) -> int:
@@ -79,16 +87,29 @@ class Portfolio:
     def settings_blob(self) -> dict:
         return {**self.P, "v": SETTINGS_VERSION, "disabled": sorted(self.disabled)}
 
-    def note(self, sym: str, msg: str, kind: str = "info", bold: str = "", now: dt.datetime | None = None):
+    def note(self, sym: str, msg: str, kind: str = "info", bold: str = "", now: dt.datetime | None = None, data: dict | None = None):
         now = now or dt.datetime.now(IST)
         e = {"t": hms(now), "s": sym, "b": bold, "m": msg, "c": kind}
         self.log.insert(0, e)
         del self.log[1500:]
         with open(self.dir / "decisions.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps({"date": self.date.isoformat(), **e}, ensure_ascii=False) + "\n")
+            f.write(json.dumps({"date": self.date.isoformat(), **e, **({"data": data} if data else {})}, ensure_ascii=False, default=str) + "\n")
+
+    def signal_row(self, r: dict):
+        path = self.dir / "signals.csv"
+        new = not path.exists()
+        with open(path, "a", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=SIGNAL_COLS, extrasaction="ignore")
+            if new:
+                w.writeheader()
+            w.writerow({k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()})
 
     def open_count(self) -> int:
         return sum(1 for e in self.engines.values() if e.pos)
+
+    def gate_code(self, sym: str) -> str:
+        return ("paused" if not self.run else "disabled" if sym in self.disabled else "loss_limit" if self.halt
+                else "trade_cap" if len(self.trades) >= self.P["maxt"] else "max_open")
 
     def gate(self, sym: str) -> str | None:
         """Portfolio-level reason not to open a new position, or None."""
@@ -110,12 +131,17 @@ class Portfolio:
         self.trades.append(t)
         path = self.dir / "trades.csv"
         new = not path.exists()
-        cols = ["n", "sym", "tin", "tout", "k", "type", "expiry", "key", "lots", "qty", "entry", "exit", "pts", "chg", "net", "why", "out"]
+        if not new:
+            with open(path, encoding="utf-8") as f:
+                if f.readline().strip() != ",".join(TRADE_COLS):      # written by an older version: keep it aside
+                    path.rename(self.dir / f"trades_old_{dt.datetime.now(IST):%H%M%S}.csv")
+                    new = True
+        row = {**t, **{f"f_{k}": v for k, v in (t.get("f") or {}).items()}, "settings": json.dumps(t.get("settings") or {}, separators=(",", ":"))}
         with open(path, "a", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
+            w = csv.DictWriter(f, fieldnames=TRADE_COLS, extrasaction="ignore")
             if new:
                 w.writeheader()
-            w.writerow({k: (round(v, 2) if isinstance(v, float) else v) for k, v in t.items()})
+            w.writerow({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items()})
         day = sum(x["net"] for x in self.trades)
         if not self.halt and day <= -self.P["dll"]:
             self.halt = True
@@ -180,9 +206,68 @@ class Engine:
         self.last_tick: dt.datetime | None = None
         self.ls = 0.0
         self.vwsrc = "futures VWAP" if kind == "index" else "VWAP"
+        self.tracking: list[dict] = []          # signals whose option premium is followed for TRACK_MIN minutes
 
-    def note(self, msg, kind="info", bold="", now=None):
-        self.pf.note(self.sym, msg, kind, bold, now)
+    def note(self, msg, kind="info", bold="", now=None, data=None):
+        self.pf.note(self.sym, msg, kind, bold, now, data)
+
+    def watch_keys(self) -> set:
+        return {r["key"] for r in self.tracking if r.get("key")}
+
+    def _px(self, key) -> float | None:
+        q = self.quotes.get(key or "")
+        if not q:
+            return None
+        if q.get("bid") and q.get("ask"):
+            return (q["bid"] + q["ask"]) / 2
+        return q.get("ltp")
+
+    def _features(self, c: dict, up: bool, now: dt.datetime) -> tuple[dict, str | None]:
+        f = {"dir": "bull" if up else "bear", "time": hms(now), "minute": c["m"], "spot": c["c"], "e9": c["e9"], "e21": c["e21"],
+             "ema_gap_pct": (c["e9"] - c["e21"]) / c["c"] * 100, "vwap": c["vw"], "vwap_src": self.vwsrc,
+             "vwap_dist_pct": (c["c"] - c["vw"]) / c["c"] * 100 if c["vw"] else None, "rsi": c["rsi"], "candles": len(self.candles)}
+        typ = "CE" if up else "PE"
+        k = self.atm()
+        key = self.chain.get((k, typ))
+        q = self.quotes.get(key or "") or {}
+        bid, ask = q.get("bid") or 0, q.get("ask") or 0
+        f.update({"strike": k, "opt": typ, "opt_ltp": q.get("ltp"), "bid": bid or None, "ask": ask or None,
+                  "spread_pct": (ask - bid) / ask * 100 if bid > 0 and ask > 0 else None, "delta": q.get("delta"), "iv": q.get("iv"),
+                  "quote_age_s": (now - q["ts"]).total_seconds() if q.get("ts") else None})
+        return f, key
+
+    def _signal(self, f: dict, key, decision: str, code: str, reason: str, now: dt.datetime):
+        """Log one EMA cross with the market at that moment, then follow its option for TRACK_MIN minutes."""
+        r = {"date": self.pf.date.isoformat(), "sym": self.sym, "kind": self.kind, "lot": self.lot, "expiry": self.expiry,
+             "decision": decision, "code": code, "reason": reason, **f, "settings": json.dumps(self.pf.settings_blob(), separators=(",", ":")),
+             "key": key, "t0": now}
+        px = self._px(key)
+        if px:
+            r["px0"] = r["max15"] = r["min15"] = px
+            self.tracking.append(r)
+        else:
+            self.pf.signal_row(r)
+
+    def _track(self, now: dt.datetime, flush: bool = False):
+        keep = []
+        for r in self.tracking:
+            px = self._px(r["key"])
+            mins = (now - r["t0"]).total_seconds() / 60
+            if px:
+                r["max15"], r["min15"] = max(r["max15"], px), min(r["min15"], px)
+                for m in (5, 10, 15):
+                    if mins >= m and f"px{m}" not in r:
+                        r[f"px{m}"] = px
+            if mins >= TRACK_MIN or flush:
+                p0 = r["px0"]
+                for m in (5, 10, 15):
+                    if r.get(f"px{m}"):
+                        r[f"ret{m}_pct"] = (r[f"px{m}"] / p0 - 1) * 100
+                r["best15_pct"], r["worst15_pct"] = (r["max15"] / p0 - 1) * 100, (r["min15"] / p0 - 1) * 100
+                self.pf.signal_row(r)
+            else:
+                keep.append(r)
+        self.tracking = keep
 
     def atm(self, price: float | None = None) -> float | None:
         price = price or self.spot
@@ -288,6 +373,8 @@ class Engine:
 
     def heartbeat(self, now: dt.datetime):
         m = minute_of(now)
+        if self.tracking:
+            self._track(now, flush=m >= DAY_MIN)
         if self.cur and m > self.cur["m"]:
             self._close_candle()
             self.cur = {"m": m, "o": self.spot, "h": self.spot, "l": self.spot, "c": self.spot} if m < DAY_MIN else None
@@ -324,40 +411,47 @@ class Engine:
         if not (up or dn):
             return
         head = f"{'Bullish' if up else 'Bearish'} cross at {c['c']:,.2f} (EMA9 {c['e9']:,.2f}, EMA21 {c['e21']:,.2f}). Skipped: "
-        rej = lambda r: self.note(head + r, "skip", now=now)
         if len(a) < 22:
-            return rej("indicators still warming up")
+            return self.note(head + "indicators still warming up", "skip", now=now, data={"code": "warmup"})
+        f, fkey = self._features(c, up, now)
+
+        def rej(r, code):
+            self.note(head + r, "skip", now=now, data={"code": code, **f})
+            self._signal(f, fkey, "skip", code, r, now)
+
         if c["m"] + 1 >= LAST_ENTRY:
-            return rej("after 15:00, too late in the session for a new scalp")
+            return rej("after 15:00, too late in the session for a new scalp", "late")
         if self.cool > 0:
-            return rej(f"cooling off {self.cool} more min after the last exit")
+            return rej(f"cooling off {self.cool} more min after the last exit", "cooldown")
         why_not = self.pf.gate(self.sym)
         if why_not:
-            return rej(why_not)
+            return rej(why_not, self.pf.gate_code(self.sym))
         if P["vwapf"] and (c["c"] <= c["vw"] if up else c["c"] >= c["vw"]):
-            return rej(f"price is {'below' if up else 'above'} {self.vwsrc} {c['vw']:,.2f}, the cross fights the session's average price")
+            return rej(f"price is {'below' if up else 'above'} {self.vwsrc} {c['vw']:,.2f}, the cross fights the session's average price", "vwap")
         r = c["rsi"]
         if P["rsif"] and ((r < 50 or r > 72) if up else (r > 50 or r < 28)):
             late = r > 72 if up else r < 28
-            return rej(f"RSI {r:.0f} is outside the {'50–72' if up else '28–50'} band ({'stretched, late to chase' if late else 'not enough momentum'})")
+            return rej(f"RSI {r:.0f} is outside the {'50–72' if up else '28–50'} band ({'stretched, late to chase' if late else 'not enough momentum'})",
+                       "rsi_high" if late else "rsi_low")
         typ = "CE" if up else "PE"
         k = self.atm()
         key = self.chain.get((k, typ))
         q = self.quotes.get(key or "")
         if not key or not q or not q.get("ltp"):
-            return rej(f"no live quote yet for the {k:g} {typ}")
+            return rej(f"no live quote yet for the {k:g} {typ}", "no_quote")
         if (now - q["ts"]).total_seconds() > STALE_S:
-            return rej(f"the {k:g} {typ} quote is {int((now - q['ts']).total_seconds())}s old")
+            return rej(f"the {k:g} {typ} quote is {int((now - q['ts']).total_seconds())}s old", "stale_quote")
         bid, ask = q.get("bid") or 0, q.get("ask") or 0
         if bid > 0 and ask > 0 and (ask - bid) / ask * 100 > P["maxspread"]:
-            return rej(f"the {k:g} {typ} spread is {ask - bid:.2f} ({(ask - bid) / ask * 100:.1f}% of {ask:.2f}), wider than the {P['maxspread']}% limit")
+            return rej(f"the {k:g} {typ} spread is {ask - bid:.2f} ({(ask - bid) / ask * 100:.1f}% of {ask:.2f}), wider than the {P['maxspread']}% limit", "spread")
         fill = ask if ask else r05(q["ltp"] + 0.10)
         lots = int(P["budget"] // (fill * self.lot))
         if lots < 1:
-            return rej(f"one lot of the {k:g} {typ} costs {inr(fill * self.lot)} ({self.lot} × {fill:.2f}), above the {inr(P['budget'])} budget per trade")
-        self._enter(typ, k, key, q, c, fill, lots, now)
+            return rej(f"one lot of the {k:g} {typ} costs {inr(fill * self.lot)} ({self.lot} × {fill:.2f}), above the {inr(P['budget'])} budget per trade", "budget")
+        self._enter(typ, k, key, q, c, fill, lots, now, f)
+        self._signal(f, fkey, "taken", "taken", "entered", now)
 
-    def _enter(self, typ, k, key, q, c, fill, lots, now):
+    def _enter(self, typ, k, key, q, c, fill, lots, now, f=None):
         P = self.pf.P
         qty = lots * self.lot
         st, tg = r05(fill * (1 - P["sl"] / 100)), r05(fill * (1 + P["tgt"] / 100))
@@ -375,9 +469,11 @@ class Engine:
                f"Stop {P['sl']}% at {st:.2f}, target {P['tgt']}% at {tg:.2f}, {P['tgt'] / P['sl']:.1f}R.")
         self.pos = {"sym": self.sym, "type": typ, "k": k, "key": key, "lots": lots, "qty": qty, "entry": fill, "stop": st, "tgt": tg,
                     "peak": fill, "trail": False, "bars": 0, "ei": len(self.candles) - 1, "es": c["c"], "tin": hms(now),
-                    "d": q.get("delta") or 0, "ltp": fill, "why": why}
+                    "d": q.get("delta") or 0, "ltp": fill, "why": why, "trough": fill, "t0": now,
+                    "f": f or {}, "settings": self.pf.settings_blob()}
         self.ls = st
-        self.note(why, "buy", f"BUY {qty} {self.sym} {k:g} {typ} @ {fill:.2f}.", now)
+        self.note(why, "buy", f"BUY {qty} {self.sym} {k:g} {typ} @ {fill:.2f}.", now,
+                  {"code": "entry", "lots": lots, "qty": qty, "fill": fill, "stop": st, "target": tg, **(f or {})})
 
     def _bid(self, p) -> float | None:
         q = self.quotes.get(p["key"])
@@ -397,6 +493,7 @@ class Engine:
         if q.get("delta") is not None:
             p["d"] = q["delta"]
         p["peak"] = max(p["peak"], bid)
+        p["trough"] = min(p.get("trough", bid), bid)
         if p["peak"] >= p["entry"] * (1 + P["trig"] / 100):
             ns = r05(p["peak"] * (1 - P["gap"] / 100))
             if ns > p["stop"]:
@@ -412,7 +509,7 @@ class Engine:
         if bid >= p["tgt"]:
             return self._exit(f"Target hit: bid {bid:.2f} reached the {p['tgt']:.2f} target, scalp booked", now)
         if bid <= p["stop"]:
-            return self._exit(f"Trailing stop hit at {bid:.2f}, {(1 - bid / p['peak']) * 100:.1f}% off the {p['peak']:.2f} peak, profit locked" if p["trail"]
+            return self._exit(f"Trailing stop hit at {bid:.2f}, {(1 - bid / p['peak']) * 100:.1f}% off the {p['peak']:.2f} peak" + (", profit locked" if bid >= p["entry"] else ", the premium gapped through the trail") if p["trail"]
                               else f"Stop loss hit: bid {bid:.2f} fell through the {p['stop']:.2f} stop, loss cut as planned", now)
         if minute_of(now) >= SQUARE_OFF:
             return self._exit("Square-off at 15:15, no position carried into the close", now)
@@ -422,14 +519,23 @@ class Engine:
         px = self._bid(p) or p["ltp"]
         pts = px - p["entry"]
         chg = charges(p["entry"], px, p["qty"], self.bse)
+        code = next((c for w, c in (("Target", "target"), ("Trailing stop", "trail_stop"), ("Stop loss", "stop"), ("Time stop", "time_stop"),
+                                    ("Opposite", "opposite"), ("Square-off", "square_off"), ("Market closed", "close")) if reason.startswith(w)), "other")
+        peak, trough = max(p["peak"], px), min(p.get("trough", px), px)
         t = {"sym": self.sym, "type": p["type"], "k": p["k"], "key": p["key"], "expiry": self.expiry, "lots": p["lots"], "qty": p["qty"],
              "entry": p["entry"], "exit": px, "pts": pts, "chg": chg, "net": pts * p["qty"] - chg, "tin": p["tin"], "tout": hms(now),
-             "ei": p["ei"], "es": p["es"], "xi": len(self.candles), "xs": self.spot, "why": p["why"], "out": reason}
+             "ei": p["ei"], "es": p["es"], "xi": len(self.candles), "xs": self.spot, "why": p["why"], "out": reason,
+             "date": self.pf.date.isoformat(), "kind": self.kind, "ret_pct": pts / p["entry"] * 100,
+             "mins_held": (now - p["t0"]).total_seconds() / 60 if p.get("t0") else None, "bars": p["bars"],
+             "mfe_pct": (peak / p["entry"] - 1) * 100, "mae_pct": (trough / p["entry"] - 1) * 100, "peak": peak, "trough": trough,
+             "trail": p["trail"], "exit_code": code, "spot_in": p["es"], "spot_out": self.spot, "f": p.get("f"), "settings": p.get("settings")}
         self.pos = None
         self.cool = 2
         self.pf.record(t, now)
         self.note(f"{reason}. {sgn(pts)} pts ({pts / p['entry'] * 100:+.1f}%), net {inr(t['net'])} after {inr(chg)} charges.", "win" if t["net"] >= 0 else "loss",
-                  f"SELL {t['qty']} {self.sym} {t['k']:g} {t['type']} @ {px:.2f}.", now)
+                  f"SELL {t['qty']} {self.sym} {t['k']:g} {t['type']} @ {px:.2f}.", now,
+                  {"code": "exit_" + code, "exit": px, "pts": pts, "net": t["net"], "charges": chg, "mfe_pct": t["mfe_pct"], "mae_pct": t["mae_pct"],
+                   "mins_held": t["mins_held"]})
 
     # ---------- views ----------
     def iv(self):
