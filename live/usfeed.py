@@ -43,6 +43,11 @@ CANDIDATES = {
 }
 
 
+# Used when Yahoo's daily data can't be had: usually liquid and high-beta, by recent typical dollar volume.
+FALLBACK = ["NVDA", "TSLA", "AMD", "META", "AMZN", "AVGO", "PLTR", "MSFT", "AAPL", "NFLX", "MU", "COIN", "MSTR", "SMCI", "HOOD",
+            "APP", "UBER", "SHOP", "CRWD", "ARM", "MRVL", "ANET", "VRT", "ORCL", "INTC", "SOFI", "MARA", "RKLB", "IONQ", "DKNG"]
+
+
 class Yahoo:
     HOSTS = ("https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com")
 
@@ -63,15 +68,15 @@ class Yahoo:
             host = self.HOSTS[attempt % 2]
             try:
                 r = self.s.get(f"{host}/v8/finance/chart/{sym}", params={"range": rng, "interval": interval, "includePrePost": "false"}, timeout=15)
-                if r.status_code == 429:
-                    err = "rate limited by Yahoo"
-                    time.sleep(2 + attempt * 3)
-                    continue
+                if r.status_code in (401, 403, 429):
+                    raise Refused(f"Yahoo refused the request (HTTP {r.status_code})")   # retrying would only hammer it
                 r.raise_for_status()
                 res = (r.json().get("chart") or {}).get("result") or []
                 if not res:
                     raise ValueError(f"no data for {sym}")
                 return res[0]
+            except Refused:
+                raise
             except (requests.RequestException, ValueError) as e:
                 err = str(e)
                 time.sleep(1 + attempt)
@@ -105,6 +110,10 @@ class Yahoo:
         return out
 
 
+class Refused(RuntimeError):
+    """Yahoo answered 401/403/429: it is refusing this client for now."""
+
+
 def _beta(stock: list[tuple], spy: dict, n: int = 60) -> float | None:
     rows = [(d, c) for d, c, *_ in stock if d in spy]
     rs, rm = [], []
@@ -130,7 +139,12 @@ def rank(y: Yahoo, n: int, cache_path, status=lambda s: None) -> list[dict]:
             return c["rows"][:n]
     except (OSError, ValueError):
         pass
-    spy = {d: c for d, c, *_ in y.daily("SPY")}
+    try:
+        spy = {d: c for d, c, *_ in y.daily("SPY")}
+    except Exception as e:
+        log.warning("US ranking unavailable: %s", e)
+        status(f"Yahoo refused the daily data ({e}); using the fixed list of liquid high-beta stocks")
+        return [{"sym": s_, "name": CANDIDATES[s_], "beta": None, "dollar_vol": None, "range_pct": None, "fixed": True} for s_ in FALLBACK[:n]]
     rows = []
     for i, (sym, name) in enumerate(CANDIDATES.items()):
         status(f"Ranking US stocks by beta and liquidity ({i + 1}/{len(CANDIDATES)}: {sym})")

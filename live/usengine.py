@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 
-from usfeed import ET, Stream, Yahoo, market_state, rank
+from usfeed import ET, Refused, Stream, Yahoo, market_state, rank
 
 log = logging.getLogger("us")
 DAY_MIN = 390          # 09:30 to 16:00
@@ -534,6 +534,8 @@ class USApp:
         self.status = "Starting"
         self.mode = "stream"
         self.booted_for = None
+        self.history = True
+        self.refused_until = 0.0
 
     def set_status(self, s):
         self.status = s
@@ -567,17 +569,30 @@ class USApp:
         except (OSError, ValueError):
             pass
         pf = USPortfolio(self.logdir, settings)
+        refused = 0
         for i, r in enumerate(rows):
-            self.set_status(f"Loading recent 1-minute candles ({i + 1}/{len(rows)}: {r['sym']})")
             e = USEngine(pf, r)
+            pf.engines[r["sym"]] = e
+            if refused >= 2:
+                continue                                       # Yahoo is refusing: don't keep asking
+            self.set_status(f"Loading recent 1-minute candles ({i + 1}/{len(rows)}: {r['sym']})")
             try:
                 bars, meta = self.y.minute_bars(r["sym"], "5d")
                 e.warmup(bars, meta)
+                refused = 0
+            except Refused as ex:
+                refused += 1
+                log.warning("US history %s: %s", r["sym"], ex)
             except Exception as ex:
                 log.warning("US history %s: %s", r["sym"], ex)
-            pf.engines[r["sym"]] = e
-        pf.note("ALL", f"Paper trading {len(rows)} US stocks, the most liquid of a high-beta list (beta to SPY ≥ 1.2 over 60 sessions, ranked by "
-                       f"20-day dollar volume): {', '.join(r['sym'] for r in rows)}. Rules: on a bullish EMA 9/21 cross go long, on a bearish one go short, "
+        self.history = refused < 2
+        fixed = any(r.get("fixed") for r in rows)
+        pf.note("ALL", f"Paper trading {len(rows)} US stocks, "
+                       + ("a fixed list of liquid high-beta names (Yahoo refused the daily data used for ranking)" if fixed else
+                          "the most liquid of a high-beta list (beta to SPY ≥ 1.2 over 60 sessions, ranked by 20-day dollar volume)")
+                       + f": {', '.join(r['sym'] for r in rows)}. "
+                       + ("" if self.history else "Yahoo also refused recent 1-minute history, so indicators warm up from live prices (about 21 minutes). ")
+                       + "Rules: on a bullish EMA 9/21 cross go long, on a bearish one go short, "
                        "only when price agrees with VWAP and RSI shows momentum. Prices from Yahoo Finance; fills at the streamed bid/ask when known, "
                        "otherwise last price ± 2 bps. No order is sent anywhere.")
         if self.stream:
@@ -618,8 +633,14 @@ class USApp:
             syms = list(pf.engines)
             sym = syms[i % len(syms)]
             i += 1
+            if time.time() < self.refused_until:
+                continue
             try:
                 bars, meta = self.y.minute_bars(sym, "1d")
+            except Refused as ex:
+                self.refused_until = time.time() + 300
+                self.set_status(f"Waiting: the price stream is quiet and {ex}. Trying again in 5 minutes")
+                continue
             except Exception as ex:
                 log.warning("US poll %s: %s", sym, ex)
                 continue
