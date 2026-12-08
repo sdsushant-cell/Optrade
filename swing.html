@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Swing Scanner, Nifty 200</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* Same desk as the scalper: green band, dense tables, every pick with its reason and its track record */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e6f2ea);--mu:light-dark(#56655c,#94aa9d);--mist:light-dark(#eafaf2,#0d2119);--rule:light-dark(#d3e5da,#1e3a2c);--g:#00a862;--gt:light-dark(#00773f,#3fd68f);--r:light-dark(#cf2338,#ff6b7b);--bink:#03140b;--e9:light-dark(#0a5cff,#6fa0ff);--e21:light-dark(#a35a00,#ffb347)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;margin:0}
+.band{padding-block:clamp(18px,3vw,32px);padding-inline:max(4vw,16px)}
+.top{background:var(--g);color:var(--bink)}
+.hd{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;justify-content:space-between}
+h1{font-size:clamp(28px,4vw,42px);font-weight:700;line-height:1.05}
+h2{font-size:22px;font-weight:700;line-height:1.1}
+h3{font-size:18px;font-weight:700}
+.sub{margin:4px 0 0;font-size:14px;max-width:70em}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.top a{color:var(--bink);font-weight:600}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1.5px solid var(--bink);background:transparent;color:inherit;cursor:pointer}
+button:hover{background:rgba(3,20,11,.08)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--e9);outline-offset:2px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));margin-top:20px;border-top:2px solid var(--bink)}
+.kpi{padding:10px 12px 4px 0;border-right:1px solid rgba(3,20,11,.25)}
+.kpi:last-child{border-right:0}
+.kpi b{display:block;font:700 clamp(22px,2.6vw,30px)/1.1 "Space Grotesk",sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px}
+.stat{font-size:14px;font-weight:600}
+.up{color:var(--gt)}.dn{color:var(--r)}.mu{color:var(--mu)}
+.sec{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:baseline;justify-content:space-between;margin-bottom:10px}
+.sec .note{margin:0}
+.note{font-size:13px;color:var(--mu);margin:8px 0 0}
+.scroll{overflow:auto;border-top:2px solid var(--ink)}
+.tall{max-height:560px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;font-size:13px;color:var(--mu);border-bottom:1px solid var(--rule);padding:6px 8px;position:sticky;top:0;background:var(--bg);white-space:nowrap}
+td{border-bottom:1px solid var(--rule);padding:8px;vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.w{min-width:22em;font-size:13px;color:var(--mu)}
+td.nw{white-space:nowrap}
+tbody tr.pick{cursor:pointer}
+tbody tr.pick:hover{background:var(--mist)}
+tbody tr[aria-selected=true]{background:color-mix(in srgb,var(--g) 14%,var(--bg))}
+.sym{font-weight:600}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:10px;border:1px solid var(--rule);white-space:nowrap}
+.tag.b{background:color-mix(in srgb,var(--e9) 14%,var(--bg))}.tag.p{background:color-mix(in srgb,var(--e21) 16%,var(--bg))}
+.empty{color:var(--mu);padding:14px 8px}
+.two{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:start}
+.panel{background:var(--mist);border:1px solid var(--rule);border-radius:10px;padding:16px}
+.fig{position:relative;min-height:420px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:12px Inter,sans-serif;fill:var(--mu)}
+.leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mu);margin:6px 0 8px}
+.leg i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
+.rows{display:grid;grid-template-columns:auto auto;gap:4px 12px;margin:12px 0 0;font-size:14px}
+.rows dt{color:var(--mu)}.rows dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.flt{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px}
+.flt label{display:flex;align-items:center;gap:8px;font-size:14px;min-height:40px}
+select,input[type=search],input[type=number]{font:15px Inter,sans-serif;min-height:40px;padding:4px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+input[type=number]{width:9em}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
+.more{margin-top:10px;border-color:var(--ink)}
+.foot{font-size:13px;color:var(--mu);border-top:1px solid var(--rule)}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}.fig{min-height:340px}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+</style></head><body>
+<header class="band top">
+ <div class="hd">
+  <div><h1>Swing scanner</h1><p class="sub" id="sub">Nifty 200 stocks on daily candles: breakouts and uptrend pullbacks, each tested against the same rules over the past two years.</p></div>
+  <div class="ctl"><a href="/">← Options scalper</a><span class="stat" id="st" aria-live="polite">Loading…</span><button type="button" id="rs">Rescan</button></div>
+ </div>
+ <div class="kpis" id="kpis"></div>
+</header>
+
+<section class="band">
+ <div class="sec"><h2>Today's setups</h2>
+  <label class="note" style="display:flex;gap:8px;align-items:center">Capital per trade, ₹ <input type="number" id="cap" min="1000" step="5000"></label></div>
+ <p class="note" id="sigN" style="margin:-4px 0 10px"></p>
+ <div class="scroll"><table><thead><tr><th>Stock</th><th>Setup</th><th class="n">Close</th><th class="n">Day</th><th class="n">Stop</th><th class="n">Target</th><th class="n">Risk</th><th class="n">Qty</th><th class="n">RSI</th><th class="n">Volume</th><th class="n">This setup on this stock before</th><th>Why</th></tr></thead><tbody id="sig"></tbody></table></div>
+</section>
+
+<section class="band two" style="padding-top:0">
+ <div>
+  <div class="sec"><h2 id="chT">Chart</h2><span class="note" id="chN">Click any stock in the tables to chart it.</span></div>
+  <div class="leg"><span><i style="background:var(--e9)"></i>EMA 20</span><span><i style="background:var(--e21)"></i>SMA 50</span><span><i style="background:var(--mu)"></i>SMA 200</span><span>▲ entry  ● exit (green win, red loss)  dashed: stop and target</span></div>
+  <div class="fig"><svg id="ch" role="img" aria-label="Daily candlestick chart of the selected stock with moving averages and past swing trades"></svg></div>
+ </div>
+ <div class="panel" id="side"><h3>Backtest by setup</h3><div id="ss"></div></div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="sec"><h2>Open swing trades</h2><span class="note">Trades from recent signals that have not yet hit their stop, target or 20-session limit.</span></div>
+ <div class="scroll tall"><table><thead><tr><th>Stock</th><th>Setup</th><th class="nw">Entered</th><th class="n">Entry</th><th class="n">Last</th><th class="n">Return</th><th class="n">P&amp;L</th><th class="n">Stop</th><th class="n">Target</th><th class="n">Days</th><th>Why</th></tr></thead><tbody id="act"></tbody></table></div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="sec"><h2>Past trades</h2><a href="/api/swing/trades.csv" download>Download all as CSV</a></div>
+ <div class="flt">
+  <label><input type="checkbox" id="fw" checked>Profitable only</label>
+  <label>Setup <select id="fs"><option value="">All</option><option>Breakout</option><option>Pullback</option></select></label>
+  <label>Sort <select id="fo"><option value="d">Newest first</option><option value="r">Best return</option><option value="w">Worst return</option></select></label>
+  <label><span class="vh" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Stock</span><input type="search" id="fq" placeholder="Filter by stock"></label>
+  <span class="note" id="pN" style="margin:0"></span>
+ </div>
+ <div class="scroll tall"><table><thead><tr><th>Stock</th><th>Setup</th><th class="nw">Signal</th><th class="nw">Entry</th><th class="n">Entry</th><th class="nw">Exit</th><th class="n">Exit</th><th>Result</th><th class="n">Days</th><th class="n">Return</th><th class="n">P&amp;L</th><th class="n">R</th><th>Why in, why out</th></tr></thead><tbody id="past"></tbody></table></div>
+ <button type="button" class="more" id="more" hidden>Show more</button>
+</section>
+
+<footer class="band foot" id="foot">Daily candles from Upstox; today's candle is provisional until the 15:30 close. Long only, cash stocks. Entry at the next session's open; stop 2 × ATR(14) below entry; target 4 × ATR above (2R); stop moves to entry once the close is 2 ATR in profit; exit after 20 sessions otherwise. Gaps through a level fill at the open; if a day touches both stop and target the stop is assumed. Returns are after 0.25% round-trip costs. Past results are a backtest on the stocks in the index today, which flatters them (survivorship). No orders are placed. Not investment advice.</footer>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inr=x=>(x<0?'−':'')+'₹'+Math.abs(Math.round(x)).toLocaleString('en-IN');
+const f2=x=>x==null?'–':Number(x).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const pc=(x,d=1)=>x==null?'–':(x>0?'+':x<0?'−':'')+Math.abs(x).toFixed(d)+'%';
+const cls=x=>x>0?'up':x<0?'dn':'';
+const dfmt=d=>d?new Date(d+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'2-digit'}):'–';
+const RES={target:'Target',target_gap:'Target (gap)',stop:'Stop',stop_gap:'Stop (gap)',breakeven:'Breakeven stop',time:'20-day exit'};
+let S={},T=[],SEL=localStorage.getItem('sw-sel')||'',shown=100,CAP=+localStorage.getItem('sw-cap')||100000,lastUp='';
+$('cap').value=CAP;
+$('cap').addEventListener('change',()=>{CAP=Math.max(1000,+$('cap').value||100000);localStorage.setItem('sw-cap',CAP);render();past()});
+
+async function load(){
+ try{const r=await fetch('/api/swing');if(r.status===401){location.href='/login';return}S=await r.json()}catch(e){$('st').textContent='Server not reachable';return}
+ render();
+ if(S.updated&&S.updated!==lastUp){lastUp=S.updated;try{T=await (await fetch('/api/swing/trades')).json()}catch(e){T=[]}past();if(!SEL&&S.signals&&S.signals.length)SEL=S.signals[0].sym;if(!SEL&&T.length)SEL=T[0].sym;chart()}
+}
+function hist(h){if(!h||!h.n)return '<span class="mu">no past trades</span>';return `${h.n} trade${h.n>1?'s':''}, ${h.win_pct.toFixed(0)}% won, <span class="${cls(h.avg_ret)}">${pc(h.avg_ret)}</span> avg`}
+function tag(s){return `<span class="tag ${s==='Breakout'?'b':'p'}">${esc(s)}</span>`}
+function row(sym){return `class="pick" data-s="${esc(sym)}" tabindex="0"${sym===SEL?' aria-selected="true"':''}`}
+function render(){
+ const a=S.setups&&S.setups.All||{};
+ $('st').textContent=S.status||'';
+ $('sub').textContent=S.universe?`${S.scanned} stocks from ${S.universe}, daily candles to ${dfmt(S.asof)}${S.provisional?' (today provisional until the close)':''}. Backtest from ${dfmt(S.from)}. Updated ${S.updated||''}.`:'Nifty 200 stocks on daily candles: breakouts and uptrend pullbacks, each tested against the same rules over the past two years.';
+ const k=[[S.scanned??'–','stocks scanned'],[(S.signals||[]).length,'setups today'],[(S.active||[]).length,'open swing trades'],[a.n??'–','past trades tested'],[a.n?a.win_pct.toFixed(0)+'%':'–','won'],[a.pf?a.pf.toFixed(2):'–','profit factor'],[a.n?pc(a.avg_ret,2):'–','average per trade']];
+ $('kpis').innerHTML=k.map(([v,l])=>`<div class="kpi"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
+ const sg=S.signals||[];
+ $('sigN').textContent=sg.length?`Buy at the next open if it is near the close; stop and target are shown from today's close and move with the actual entry. Ranked by how this setup has done on the same stock. Qty fits ₹${CAP.toLocaleString('en-IN')}.`:'';
+ $('sig').innerHTML=sg.length?sg.map(s=>`<tr ${row(s.sym)}><td><span class="sym">${esc(s.sym)}</span><br><span class="mu" style="font-size:12px">${esc(s.name)}</span></td><td>${tag(s.setup)}</td><td class="n">${f2(s.close)}</td><td class="n ${cls(s.chg_pct)}">${pc(s.chg_pct)}</td><td class="n">${f2(s.stop)}</td><td class="n">${f2(s.tgt)}</td><td class="n">${pc(-s.risk_pct)}</td><td class="n">${Math.floor(CAP/s.close)}</td><td class="n">${s.rsi.toFixed(0)}</td><td class="n">${s.volx?s.volx.toFixed(1)+'×':'–'}</td><td class="n">${hist(s.hist)}</td><td class="w">${esc(s.why)}</td></tr>`).join(''):`<tr><td colspan="12" class="empty">${S.scanned?'No stock closed on a setup today.':esc(S.status||'Scanning…')}</td></tr>`;
+ const ac=S.active||[];
+ $('act').innerHTML=ac.length?ac.map(t=>`<tr ${row(t.sym)}><td class="sym">${esc(t.sym)}</td><td>${tag(t.setup)}</td><td class="nw">${dfmt(t.entry_date)}</td><td class="n">${f2(t.entry)}</td><td class="n">${f2(t.last)}</td><td class="n ${cls(t.ret_pct)}">${pc(t.ret_pct)}</td><td class="n ${cls(t.ret_pct)}">${inr(CAP*t.ret_pct/100)}</td><td class="n">${f2(t.stop)}${t.be?' <span class="mu">(breakeven)</span>':''}</td><td class="n">${f2(t.tgt)}</td><td class="n">${t.days}</td><td class="w">${esc(t.why)}</td></tr>`).join(''):`<tr><td colspan="11" class="empty">${S.scanned?'None open.':'–'}</td></tr>`;
+ const st=S.setups||{};
+ $('ss').innerHTML=['Breakout','Pullback','All'].map(n=>{const x=st[n]||{};return `<h3 style="margin-top:14px;font-size:16px">${n==='All'?'Both setups':n}</h3>`+(x.n?`<dl class="rows"><dt>Trades</dt><dd>${x.n}</dd><dt>Won</dt><dd>${x.win_pct.toFixed(0)}%</dd><dt>Average return</dt><dd class="${cls(x.avg_ret)}">${pc(x.avg_ret,2)}</dd><dt>Average R</dt><dd>${x.avg_r.toFixed(2)}</dd><dt>Profit factor</dt><dd>${x.pf?x.pf.toFixed(2):'–'}</dd><dt>Average hold</dt><dd>${x.avg_days.toFixed(1)} sessions</dd><dt>Best / worst</dt><dd><span class="up">${pc(x.best)}</span> / <span class="dn">${pc(x.worst)}</span></dd></dl>`:'<p class="note">No trades yet.</p>')}).join('')+'<p class="note">Returns are per trade on the capital put in, after costs. R is the result in units of the initial risk (entry to stop).</p>';
+ $('rs').disabled=!S.scanned;
+}
+function past(){
+ const w=$('fw').checked,s=$('fs').value,q=$('fq').value.trim().toUpperCase(),o=$('fo').value;
+ let a=T.filter(t=>(!w||t.ret_pct>0)&&(!s||t.setup===s)&&(!q||t.sym.includes(q)));
+ if(o==='r')a=a.slice().sort((x,y)=>y.ret_pct-x.ret_pct);else if(o==='w')a=a.slice().sort((x,y)=>x.ret_pct-y.ret_pct);
+ const tot=a.reduce((z,t)=>z+t.ret_pct,0);
+ $('pN').textContent=T.length?`${a.length} of ${T.length} trades, ${inr(CAP*tot/100)} in total at ${inr(CAP)} a trade`:'';
+ $('past').innerHTML=a.length?a.slice(0,shown).map(t=>`<tr ${row(t.sym)}><td class="sym">${esc(t.sym)}</td><td>${tag(t.setup)}</td><td class="nw">${dfmt(t.signal_date)}</td><td class="nw">${dfmt(t.entry_date)}</td><td class="n">${f2(t.entry)}</td><td class="nw">${dfmt(t.exit_date)}</td><td class="n">${f2(t.exit)}</td><td class="nw">${RES[t.exit_code]||esc(t.exit_code)}</td><td class="n">${t.days}</td><td class="n ${cls(t.ret_pct)}">${pc(t.ret_pct)}</td><td class="n ${cls(t.ret_pct)}">${inr(CAP*t.ret_pct/100)}</td><td class="n">${t.r.toFixed(1)}</td><td class="w">${esc(t.why)} <b>Out:</b> ${esc(t.exit_why)}. Best ${pc(t.mfe_pct)}, worst ${pc(t.mae_pct)} while held.</td></tr>`).join(''):`<tr><td colspan="13" class="empty">${T.length?'No trades match these filters.':esc(S.status||'Scanning…')}</td></tr>`;
+ $('more').hidden=a.length<=shown;
+}
+['fw','fs','fo'].forEach(id=>$(id).addEventListener('change',()=>{shown=100;past()}));
+$('fq').addEventListener('input',()=>{shown=100;past()});
+$('more').addEventListener('click',()=>{shown+=200;past()});
+document.addEventListener('click',e=>{const r=e.target.closest('tr.pick');if(r){SEL=r.dataset.s;localStorage.setItem('sw-sel',SEL);document.querySelectorAll('tr.pick').forEach(x=>x.setAttribute('aria-selected',x.dataset.s===SEL));chart();$('chT').scrollIntoView({behavior:'smooth',block:'start'})}});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('tr.pick'))e.target.click()});
+$('rs').addEventListener('click',async()=>{$('rs').disabled=true;const r=await fetch('/api/swing/rescan',{method:'POST'});const j=await r.json().catch(()=>({}));$('st').textContent=j.error||'Rescanning…';setTimeout(load,3000)});
+
+let C=null;
+async function chart(){
+ if(!SEL)return;
+ try{const r=await fetch('/api/swing/chart?sym='+encodeURIComponent(SEL));C=r.ok?await r.json():null}catch(e){C=null}
+ draw();
+}
+function draw(){
+ const svg=$('ch');if(!C){svg.innerHTML='';$('chT').textContent='Chart';return}
+ $('chT').textContent=`${C.sym}, daily`;
+ const tr=C.trades||[],wins=tr.filter(t=>t.ret_pct>0).length;
+ $('chN').textContent=`${C.name}. ${tr.length} past trade${tr.length===1?'':'s'} on this chart${tr.length?`, ${wins} profitable`:''}.`;
+ const W=svg.clientWidth||800,H=svg.clientHeight||420,pl=8,pr=64,pt=10,pb=24,b=C.bars,n=b.length;
+ const lv=[];const act=C.active,sig=C.signal;
+ if(act)lv.push(act.stop,act.tgt);if(sig)lv.push(sig.stop,sig.tgt);
+ let lo=Math.min(...b.map(x=>x[3]),...lv),hi=Math.max(...b.map(x=>x[2]),...lv);const pad=(hi-lo)*.04;lo-=pad;hi+=pad;
+ const X=i=>pl+(i+.5)*(W-pl-pr)/n,Y=v=>pt+(hi-v)/(hi-lo)*(H-pt-pb),bw=Math.max(1,(W-pl-pr)/n*.65);
+ const idx={};b.forEach((x,i)=>idx[x[0]]=i);
+ let g='';
+ for(let k=0;k<=4;k++){const v=lo+(hi-lo)*k/4;g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)"/><text x="${W-pr+6}" y="${Y(v)+4}">${f2(v)}</text>`}
+ const step=Math.ceil(n/6);for(let i=Math.floor(step/2);i<n;i+=step)g+=`<text x="${X(i)}" y="${H-6}" text-anchor="middle">${dfmt(b[i][0])}</text>`;
+ b.forEach((x,i)=>{const up=x[4]>=x[1],c=up?'var(--gt)':'var(--r)';g+=`<line x1="${X(i)}" x2="${X(i)}" y1="${Y(x[2])}" y2="${Y(x[3])}" stroke="${c}"/><rect x="${X(i)-bw/2}" y="${Y(Math.max(x[1],x[4]))}" width="${bw}" height="${Math.max(1,Math.abs(Y(x[1])-Y(x[4])))}" fill="${c}"/>`});
+ const line=(a,col,wd)=>{let d='';a.forEach((v,i)=>{if(v!=null)d+=(d?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)});return `<path d="${d}" fill="none" stroke="${col}" stroke-width="${wd}"/>`};
+ g+=line(C.sma200,'var(--mu)',1.5)+line(C.sma50,'var(--e21)',1.5)+line(C.ema20,'var(--e9)',1.5);
+ tr.forEach(t=>{const i=idx[t.entry_date],j=idx[t.exit_date],col=t.ret_pct>0?'var(--gt)':'var(--r)';
+  if(i!=null)g+=`<path d="M${X(i)} ${Y(t.entry)+4}l-6 10h12z" fill="var(--e9)"><title>${esc(t.setup)} entry ${dfmt(t.entry_date)} at ${f2(t.entry)}</title></path>`;
+  if(i!=null&&j!=null)g+=`<line x1="${X(i)}" x2="${X(j)}" y1="${Y(t.entry)}" y2="${Y(t.exit)}" stroke="${col}" stroke-width="1.5" stroke-dasharray="3 3"/>`;
+  if(j!=null)g+=`<circle cx="${X(j)}" cy="${Y(t.exit)}" r="5" fill="${col}"><title>Exit ${dfmt(t.exit_date)} at ${f2(t.exit)}, ${pc(t.ret_pct)}</title></circle>`});
+ const lvl=(v,col,lab)=>`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="${col}" stroke-dasharray="6 4"/><text x="${pl+4}" y="${Y(v)-4}" style="fill:${col}">${lab} ${f2(v)}</text>`;
+ if(act){const i=idx[act.entry_date];if(i!=null)g+=`<path d="M${X(i)} ${Y(act.entry)+4}l-6 10h12z" fill="var(--e9)"/>`;g+=lvl(act.stop,'var(--r)','Stop')+lvl(act.tgt,'var(--gt)','Target')}
+ else if(sig)g+=lvl(sig.stop,'var(--r)','Stop if bought')+lvl(sig.tgt,'var(--gt)','Target if bought');
+ svg.innerHTML=g;
+}
+new ResizeObserver(()=>C&&draw()).observe($('ch'));
+load();setInterval(load,60000);
+</script>
+</body></html>

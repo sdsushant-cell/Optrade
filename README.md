@@ -26,3 +26,7 @@ Each trading day gets a folder under `DATA_DIR/logs/YYYY-MM-DD/` (the Fly volume
 - `trades.csv`: one row per paper trade with the market at entry (`f_*` columns: EMA gap, VWAP distance, RSI, option bid/ask/spread, delta, IV, time), best and worst premium while held (`mfe_pct`, `mae_pct`), minutes held, `exit_code`, and the settings in force as JSON.
 - `signals.csv`: every EMA cross after warm-up, taken or skipped, with a skip `code` and the ATM option's mid price at the signal and 5, 10 and 15 minutes later. Comparing skipped rows with taken ones shows what each filter costs or saves.
 - `decisions.jsonl`: the decision log; each line's `data` holds the same fields in structured form.
+
+## Swing scanner
+
+`/swing` (linked from the dashboard header) scans the Nifty 200 (NSE's published list, cached on the volume; the 200 most liquid F&O stocks if it cannot be downloaded) on daily Upstox candles for two long-only setups, breakouts and uptrend pullbacks, and replays the same rules over about two years to list every past trade with its result. Today's candle is built from live quotes and refreshed every 5 minutes in market hours; after the close the day's setups are saved to `logs/YYYY-MM-DD/swing_signals.csv`. Rules are in `live/swing.py`.

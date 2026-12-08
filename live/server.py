@@ -29,6 +29,7 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
 from engine import DAY_MIN, IST, Engine, Portfolio, hms, minute_of
+from swing import Scanner
 from universe import INDEXES, load_universe, rank_stocks
 from upstox import Feed, Rest, cached_token, exchange_code, get_token, oauth_url, parse, to_minute_candles
 
@@ -259,6 +260,11 @@ class App:
                 self._resubscribe(e)
         self.set_status("Connecting to the live feed")
 
+        def fallback():
+            ranked, _ = rank_stocks(rest, unds, 200)
+            return [{"sym": s, "name": s, "key": unds[s].spot_key} for s in ranked]
+        SCAN.start(rest, fallback)
+
     def _resubscribe(self, e: Engine):
         """Keep ATM ±3 strikes subscribed (option_greeks mode) and drop strikes that have drifted far away."""
         a = e.atm()
@@ -313,6 +319,7 @@ class App:
 
 
 A = App()
+SCAN = Scanner(DATA, LOGDIR)
 
 
 @asynccontextmanager
@@ -365,7 +372,7 @@ def login(password: str = Form("")):
 def healthz():
     pf = A.pf
     return {"ok": True, "status": A.status, "instruments": len(pf.engines) if pf else 0,
-            "ticking": sum(1 for e in pf.engines.values() if e.last_tick) if pf else 0}
+            "ticking": sum(1 for e in pf.engines.values() if e.last_tick) if pf else 0, "swing": SCAN.status}
 
 
 def state_json(sel: str | None = None) -> str:
@@ -452,6 +459,38 @@ async def post_run(body: dict):
 def trades_csv():
     p = A.pf.dir / "trades.csv" if A.pf else None
     return PlainTextResponse(p.read_text(encoding="utf-8") if p and p.exists() else "", media_type="text/csv")
+
+
+@api.get("/swing")
+def swing_page():
+    return FileResponse(HERE.parent / "swing.html")
+
+
+@api.get("/api/swing")
+def swing_summary():
+    return Response(json.dumps(SCAN.summary(), default=str), media_type="application/json")
+
+
+@api.get("/api/swing/trades")
+def swing_trades():
+    return Response(json.dumps(SCAN.past(), default=str), media_type="application/json")
+
+
+@api.get("/api/swing/trades.csv")
+def swing_trades_csv():
+    return PlainTextResponse(SCAN.trades_csv(), media_type="text/csv", headers={"Content-Disposition": 'attachment; filename="swing-backtest-trades.csv"'})
+
+
+@api.get("/api/swing/chart")
+def swing_chart(sym: str = ""):
+    c = SCAN.chart(sym)
+    return Response(json.dumps(c, default=str), media_type="application/json") if c else JSONResponse({"error": "unknown stock"}, 404)
+
+
+@api.post("/api/swing/rescan")
+async def swing_rescan():
+    err = SCAN.rescan()
+    return JSONResponse({"error": err}, 429) if err else {"ok": True}
 
 
 @api.get("/api/logs")
