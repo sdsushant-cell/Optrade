@@ -87,23 +87,60 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
 .foot{font-size:13px;color:var(--mu);border-top:1px solid var(--rule)}
 @media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}.fig{min-height:340px}}
 @media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
-</style></head><body>
-<header class="band top">
- <div class="hd">
-  <div><h1>Swing scanner</h1><p class="sub" id="sub">Nifty 200 stocks on daily candles: breakouts and uptrend pullbacks, each tested against the same rules over the past two years.</p></div>
-  <div class="ctl"><a href="/">← Options scalper</a><a href="/in">NSE stocks</a><a href="/us">US stocks</a><span class="stat" id="st" aria-live="polite">Loading…</span><button type="button" id="rs">Rescan</button></div>
- </div>
- <div class="kpis" id="kpis"></div>
-</header>
 
+/* ---------- app shell: compact header, screen nav, tabs ---------- */
+.band{padding-block:14px;padding-inline:max(2vw,12px)}
+.app{background:var(--g);color:var(--bink);padding:0 max(2vw,12px)}
+.bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;min-height:50px;padding:4px 0}
+.brand{font:700 18px/1 "Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;color:var(--bink);text-decoration:none;margin-right:4px}
+.nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;max-width:100%}
+.nav a{color:var(--bink);text-decoration:none;font-weight:600;font-size:14px;padding:6px 12px;border-radius:999px;white-space:nowrap}
+.nav a:hover{background:rgba(3,20,11,.1)}
+.nav a[aria-current=page]{background:var(--bink);color:#eafaf2}
+.nav a:focus-visible{outline:3px solid var(--bink);outline-offset:1px}
+.bar .ctl{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.app button{min-height:36px;font-size:14px;padding:0 12px}
+.app .seg button{min-width:44px}
+.app .kpis{display:flex;margin:0;border-top:1px solid rgba(3,20,11,.25);overflow-x:auto;scrollbar-width:thin;grid-template-columns:none}
+.app .kpi{flex:1 0 auto;padding:6px 14px 6px 0;margin-right:14px;border-right:1px solid rgba(3,20,11,.2)}
+.app .kpi:last-child{border-right:0;margin-right:0}
+.app .kpi b{font-size:clamp(16px,1.6vw,20px)}
+.app .kpi span{font-size:12px;white-space:nowrap}
+.app .sub{margin:0;padding:3px 0 6px;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;max-width:none}
+.app .sub.open{white-space:normal}
+.tabs{position:sticky;top:0;z-index:15;display:flex;gap:2px;padding:0 max(2vw,12px);background:var(--bg);border-bottom:1px solid var(--rule);overflow-x:auto;scrollbar-width:none}
+.tabs button{border:0;border-radius:0;min-height:44px;padding:0 14px;font-size:14px;font-weight:600;color:var(--mu);background:none;border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button:hover{background:var(--mist);color:var(--ink)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--g)}
+.tabs button:focus-visible{outline-offset:-3px}
+.tabs .cnt{font-weight:500;font-size:12px;color:var(--mu);margin-left:5px;font-variant-numeric:tabular-nums}
+details.about{font-size:12.5px;color:var(--mu);border-top:1px solid var(--rule);padding-top:10px;margin-top:18px}
+details.about summary{font-weight:600;cursor:pointer;min-height:28px}
+details.about p{margin:6px 0 0;max-width:80em}
+@media(max-width:600px){.bar{gap:4px 8px}.bar .nav{order:3;flex-basis:100%}.bar .ctl{order:2}.brand{font-size:16px}.nav a{padding:6px 9px;font-size:13px}.tabs button{padding:0 10px}}
+.fig{min-height:max(380px,calc(100svh - 240px))}
+.scroll.tall{max-height:calc(100svh - 260px)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+</style></head><body>
+<header class="app">
+ <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/">Options</a><a id="inL" href="/in">NSE stocks</a><a id="usL" href="/us">US stocks</a><a id="swL" href="/swing" aria-current="page">Swing</a></nav>
+  <div class="ctl"><span class="stat" id="st" aria-live="polite">Loading…</span><button type="button" id="rs">Rescan</button></div>
+ </div>
+ <h1 class="vh">Swing scanner</h1>
+ <div class="kpis" id="kpis"></div>
+ <p class="sub" id="sub" title="Click to show all">Nifty 200 stocks on daily candles: breakouts and uptrend pullbacks, each tested against the same rules over the past two years.</p>
+</header>
+<div class="tabs" role="tablist" aria-label="Sections"><button type="button" role="tab" id="tb-setups" data-tab="setups" aria-controls="tab-setups" aria-selected="true">Setups<span class="cnt" id="tcSig"></span></button><button type="button" role="tab" id="tb-chart" data-tab="chart" aria-controls="tab-chart" aria-selected="false">Chart</button><button type="button" role="tab" id="tb-open" data-tab="open" aria-controls="tab-open" aria-selected="false">Open trades<span class="cnt" id="tcAct"></span></button><button type="button" role="tab" id="tb-past" data-tab="past" aria-controls="tab-past" aria-selected="false">Past trades</button><button type="button" role="tab" id="tb-build" data-tab="build" aria-controls="tab-build" aria-selected="false">Strategy builder</button></div>
+<div id="tab-setups" role="tabpanel" aria-labelledby="tb-setups" tabindex="-1">
 <section class="band">
  <div class="sec"><h2>Today's setups</h2>
   <label class="note" style="display:flex;gap:8px;align-items:center">Capital per trade, ₹ <input type="number" id="cap" min="1000" step="5000"></label></div>
  <p class="note" id="sigN" style="margin:-4px 0 10px"></p>
  <div class="scroll"><table><thead><tr><th>Stock</th><th>Setup</th><th class="n">Close</th><th class="n">Day</th><th class="n">Stop</th><th class="n">Target</th><th class="n">Risk</th><th class="n">Qty</th><th class="n">RSI</th><th class="n">Volume</th><th class="n">This setup on this stock before</th><th>Why</th></tr></thead><tbody id="sig"></tbody></table></div>
+<details class="about"><summary>About the data, backtests and costs</summary><p id="foot">Daily candles from Upstox; today's candle is provisional until the 15:30 close. Backtests run in vectorbt across every stock at once. Long only, cash stocks. Trades enter at the signal day's close; stops and targets are checked from the next session on daily highs and lows; a gap through a level fills at the open, and if a day touches both, the stop is assumed. Built-in setups: stop 2 × ATR(14), target 4 × ATR (2R), stop to entry once a close is 2 ATR in profit, exit after 20 sessions. Returns are after 0.25% round-trip costs. Past results are a backtest on the stocks in the index today, which flatters them (survivorship). No orders are placed. Not investment advice.</p></details>
 </section>
-
-<section class="band two" style="padding-top:0">
+</div><div id="tab-chart" role="tabpanel" aria-labelledby="tb-chart" tabindex="-1">
+<section class="band two">
  <div>
   <div class="sec"><h2 id="chT">Chart</h2><span class="note" id="chN">Click any stock in the tables to chart it.</span></div>
   <div class="leg"><span><i style="background:var(--e9)"></i>EMA 20</span><span><i style="background:var(--e21)"></i>SMA 50</span><span><i style="background:var(--mu)"></i>SMA 200</span><span>▲ entry  ● exit (green win, red loss)  dashed: stop and target</span></div>
@@ -111,13 +148,26 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
  </div>
  <div class="panel" id="side"><h3>Backtest by setup</h3><div id="ss"></div></div>
 </section>
-
-<section class="band" style="padding-top:0">
+</div><div id="tab-open" role="tabpanel" aria-labelledby="tb-open" tabindex="-1">
+<section class="band">
  <div class="sec"><h2>Open swing trades</h2><span class="note">Trades from recent signals that have not yet hit their stop, target or 20-session limit.</span></div>
  <div class="scroll tall"><table><thead><tr><th>Stock</th><th>Setup</th><th class="nw">Entered</th><th class="n">Entry</th><th class="n">Last</th><th class="n">Return</th><th class="n">P&amp;L</th><th class="n">Stop</th><th class="n">Target</th><th class="n">Days</th><th>Why</th></tr></thead><tbody id="act"></tbody></table></div>
 </section>
-
-<section class="band" style="padding-top:0" id="bld">
+</div><div id="tab-past" role="tabpanel" aria-labelledby="tb-past" tabindex="-1">
+<section class="band">
+ <div class="sec"><h2>Past trades</h2><a href="/api/swing/trades.csv" download>Download all as CSV</a></div>
+ <div class="flt">
+  <label><input type="checkbox" id="fw" checked>Profitable only</label>
+  <label>Setup <select id="fs"><option value="">All</option></select></label>
+  <label>Sort <select id="fo"><option value="d">Newest first</option><option value="r">Best return</option><option value="w">Worst return</option></select></label>
+  <label><span class="vh" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Stock</span><input type="search" id="fq" placeholder="Filter by stock"></label>
+  <span class="note" id="pN" style="margin:0"></span>
+ </div>
+ <div class="scroll tall"><table><thead><tr><th>Stock</th><th>Setup</th><th class="nw">Signal</th><th class="nw">Entry</th><th class="n">Entry</th><th class="nw">Exit</th><th class="n">Exit</th><th>Result</th><th class="n">Days</th><th class="n">Return</th><th class="n">P&amp;L</th><th class="n">R</th><th>Why in, why out</th></tr></thead><tbody id="past"></tbody></table></div>
+ <button type="button" class="more" id="more" hidden>Show more</button>
+</section>
+</div><div id="tab-build" role="tabpanel" aria-labelledby="tb-build" tabindex="-1">
+<section class="band" id="bld">
  <div class="sec"><h2>Build a strategy in plain English</h2><span class="note">A built-in phrase reader turns your description into rules (offline, no AI service); vectorbt backtests them on every stock.</span></div>
  <label for="nl" class="note" style="display:block;margin:0 0 6px">Describe the setup: when to buy, and when to sell if you have a view.</label>
  <textarea id="nl" maxlength="4000" placeholder="e.g. Buy when the 20-day EMA crosses above the 50-day EMA, RSI is between 50 and 65 and volume is above its 20-day average. Stop 6% below entry, target 15%, exit after 30 sessions."></textarea>
@@ -160,22 +210,24 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
  </details>
  <div id="svd"></div>
 </section>
-
-<section class="band" style="padding-top:0">
- <div class="sec"><h2>Past trades</h2><a href="/api/swing/trades.csv" download>Download all as CSV</a></div>
- <div class="flt">
-  <label><input type="checkbox" id="fw" checked>Profitable only</label>
-  <label>Setup <select id="fs"><option value="">All</option></select></label>
-  <label>Sort <select id="fo"><option value="d">Newest first</option><option value="r">Best return</option><option value="w">Worst return</option></select></label>
-  <label><span class="vh" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Stock</span><input type="search" id="fq" placeholder="Filter by stock"></label>
-  <span class="note" id="pN" style="margin:0"></span>
- </div>
- <div class="scroll tall"><table><thead><tr><th>Stock</th><th>Setup</th><th class="nw">Signal</th><th class="nw">Entry</th><th class="n">Entry</th><th class="nw">Exit</th><th class="n">Exit</th><th>Result</th><th class="n">Days</th><th class="n">Return</th><th class="n">P&amp;L</th><th class="n">R</th><th>Why in, why out</th></tr></thead><tbody id="past"></tbody></table></div>
- <button type="button" class="more" id="more" hidden>Show more</button>
-</section>
-
-<footer class="band foot" id="foot">Daily candles from Upstox; today's candle is provisional until the 15:30 close. Backtests run in vectorbt across every stock at once. Long only, cash stocks. Trades enter at the signal day's close; stops and targets are checked from the next session on daily highs and lows; a gap through a level fills at the open, and if a day touches both, the stop is assumed. Built-in setups: stop 2 × ATR(14), target 4 × ATR (2R), stop to entry once a close is 2 ATR in profit, exit after 20 sessions. Returns are after 0.25% round-trip costs. Past results are a backtest on the stocks in the index today, which flatters them (survivorship). No orders are placed. Not investment advice.</footer>
-
+</div>
+<script>
+/* tabs: one panel at a time, remembered in the URL hash; arrow keys move between tabs */
+(()=>{const tl=document.querySelector('.tabs');if(!tl)return;const B=[...tl.querySelectorAll('[role=tab]')];
+ const vis=()=>B.filter(b=>!b.hidden);
+ function show(id,upd){const v=vis();if(!v.some(b=>b.dataset.tab===id))id=v[0].dataset.tab;
+  B.forEach(b=>{const on=b.dataset.tab===id;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;document.getElementById('tab-'+b.dataset.tab).hidden=!on});
+  if(upd&&location.hash.slice(1)!==id)history.replaceState(null,'','#'+id)}
+ window.showTab=id=>{show(id,true);const t=tl.getBoundingClientRect().top;if(t<0||window.scrollY>tl.offsetTop)window.scrollTo({top:tl.offsetTop,behavior:'smooth'})};
+ window.refreshTabs=()=>show(location.hash.slice(1)||B[0].dataset.tab);
+ tl.addEventListener('click',e=>{const b=e.target.closest('[role=tab]');if(b)show(b.dataset.tab,true)});
+ tl.addEventListener('keydown',e=>{const k=e.key;if(!['ArrowLeft','ArrowRight','Home','End'].includes(k))return;const v=vis(),i=v.indexOf(document.activeElement);
+  const j=k==='Home'?0:k==='End'?v.length-1:(i+(k==='ArrowRight'?1:-1)+v.length)%v.length;v[j].focus();show(v[j].dataset.tab,true);e.preventDefault()});
+ addEventListener('hashchange',()=>show(location.hash.slice(1)));
+ refreshTabs();
+ const sub=document.getElementById('sub');if(sub)sub.addEventListener('click',()=>sub.classList.toggle('open'));
+})();
+</script>
 <script>
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -205,9 +257,9 @@ function render(){
  $('kpis').innerHTML=k.map(([v,l])=>`<div class="kpi"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
  const sg=S.signals||[];
  $('sigN').textContent=sg.length?`Buy at the next open if it is near the close; stop and target are shown from today's close and move with the actual entry. Ranked by how this setup has done on the same stock. Qty fits ₹${CAP.toLocaleString('en-IN')}.`:'';
- $('sig').innerHTML=sg.length?sg.map(s=>`<tr ${row(s.sym)}><td><span class="sym">${esc(s.sym)}</span><br><span class="mu" style="font-size:12px">${esc(s.name)}</span></td><td>${tag(s.setup)}</td><td class="n">${f2(s.close)}</td><td class="n ${cls(s.chg_pct)}">${pc(s.chg_pct)}</td><td class="n">${f2(s.stop)}</td><td class="n">${f2(s.tgt)}</td><td class="n">${s.risk_pct==null?'–':pc(-s.risk_pct)}</td><td class="n">${Math.floor(CAP/s.close)}</td><td class="n">${s.rsi==null?'–':s.rsi.toFixed(0)}</td><td class="n">${s.volx?s.volx.toFixed(1)+'×':'–'}</td><td class="n">${hist(s.hist)}</td><td class="w">${esc(s.why)}</td></tr>`).join(''):`<tr><td colspan="12" class="empty">${S.scanned?'No stock closed on a setup today.':esc(S.status||'Scanning…')}</td></tr>`;
+ $('tcSig').textContent=sg.length||'';$('sig').innerHTML=sg.length?sg.map(s=>`<tr ${row(s.sym)}><td><span class="sym">${esc(s.sym)}</span><br><span class="mu" style="font-size:12px">${esc(s.name)}</span></td><td>${tag(s.setup)}</td><td class="n">${f2(s.close)}</td><td class="n ${cls(s.chg_pct)}">${pc(s.chg_pct)}</td><td class="n">${f2(s.stop)}</td><td class="n">${f2(s.tgt)}</td><td class="n">${s.risk_pct==null?'–':pc(-s.risk_pct)}</td><td class="n">${Math.floor(CAP/s.close)}</td><td class="n">${s.rsi==null?'–':s.rsi.toFixed(0)}</td><td class="n">${s.volx?s.volx.toFixed(1)+'×':'–'}</td><td class="n">${hist(s.hist)}</td><td class="w">${esc(s.why)}</td></tr>`).join(''):`<tr><td colspan="12" class="empty">${S.scanned?'No stock closed on a setup today.':esc(S.status||'Scanning…')}</td></tr>`;
  const ac=S.active||[];
- $('act').innerHTML=ac.length?ac.map(t=>`<tr ${row(t.sym)}><td class="sym">${esc(t.sym)}</td><td>${tag(t.setup)}</td><td class="nw">${dfmt(t.entry_date)}</td><td class="n">${f2(t.entry)}</td><td class="n">${f2(t.last)}</td><td class="n ${cls(t.ret_pct)}">${pc(t.ret_pct)}</td><td class="n ${cls(t.ret_pct)}">${inr(CAP*t.ret_pct/100)}</td><td class="n">${f2(t.stop)}${t.be?' <span class="mu">(breakeven)</span>':''}</td><td class="n">${f2(t.tgt)}</td><td class="n">${t.days}</td><td class="w">${esc(t.why)}</td></tr>`).join(''):`<tr><td colspan="11" class="empty">${S.scanned?'None open.':'–'}</td></tr>`;
+ $('tcAct').textContent=ac.length||'';$('act').innerHTML=ac.length?ac.map(t=>`<tr ${row(t.sym)}><td class="sym">${esc(t.sym)}</td><td>${tag(t.setup)}</td><td class="nw">${dfmt(t.entry_date)}</td><td class="n">${f2(t.entry)}</td><td class="n">${f2(t.last)}</td><td class="n ${cls(t.ret_pct)}">${pc(t.ret_pct)}</td><td class="n ${cls(t.ret_pct)}">${inr(CAP*t.ret_pct/100)}</td><td class="n">${f2(t.stop)}${t.be?' <span class="mu">(breakeven)</span>':''}</td><td class="n">${f2(t.tgt)}</td><td class="n">${t.days}</td><td class="w">${esc(t.why)}</td></tr>`).join(''):`<tr><td colspan="11" class="empty">${S.scanned?'None open.':'–'}</td></tr>`;
  const st=S.setups||{};
  const sn=Object.keys(st).filter(k=>k!=='All');
  const fsv=$('fs').value;$('fs').innerHTML='<option value="">All</option>'+sn.map(k=>`<option${k===fsv?' selected':''}>${esc(k)}</option>`).join('');
@@ -226,7 +278,7 @@ function past(){
 ['fw','fs','fo'].forEach(id=>$(id).addEventListener('change',()=>{shown=100;past()}));
 $('fq').addEventListener('input',()=>{shown=100;past()});
 $('more').addEventListener('click',()=>{shown+=200;past()});
-document.addEventListener('click',e=>{const r=e.target.closest('tr.pick');if(r){SEL=r.dataset.s;localStorage.setItem('sw-sel',SEL);document.querySelectorAll('tr.pick').forEach(x=>x.setAttribute('aria-selected',x.dataset.s===SEL));chart();$('chT').scrollIntoView({behavior:'smooth',block:'start'})}});
+document.addEventListener('click',e=>{const r=e.target.closest('tr.pick');if(r){SEL=r.dataset.s;localStorage.setItem('sw-sel',SEL);document.querySelectorAll('tr.pick').forEach(x=>x.setAttribute('aria-selected',x.dataset.s===SEL));chart();showTab('chart')}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('tr.pick'))e.target.click()});
 $('rs').addEventListener('click',async()=>{$('rs').disabled=true;const r=await fetch('/api/swing/rescan',{method:'POST'});const j=await r.json().catch(()=>({}));$('st').textContent=j.error||'Rescanning…';setTimeout(load,3000)});
 
@@ -322,7 +374,7 @@ $('nl').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey
 let LANG=null;
 async function loadB(i){if(!LANG)LANG=await (await fetch('/api/swing/strategy/language')).json();const b={...LANG.builtins[i]};delete b.builtin;b.name=b.name+' copy';$('js').value=JSON.stringify(b,null,1)}
 $('jsB1').addEventListener('click',()=>loadB(0));$('jsB2').addEventListener('click',()=>loadB(1));
-$('rSave').addEventListener('click',async()=>{try{await post('/api/swing/strategy/save',{spec:R.spec,text:RTEXT});$('rSS').textContent='Saved. It runs in every scan from now on; the tables above update after the next scan (a minute or so).';setTimeout(load,20000)}catch(e){$('rSS').className='note err';$('rSS').textContent=e.message}});
+$('rSave').addEventListener('click',async()=>{try{await post('/api/swing/strategy/save',{spec:R.spec,text:RTEXT});$('rSS').textContent='Saved. It runs in every scan from now on; the Setups and Past trades tabs update after the next scan (a minute or so).';setTimeout(load,20000)}catch(e){$('rSS').className='note err';$('rSS').textContent=e.message}});
 function saved(){
  const a=S.saved||[];
  $('svd').innerHTML=a.length?'<h3 style="font-size:16px;margin-top:18px">Saved strategies</h3><div class="scroll"><table><thead><tr><th>Name</th><th>Rules</th><th></th></tr></thead><tbody>'+a.map(x=>`<tr><td class="sym nw">${esc(x.name)}</td><td class="w">${esc(x.summary||x.description)}${x.text?`<br><span class="mu">You wrote: “${esc(x.text)}”</span>`:''}</td><td><button type="button" class="bt" data-del="${esc(x.name)}" style="min-height:36px">Delete</button></td></tr>`).join('')+'</tbody></table></div>':'';

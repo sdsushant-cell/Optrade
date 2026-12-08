@@ -112,23 +112,60 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
 .foot{font-size:13px;color:var(--mu);border-top:1px solid var(--rule)}
 @media(max-width:900px){.main,.low{grid-template-columns:minmax(0,1fr)}.fig{min-height:360px}}
 @media(max-width:600px){.fig{min-height:300px}form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mu);text-align:left}.stack td.w{display:block;text-align:left;min-width:0}.stack td.w::before{display:block}}
+
+/* ---------- app shell: compact header, screen nav, tabs ---------- */
+.band{padding-block:14px;padding-inline:max(2vw,12px)}
+.app{background:var(--g);color:var(--bink);padding:0 max(2vw,12px)}
+.bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;min-height:50px;padding:4px 0}
+.brand{font:700 18px/1 "Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;color:var(--bink);text-decoration:none;margin-right:4px}
+.nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;max-width:100%}
+.nav a{color:var(--bink);text-decoration:none;font-weight:600;font-size:14px;padding:6px 12px;border-radius:999px;white-space:nowrap}
+.nav a:hover{background:rgba(3,20,11,.1)}
+.nav a[aria-current=page]{background:var(--bink);color:#eafaf2}
+.nav a:focus-visible{outline:3px solid var(--bink);outline-offset:1px}
+.bar .ctl{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.app button{min-height:36px;font-size:14px;padding:0 12px}
+.app .seg button{min-width:44px}
+.app .kpis{display:flex;margin:0;border-top:1px solid rgba(3,20,11,.25);overflow-x:auto;scrollbar-width:thin;grid-template-columns:none}
+.app .kpi{flex:1 0 auto;padding:6px 14px 6px 0;margin-right:14px;border-right:1px solid rgba(3,20,11,.2)}
+.app .kpi:last-child{border-right:0;margin-right:0}
+.app .kpi b{font-size:clamp(16px,1.6vw,20px)}
+.app .kpi span{font-size:12px;white-space:nowrap}
+.app .sub{margin:0;padding:3px 0 6px;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;max-width:none}
+.app .sub.open{white-space:normal}
+.tabs{position:sticky;top:0;z-index:15;display:flex;gap:2px;padding:0 max(2vw,12px);background:var(--bg);border-bottom:1px solid var(--rule);overflow-x:auto;scrollbar-width:none}
+.tabs button{border:0;border-radius:0;min-height:44px;padding:0 14px;font-size:14px;font-weight:600;color:var(--mu);background:none;border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button:hover{background:var(--mist);color:var(--ink)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--g)}
+.tabs button:focus-visible{outline-offset:-3px}
+.tabs .cnt{font-weight:500;font-size:12px;color:var(--mu);margin-left:5px;font-variant-numeric:tabular-nums}
+details.about{font-size:12.5px;color:var(--mu);border-top:1px solid var(--rule);padding-top:10px;margin-top:18px}
+details.about summary{font-weight:600;cursor:pointer;min-height:28px}
+details.about p{margin:6px 0 0;max-width:80em}
+@media(max-width:600px){.bar{gap:4px 8px}.bar .nav{order:3;flex-basis:100%}.bar .ctl{order:2}.brand{font-size:16px}.nav a{padding:6px 9px;font-size:13px}.tabs button{padding:0 10px}}
+.fig{min-height:max(380px,calc(100svh - 230px))}
+@media(min-width:901px){.fig{min-height:max(400px,calc(100svh - 210px));max-height:900px}}
+.efig{min-height:170px}
+ol.log{max-height:calc(100svh - 170px)}
+.setb .panel{max-width:760px}
+.setb form{grid-template-columns:repeat(auto-fill,minmax(min(200px,42vw),1fr))}
+#tab-watch .scroll.wl{max-height:calc(100svh - 250px)}
+.main{gap:18px}
+.side{gap:12px}
 </style></head><body>
-<header class="band top">
- <div class="hd">
-  <div><h1 id="h1">Nifty options scalper</h1><p class="sub" id="sub">ATM weekly options, EMA 9/21 crossover with VWAP and RSI confirmation. Paper trading on a simulated feed.</p></div>
+<header class="app">
+ <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/" aria-current="page">Options</a><a id="inL" href="/in" hidden>NSE stocks</a><a id="usL" href="/us" hidden>US stocks</a><a id="swL" href="/swing" hidden>Swing</a></nav>
   <div class="ctl">
-   <a id="swL" href="/swing" hidden style="color:var(--bink);font-weight:600">Swing scanner →</a>
-   <a id="inL" href="/in" hidden style="color:var(--bink);font-weight:600">NSE stocks →</a>
-   <a id="usL" href="/us" hidden style="color:var(--bink);font-weight:600">US stocks →</a>
    <span class="live" id="live"><span class="dot"></span><span id="clk">09:15:00</span></span>
    <button class="pri" id="run" type="button">Pause</button>
    <div class="seg" id="seg" role="group" aria-label="Simulation speed"><button type="button" data-s="0" title="5× market time">5×</button><button type="button" data-s="1" title="25× market time">25×</button><button type="button" data-s="2" title="100× market time">100×</button></div>
    <button type="button" id="reset">New session</button>
   </div>
  </div>
+ <h1 id="h1" class="vh">Nifty options scalper</h1>
  <div class="kpis" id="kpis"></div>
+ <p class="sub" id="sub" title="Click to show all">ATM weekly options, EMA 9/21 crossover with VWAP and RSI confirmation. Paper trading on a simulated feed.</p>
 </header>
-
 <section class="band pinb" id="oaBand" hidden>
  <div class="oarow">
   <div><h2>Log in with Upstox</h2><p class="note" style="margin:4px 0 0">Starts today's live session. You sign in on Upstox's own page with your mobile, OTP and PIN; this app never sees them and only receives the day's token.</p></div>
@@ -145,6 +182,8 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
  </form>
 </section>
 
+<div class="tabs" role="tablist" aria-label="Sections"><button type="button" role="tab" id="tb-chart" data-tab="chart" aria-controls="tab-chart" aria-selected="true">Chart</button><button type="button" role="tab" id="tb-watch" data-tab="watch" aria-controls="tab-watch" aria-selected="false" hidden>Watchlist<span class="cnt" id="tcWl"></span></button><button type="button" role="tab" id="tb-trades" data-tab="trades" aria-controls="tab-trades" aria-selected="false">Trades<span class="cnt" id="tcTr"></span></button><button type="button" role="tab" id="tb-log" data-tab="log" aria-controls="tab-log" aria-selected="false">Decision log</button><button type="button" role="tab" id="tb-set" data-tab="set" aria-controls="tab-set" aria-selected="false">Settings</button></div>
+<div id="tab-chart" role="tabpanel" aria-labelledby="tb-chart" tabindex="-1">
 <section class="band main">
  <div>
   <div class="chh"><h2 id="chT">Nifty 50, 1-minute</h2><label class="vh" for="pick">Instrument</label><select id="pick" hidden></select></div>
@@ -154,6 +193,27 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
  <div class="side">
   <div class="panel" id="pos"></div>
   <div class="panel" id="read"></div>
+ </div>
+</section>
+</div><div id="tab-watch" role="tabpanel" aria-labelledby="tb-watch" tabindex="-1">
+<section class="band" style="padding-top:0" id="wlS">
+ <div class="sec"><h2 id="wlT">Watchlist</h2><span class="mu" style="font-size:13px">Click a row to chart it. Untick Trade to stop new entries on an instrument.</span></div>
+ <div class="scroll wl"><table><thead><tr><th>Instrument</th><th class="n">Last</th><th class="n">Change</th><th>Bias</th><th class="n">RSI</th><th>Position</th><th class="n">Trades</th><th class="n">Net P&amp;L</th><th>Trade</th></tr></thead><tbody id="wl"></tbody></table></div>
+</section>
+</div><div id="tab-trades" role="tabpanel" aria-labelledby="tb-trades" tabindex="-1">
+<section class="band">
+ <div class="panel"><h3>Equity curve</h3><p class="note" id="eqN" style="margin-top:2px"></p><div class="efig"><svg id="eq" role="img" aria-label="Cumulative net P&L by trade"></svg></div></div>
+<div style="margin-top:16px">
+ <div class="sec"><h2 id="blT">Trade blotter</h2><span><span class="mu" id="cpS" aria-live="polite"></span> <span id="dl" hidden><a href="/api/trades.csv" download="trades-today.csv">Today's trades CSV</a> · <a href="/api/logs.zip" title="Every day's trades.csv, signals.csv and decisions.jsonl" download>All logs (zip)</a> </span><button type="button" id="cp">Copy as CSV</button></span></div>
+ <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>In</th><th>Out</th><th>Contract</th><th class="n">Qty</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Pts</th><th class="n">Charges</th><th class="n">Net P&amp;L</th><th>Why in, why out</th></tr></thead><tbody id="bl"></tbody></table></div>
+</div>
+</section>
+</div><div id="tab-log" role="tabpanel" aria-labelledby="tb-log" tabindex="-1">
+<section class="band">
+ <div class="sec"><h2>Decision log</h2><span class="lf"><label class="ck"><input type="checkbox" id="lfSel">Selected instrument only</label><label class="ck"><input type="checkbox" id="lfSkip" checked>Show skipped signals</label></span></div><ol class="log" id="log"></ol>
+</section>
+</div><div id="tab-set" role="tabpanel" aria-labelledby="tb-set" tabindex="-1">
+<section class="band setb">
   <div class="panel">
    <h3>Strategy settings</h3>
    <form id="set" onsubmit="return false">
@@ -172,26 +232,26 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
    </form>
    <p class="note">Lots are sized to fit the budget at the entry price. Changes apply from the next entry and are remembered.</p>
   </div>
- </div>
+<details class="about"><summary>About the data, fills and charges</summary><p id="foot">Simulated Nifty feed and paper fills only: no live market data, no broker connection, no real orders. Options priced with Black-Scholes (IV about 12.5%, 2 sessions to weekly expiry), fills at mid ±0.10, lot size 65. Charges estimated: ₹20 a leg brokerage, STT 0.1% on sell, exchange 0.035%, SEBI fee, stamp duty, 18% GST. Not investment advice.</p></details>
 </section>
-
-<section class="band" style="padding-top:0" id="wlS" hidden>
- <div class="sec"><h2 id="wlT">Watchlist</h2><span class="mu" style="font-size:13px">Click a row to chart it. Untick Trade to stop new entries on an instrument.</span></div>
- <div class="scroll wl"><table><thead><tr><th>Instrument</th><th class="n">Last</th><th class="n">Change</th><th>Bias</th><th class="n">RSI</th><th>Position</th><th class="n">Trades</th><th class="n">Net P&amp;L</th><th>Trade</th></tr></thead><tbody id="wl"></tbody></table></div>
-</section>
-
-<section class="band" style="padding-top:0">
- <div class="sec"><h2 id="blT">Trade blotter</h2><span><span class="mu" id="cpS" aria-live="polite"></span> <span id="dl" hidden><a href="/api/trades.csv" download="trades-today.csv">Today's trades CSV</a> · <a href="/api/logs.zip" title="Every day's trades.csv, signals.csv and decisions.jsonl" download>All logs (zip)</a> </span><button type="button" id="cp">Copy as CSV</button></span></div>
- <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>In</th><th>Out</th><th>Contract</th><th class="n">Qty</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Pts</th><th class="n">Charges</th><th class="n">Net P&amp;L</th><th>Why in, why out</th></tr></thead><tbody id="bl"></tbody></table></div>
-</section>
-
-<section class="band low" style="padding-top:0">
- <div><div class="sec"><h2>Decision log</h2><span class="lf"><label class="ck"><input type="checkbox" id="lfSel">Selected instrument only</label><label class="ck"><input type="checkbox" id="lfSkip" checked>Show skipped signals</label></span></div><ol class="log" id="log"></ol></div>
- <div class="panel"><h3>Equity curve</h3><p class="note" id="eqN" style="margin-top:2px"></p><div class="efig"><svg id="eq" role="img" aria-label="Cumulative net P&L by trade"></svg></div></div>
-</section>
-
-<footer class="band foot" id="foot">Simulated Nifty feed and paper fills only: no live market data, no broker connection, no real orders. Options priced with Black-Scholes (IV about 12.5%, 2 sessions to weekly expiry), fills at mid ±0.10, lot size 65. Charges estimated: ₹20 a leg brokerage, STT 0.1% on sell, exchange 0.035%, SEBI fee, stamp duty, 18% GST. Not investment advice.</footer>
-
+</div>
+<script>
+/* tabs: one panel at a time, remembered in the URL hash; arrow keys move between tabs */
+(()=>{const tl=document.querySelector('.tabs');if(!tl)return;const B=[...tl.querySelectorAll('[role=tab]')];
+ const vis=()=>B.filter(b=>!b.hidden);
+ function show(id,upd){const v=vis();if(!v.some(b=>b.dataset.tab===id))id=v[0].dataset.tab;
+  B.forEach(b=>{const on=b.dataset.tab===id;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;document.getElementById('tab-'+b.dataset.tab).hidden=!on});
+  if(upd&&location.hash.slice(1)!==id)history.replaceState(null,'','#'+id)}
+ window.showTab=id=>{show(id,true);const t=tl.getBoundingClientRect().top;if(t<0||window.scrollY>tl.offsetTop)window.scrollTo({top:tl.offsetTop,behavior:'smooth'})};
+ window.refreshTabs=()=>show(location.hash.slice(1)||B[0].dataset.tab);
+ tl.addEventListener('click',e=>{const b=e.target.closest('[role=tab]');if(b)show(b.dataset.tab,true)});
+ tl.addEventListener('keydown',e=>{const k=e.key;if(!['ArrowLeft','ArrowRight','Home','End'].includes(k))return;const v=vis(),i=v.indexOf(document.activeElement);
+  const j=k==='Home'?0:k==='End'?v.length-1:(i+(k==='ArrowRight'?1:-1)+v.length)%v.length;v[j].focus();show(v[j].dataset.tab,true);e.preventDefault()});
+ addEventListener('hashchange',()=>show(location.hash.slice(1)));
+ refreshTabs();
+ const sub=document.getElementById('sub');if(sub)sub.addEventListener('click',()=>sub.classList.toggle('open'));
+})();
+</script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -314,20 +374,20 @@ function readCard(){const a=S.candles,c=a[a.length-1];
  const g=c.e9-c.e21,v=S.spot-c.vw,bias=g>0&&v>0?'Bullish, CE side armed':g<0&&v<0?'Bearish, PE side armed':'Mixed, no clean setup';
  $('read').innerHTML=`<h3>Market read</h3><dl class="rows"><dt>Bias</dt><dd><b class="${g>0&&v>0?'up':g<0&&v<0?'dn':''}">${bias}</b></dd><dt>EMA9 − EMA21</dt><dd class="${cls(g)}">${sgn(g)}</dd><dt>Price − ${LIVE&&S.vwsrc&&S.vwsrc.startsWith('session')?'session avg':'VWAP'}</dt><dd class="${cls(v)}">${sgn(v)}</dd><dt>RSI 14</dt><dd>${c.rsi.toFixed(1)}</dd><dt>ATM IV</dt><dd>${S.iv==null?'–':LIVE?S.iv.toFixed(1):(S.iv*100).toFixed(1)}%</dd><dt>Next candle in</dt><dd>${LIVE?S.nextIn:(TPM-S.k)*5}s</dd>${LIVE&&S.lot?`<dt>Lot, expiry</dt><dd>${S.lot}, ${esc(S.expiry)}</dd>`:''}</dl>`}
 function blotter(){const tr=S.trades.slice().reverse();
- $('blT').textContent=`Trade blotter, ${S.trades.length} closed`;
+ $('blT').textContent=`Trade blotter, ${S.trades.length} closed`;$('tcTr').textContent=S.trades.length||'';
  $('bl').innerHTML=tr.length?tr.map(t=>`<tr><td data-l="#">${t.n}</td><td data-l="In">${t.tin}</td><td data-l="Out">${t.tout}</td><td data-l="Contract"><span class="sym">${esc(symOf(t))}</span> <span class="tag ${t.type==='CE'?'up':'dn'}">${fk(t.k)} ${t.type}</span></td><td class="n" data-l="Qty">${t.qty}</td><td class="n" data-l="Entry">${f2(t.entry)}</td><td class="n" data-l="Exit">${f2(t.exit)}</td><td class="n ${cls(t.pts)}" data-l="Pts">${sgn(t.pts)}</td><td class="n" data-l="Charges">${inr(t.chg)}</td><td class="n ${cls(t.net)}" data-l="Net P&L"><b>${inr(t.net)}</b></td><td class="w" data-l="Why in, why out"><b>In:</b> ${esc(t.why)}<br><b>Out:</b> ${esc(t.out)}.</td></tr>`).join(''):`<tr><td colspan="11" class="mu">No closed trades yet. The first entry needs 21 minutes of data and a confirmed cross.</td></tr>`}
 function logList(){const only=$('lfSel').checked,sk=$('lfSkip').checked,cur=S.sel||'NIFTY';
  $('log').innerHTML=S.log.filter(e=>(!only||!e.s||e.s===cur||e.s==='ALL')&&(sk||e.c!=='skip')).slice(0,250).map(e=>`<li class="k-${e.c}"><time>${esc(e.t)}</time><span>${e.s&&e.s!=='ALL'?`<span class="sym">${esc(e.s)}</span> `:''}${e.b?`<b>${esc(e.b)}</b> `:''}${esc(e.m)}</span></li>`).join('')||'<li><span></span><span class="mu">Nothing to show with these filters.</span></li>'}
 ['lfSel','lfSkip'].forEach(id=>$(id).addEventListener('change',()=>{dL=true;req()}));
 function watch(){if(!LIVE||!S.instruments)return;$('wlS').hidden=!S.instruments.length;$('pick').hidden=!S.instruments.length;
- const cur=S.sel||'';$('wlT').textContent=`Watchlist, ${S.instruments.length} instruments`;
+ const cur=S.sel||'';$('wlT').textContent=`Watchlist, ${S.instruments.length} instruments`;$('tcWl').textContent=S.instruments.length;
  $('wl').innerHTML=S.instruments.map(i=>{const ch=i.spot!=null&&i.open?(i.spot-i.open)/i.open*100:null,g=i.e9!=null?i.e9-i.e21:0,v=i.vw!=null&&i.spot!=null?i.spot-i.vw:0,b=g>0&&v>0?['up','Bullish']:g<0&&v<0?['dn','Bearish']:['','Mixed'],p=i.pos;
   return `<tr data-s="${esc(i.sym)}" aria-selected="${i.sym===cur}"><td><span class="sym">${esc(i.name)}</span>${i.kind==='index'?' <span class="mu">index</span>':''}${i.stale&&S.marketOpen?' <span class="mu">no ticks</span>':''}</td><td class="n">${i.spot==null?'–':i.spot.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td class="n ${cls(ch||0)}">${ch==null?'–':(ch>=0?'+':'−')+Math.abs(ch).toFixed(2)+'%'}</td><td class="${b[0]}">${b[1]}</td><td class="n">${i.rsi==null?'–':i.rsi.toFixed(0)}</td><td>${p?`<span class="tag ${p.type==='CE'?'up':'dn'}">${fk(p.k)} ${p.type}</span> <span class="${cls(p.ltp-p.entry)}">${inr((p.ltp-p.entry)*p.qty)}</span>`:'<span class="mu">flat</span>'}</td><td class="n">${i.trades}</td><td class="n ${cls(i.net)}">${i.trades?inr(i.net):'–'}</td><td><input type="checkbox" data-t="${esc(i.sym)}" ${i.on?'checked':''} aria-label="Trade ${esc(i.name)}"></td></tr>`}).join('');
  const opts=S.instruments.map(i=>`<option value="${esc(i.sym)}">${esc(i.name)}</option>`).join('');if($('pick').dataset.o!==opts){$('pick').innerHTML=opts;$('pick').dataset.o=opts}$('pick').value=cur;
  $('chT').textContent=`${S.name||''}, 1-minute`}
 function choose(sym){SEL=sym;try{localStorage.setItem('nsc-sel',sym)}catch(e){}if(lws&&lws.readyState===1)lws.send(JSON.stringify({sel:sym}))}
 $('wl').addEventListener('click',e=>{const t=e.target.closest('input[data-t]');if(t){const off=S.instruments.filter(i=>i.sym===t.dataset.t?!t.checked:!i.on).map(i=>i.sym);fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({disabled:off})}).catch(()=>{});return}
- const r=e.target.closest('tr[data-s]');if(r){choose(r.dataset.s);window.scrollTo({top:0,behavior:'smooth'})}});
+ const r=e.target.closest('tr[data-s]');if(r){choose(r.dataset.s);showTab('chart')}});
 $('pick').addEventListener('change',e=>choose(e.target.value));
 function nice(r){const raw=r/5,e=10**Math.floor(Math.log10(raw));return [1,2,2.5,5,10].map(m=>m*e).find(s=>s>=raw)}
 function drawChart(){const s=$('ch'),W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
@@ -382,7 +442,7 @@ $('cp').addEventListener('click',async()=>{const q=v=>`"${String(v).replace(/"/g
 const roC=new ResizeObserver(()=>{if(S)drawChart()});roC.observe($('ch'));
 const roE=new ResizeObserver(()=>{if(S)drawEq()});roE.observe($('eq'));
 function loop(){if(LIVE)return;if(S.run&&!S.ended){tick();req()}setTimeout(loop,SPD[S.spd]||200)}
-function goLive(){LIVE=true;$('dl').hidden=false;$('swL').hidden=false;$('usL').hidden=false;$('inL').hidden=false;$('seg').hidden=true;$('reset').hidden=true;$('h1').textContent='F&O options scalper';document.title='F&O Options Scalper';
+function goLive(){LIVE=true;$('dl').hidden=false;$('swL').hidden=false;$('usL').hidden=false;$('inL').hidden=false;$('tb-watch').hidden=false;refreshTabs();$('seg').hidden=true;$('reset').hidden=true;$('h1').textContent='F&O options scalper';document.title='F&O Options Scalper';
  try{SEL=localStorage.getItem('nsc-sel')||''}catch(e){}
  $('foot').textContent='Live market data from Upstox, paper fills only: no order is ever sent to the broker. Entries fill at the live ask, exits at the live bid. Instruments: Nifty, Bank Nifty, Sensex and the most liquid F&O stocks, each on its nearest expiry. VWAP: the stock\'s own VWAP, or the index futures VWAP shifted by the live basis. Charges estimated: ₹20 a leg brokerage, STT 0.1% on sell, exchange 0.035% (NSE) or 0.0325% (BSE), SEBI fee, stamp duty, 18% GST. Every trade, every signal (taken or skipped, with the option price 5, 10 and 15 min later) and every decision is saved per day; download them all with All logs (zip). Not investment advice.';
  let synced=false;

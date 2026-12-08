@@ -112,21 +112,60 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
 .foot{font-size:13px;color:var(--mu);border-top:1px solid var(--rule)}
 @media(max-width:900px){.main,.low{grid-template-columns:minmax(0,1fr)}.fig{min-height:360px}}
 @media(max-width:600px){.fig{min-height:300px}form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mu);text-align:left}.stack td.w{display:block;text-align:left;min-width:0}.stack td.w::before{display:block}}
+
+/* ---------- app shell: compact header, screen nav, tabs ---------- */
+.band{padding-block:14px;padding-inline:max(2vw,12px)}
+.app{background:var(--g);color:var(--bink);padding:0 max(2vw,12px)}
+.bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;min-height:50px;padding:4px 0}
+.brand{font:700 18px/1 "Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;color:var(--bink);text-decoration:none;margin-right:4px}
+.nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;max-width:100%}
+.nav a{color:var(--bink);text-decoration:none;font-weight:600;font-size:14px;padding:6px 12px;border-radius:999px;white-space:nowrap}
+.nav a:hover{background:rgba(3,20,11,.1)}
+.nav a[aria-current=page]{background:var(--bink);color:#eafaf2}
+.nav a:focus-visible{outline:3px solid var(--bink);outline-offset:1px}
+.bar .ctl{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.app button{min-height:36px;font-size:14px;padding:0 12px}
+.app .seg button{min-width:44px}
+.app .kpis{display:flex;margin:0;border-top:1px solid rgba(3,20,11,.25);overflow-x:auto;scrollbar-width:thin;grid-template-columns:none}
+.app .kpi{flex:1 0 auto;padding:6px 14px 6px 0;margin-right:14px;border-right:1px solid rgba(3,20,11,.2)}
+.app .kpi:last-child{border-right:0;margin-right:0}
+.app .kpi b{font-size:clamp(16px,1.6vw,20px)}
+.app .kpi span{font-size:12px;white-space:nowrap}
+.app .sub{margin:0;padding:3px 0 6px;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;max-width:none}
+.app .sub.open{white-space:normal}
+.tabs{position:sticky;top:0;z-index:15;display:flex;gap:2px;padding:0 max(2vw,12px);background:var(--bg);border-bottom:1px solid var(--rule);overflow-x:auto;scrollbar-width:none}
+.tabs button{border:0;border-radius:0;min-height:44px;padding:0 14px;font-size:14px;font-weight:600;color:var(--mu);background:none;border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button:hover{background:var(--mist);color:var(--ink)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--g)}
+.tabs button:focus-visible{outline-offset:-3px}
+.tabs .cnt{font-weight:500;font-size:12px;color:var(--mu);margin-left:5px;font-variant-numeric:tabular-nums}
+details.about{font-size:12.5px;color:var(--mu);border-top:1px solid var(--rule);padding-top:10px;margin-top:18px}
+details.about summary{font-weight:600;cursor:pointer;min-height:28px}
+details.about p{margin:6px 0 0;max-width:80em}
+@media(max-width:600px){.bar{gap:4px 8px}.bar .nav{order:3;flex-basis:100%}.bar .ctl{order:2}.brand{font-size:16px}.nav a{padding:6px 9px;font-size:13px}.tabs button{padding:0 10px}}
+.fig{min-height:max(380px,calc(100svh - 230px))}
+@media(min-width:901px){.fig{min-height:max(400px,calc(100svh - 210px));max-height:900px}}
+.efig{min-height:170px}
+ol.log{max-height:calc(100svh - 170px)}
+.setb .panel{max-width:760px}
+.setb form{grid-template-columns:repeat(auto-fill,minmax(min(200px,42vw),1fr))}
+#tab-watch .scroll.wl{max-height:calc(100svh - 250px)}
+.main{gap:18px}
+.side{gap:12px}
 </style></head><body>
-<header class="band top">
- <div class="hd">
-  <div><h1 id="h1">US stock scalper</h1><p class="sub" id="sub">Connecting…</p></div>
+<header class="app">
+ <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/">Options</a><a id="inL" href="/in">NSE stocks</a><a id="usL" href="/us">US stocks</a><a id="swL" href="/swing">Swing</a></nav>
   <div class="ctl">
-   <a href="/" style="color:var(--bink);font-weight:600">← Options scalper</a>
-   <a href="/swing" style="color:var(--bink);font-weight:600">Swing scanner</a>
-   <a id="otherL" href="/in" style="color:var(--bink);font-weight:600">NSE stocks</a>
    <span class="live" id="live"><span class="dot"></span><span id="clk">–</span></span>
    <button class="pri" id="run" type="button">Pause</button>
   </div>
  </div>
+ <h1 id="h1" class="vh">US stock scalper</h1>
  <div class="kpis" id="kpis"></div>
+ <p class="sub" id="sub" title="Click to show all">Connecting…</p>
 </header>
-
+<div class="tabs" role="tablist" aria-label="Sections"><button type="button" role="tab" id="tb-chart" data-tab="chart" aria-controls="tab-chart" aria-selected="true">Chart</button><button type="button" role="tab" id="tb-watch" data-tab="watch" aria-controls="tab-watch" aria-selected="false">Watchlist<span class="cnt" id="tcWl"></span></button><button type="button" role="tab" id="tb-trades" data-tab="trades" aria-controls="tab-trades" aria-selected="false">Trades<span class="cnt" id="tcTr"></span></button><button type="button" role="tab" id="tb-log" data-tab="log" aria-controls="tab-log" aria-selected="false">Decision log</button><button type="button" role="tab" id="tb-set" data-tab="set" aria-controls="tab-set" aria-selected="false">Settings</button></div>
+<div id="tab-chart" role="tabpanel" aria-labelledby="tb-chart" tabindex="-1">
 <section class="band main">
  <div>
   <div class="chh"><h2 id="chT">1-minute</h2><label class="vh" for="pick">Stock</label><select id="pick"></select></div>
@@ -136,6 +175,27 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
  <div class="side">
   <div class="panel" id="pos"></div>
   <div class="panel" id="read"></div>
+ </div>
+</section>
+</div><div id="tab-watch" role="tabpanel" aria-labelledby="tb-watch" tabindex="-1">
+<section class="band" id="wlS">
+ <div class="sec"><h2 id="wlT">Watchlist</h2><span class="mu" style="font-size:13px" id="wlN">Today's most liquid high-beta stocks. Click a row to chart it; untick Trade to stop new entries on it.</span></div>
+ <div class="scroll wl"><table><thead><tr><th>Stock</th><th class="n">Last</th><th class="n">Change</th><th class="n">Beta</th><th class="n" id="volH">$ volume</th><th>Bias</th><th class="n">RSI</th><th>Position</th><th class="n">Trades</th><th class="n">Net P&amp;L</th><th>Trade</th></tr></thead><tbody id="wl"></tbody></table></div>
+</section>
+</div><div id="tab-trades" role="tabpanel" aria-labelledby="tb-trades" tabindex="-1">
+<section class="band">
+ <div class="panel"><h3>Equity curve</h3><p class="note" id="eqN" style="margin-top:2px"></p><div class="efig"><svg id="eq" role="img" aria-label="Cumulative net P&L by trade"></svg></div></div>
+<div style="margin-top:16px">
+ <div class="sec"><h2 id="blT">Trade blotter</h2><span><span class="mu" id="cpS" aria-live="polite"></span> <a id="csvL" href="/api/us/trades.csv" download="us-trades-today.csv">Today's trades CSV</a> · <a id="zipL" href="/api/us/logs.zip" title="Every day's trades.csv, signals.csv and decisions.jsonl" download>All US logs (zip)</a> <button type="button" id="cp">Copy as CSV</button></span></div>
+ <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>In</th><th>Out</th><th>Stock</th><th class="n">Qty</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Per share</th><th class="n" id="feeH">Fees</th><th class="n">Net P&amp;L</th><th>Why in, why out</th></tr></thead><tbody id="bl"></tbody></table></div>
+</div>
+</section>
+</div><div id="tab-log" role="tabpanel" aria-labelledby="tb-log" tabindex="-1">
+<section class="band">
+ <div class="sec"><h2>Decision log</h2><span class="lf"><label class="ck"><input type="checkbox" id="lfSel">Selected stock only</label><label class="ck"><input type="checkbox" id="lfSkip" checked>Show skipped signals</label></span></div><ol class="log" id="log"></ol>
+</section>
+</div><div id="tab-set" role="tabpanel" aria-labelledby="tb-set" tabindex="-1">
+<section class="band setb">
   <div class="panel">
    <h3>Strategy settings</h3>
    <form id="set" onsubmit="return false">
@@ -156,26 +216,26 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
    </form>
    <p class="note" id="sizeN">Shares are sized to fit the budget at the entry price: whole shares, or with Fractional shares on, the full budget to 0.0001 of a share on longs. Shorts stay whole shares, since brokers do not lend fractions. Changes apply from the next entry and are remembered.</p>
   </div>
- </div>
+<details class="about"><summary>About the data, fills and costs</summary><p id="foot">Prices from Yahoo Finance (unofficial, no account): its live price stream when it is flowing, otherwise 1-minute bars polled every few seconds per stock. Paper fills only, no order is ever sent anywhere. Long entries fill at the ask and short entries at the bid when a fresh quote is streamed, otherwise at the last price ± 2 bps; exits the same way in reverse. Fees: SEC fee and FINRA TAF on the sell leg, commission-free broker assumed. Session 09:30–16:00 New York time (19:00 or 20:00 IST); last entry 15:30, everything squared off at 15:50. Universe re-ranked every morning: stocks with a 60-session beta to SPY of 1.2 or more, the most traded by dollar volume. Every trade, signal and decision is saved per day; download them with All US logs (zip). Not investment advice.</p></details>
 </section>
-
-<section class="band" style="padding-top:0" id="wlS">
- <div class="sec"><h2 id="wlT">Watchlist</h2><span class="mu" style="font-size:13px" id="wlN">Today's most liquid high-beta stocks. Click a row to chart it; untick Trade to stop new entries on it.</span></div>
- <div class="scroll wl"><table><thead><tr><th>Stock</th><th class="n">Last</th><th class="n">Change</th><th class="n">Beta</th><th class="n" id="volH">$ volume</th><th>Bias</th><th class="n">RSI</th><th>Position</th><th class="n">Trades</th><th class="n">Net P&amp;L</th><th>Trade</th></tr></thead><tbody id="wl"></tbody></table></div>
-</section>
-
-<section class="band" style="padding-top:0">
- <div class="sec"><h2 id="blT">Trade blotter</h2><span><span class="mu" id="cpS" aria-live="polite"></span> <a id="csvL" href="/api/us/trades.csv" download="us-trades-today.csv">Today's trades CSV</a> · <a id="zipL" href="/api/us/logs.zip" title="Every day's trades.csv, signals.csv and decisions.jsonl" download>All US logs (zip)</a> <button type="button" id="cp">Copy as CSV</button></span></div>
- <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>In</th><th>Out</th><th>Stock</th><th class="n">Qty</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Per share</th><th class="n" id="feeH">Fees</th><th class="n">Net P&amp;L</th><th>Why in, why out</th></tr></thead><tbody id="bl"></tbody></table></div>
-</section>
-
-<section class="band low" style="padding-top:0">
- <div><div class="sec"><h2>Decision log</h2><span class="lf"><label class="ck"><input type="checkbox" id="lfSel">Selected stock only</label><label class="ck"><input type="checkbox" id="lfSkip" checked>Show skipped signals</label></span></div><ol class="log" id="log"></ol></div>
- <div class="panel"><h3>Equity curve</h3><p class="note" id="eqN" style="margin-top:2px"></p><div class="efig"><svg id="eq" role="img" aria-label="Cumulative net P&L by trade"></svg></div></div>
-</section>
-
-<footer class="band foot" id="foot">Prices from Yahoo Finance (unofficial, no account): its live price stream when it is flowing, otherwise 1-minute bars polled every few seconds per stock. Paper fills only, no order is ever sent anywhere. Long entries fill at the ask and short entries at the bid when a fresh quote is streamed, otherwise at the last price ± 2 bps; exits the same way in reverse. Fees: SEC fee and FINRA TAF on the sell leg, commission-free broker assumed. Session 09:30–16:00 New York time (19:00 or 20:00 IST); last entry 15:30, everything squared off at 15:50. Universe re-ranked every morning: stocks with a 60-session beta to SPY of 1.2 or more, the most traded by dollar volume. Every trade, signal and decision is saved per day; download them with All US logs (zip). Not investment advice.</footer>
-
+</div>
+<script>
+/* tabs: one panel at a time, remembered in the URL hash; arrow keys move between tabs */
+(()=>{const tl=document.querySelector('.tabs');if(!tl)return;const B=[...tl.querySelectorAll('[role=tab]')];
+ const vis=()=>B.filter(b=>!b.hidden);
+ function show(id,upd){const v=vis();if(!v.some(b=>b.dataset.tab===id))id=v[0].dataset.tab;
+  B.forEach(b=>{const on=b.dataset.tab===id;b.setAttribute('aria-selected',String(on));b.tabIndex=on?0:-1;document.getElementById('tab-'+b.dataset.tab).hidden=!on});
+  if(upd&&location.hash.slice(1)!==id)history.replaceState(null,'','#'+id)}
+ window.showTab=id=>{show(id,true);const t=tl.getBoundingClientRect().top;if(t<0||window.scrollY>tl.offsetTop)window.scrollTo({top:tl.offsetTop,behavior:'smooth'})};
+ window.refreshTabs=()=>show(location.hash.slice(1)||B[0].dataset.tab);
+ tl.addEventListener('click',e=>{const b=e.target.closest('[role=tab]');if(b)show(b.dataset.tab,true)});
+ tl.addEventListener('keydown',e=>{const k=e.key;if(!['ArrowLeft','ArrowRight','Home','End'].includes(k))return;const v=vis(),i=v.indexOf(document.activeElement);
+  const j=k==='Home'?0:k==='End'?v.length-1:(i+(k==='ArrowRight'?1:-1)+v.length)%v.length;v[j].focus();show(v[j].dataset.tab,true);e.preventDefault()});
+ addEventListener('hashchange',()=>show(location.hash.slice(1)));
+ refreshTabs();
+ const sub=document.getElementById('sub');if(sub)sub.addEventListener('click',()=>sub.classList.toggle('open'));
+})();
+</script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -185,7 +245,7 @@ const M=IN?{api:'/api/in',ws:'/ws-in',title:'NSE stock scalper',cur:'₹',loc:'e
   size:'Shares are sized to fit the budget at the entry price (whole shares). Intraday only: everything is squared off by 15:15. Changes apply from the next entry and are remembered.',
   foot:'Live prices, bid/ask and the exchange VWAP from the Upstox feed. Paper fills only, no order is ever sent to the broker. Long entries fill at the ask and short entries at the bid, otherwise at the last price ± 2 bps; exits the same way in reverse. Charges estimated for an intraday (MIS) order: brokerage 0.03% or ₹20 an order (lower), STT 0.025% on the sell, NSE transaction 0.00297%, SEBI fee, stamp duty 0.003% on the buy, 18% GST. Session 09:15–15:30 IST; last entry 15:00, squared off at 15:15. Universe re-ranked every morning from the Nifty 200: of the 150 stocks with the most 20-day turnover, the 100 with the highest 60-session beta to the Nifty 50. Every trade, signal and decision is saved per day. Not investment advice.'}
  :{api:'/api/us',ws:'/ws-us',title:'US stock scalper',cur:'$',loc:'en-US',base:570,tz:'ET',other:['/in','NSE stocks'],store:'us-sel',feed:'Yahoo Finance',session:'09:30–16:00 New York time',vol:'$ volume'};
-document.title=M.title.replace(/\b\w/g,c=>c.toUpperCase());$('h1').textContent=M.title;$('otherL').href=M.other[0];$('otherL').textContent=M.other[1];
+document.title=M.title.replace(/\b\w/g,c=>c.toUpperCase());$('h1').textContent=M.title;$(IN?'inL':'usL').setAttribute('aria-current','page');
 document.querySelectorAll('.cur').forEach(e=>e.textContent=M.cur);$('volH').textContent=M.vol;$('csvL').href=M.api+'/trades.csv';$('zipL').href=M.api+'/logs.zip';
 if(IN){$('fracL').hidden=true;$('feeH').textContent='Charges';$('wlN').textContent=M.wl;$('sizeN').textContent=M.size;$('foot').textContent=M.foot;$('csvL').download='nse-trades-today.csv';$('zipL').textContent='All NSE logs (zip)';
  [['budget',5000,10000000,5000],['dll',500,10000000,500]].forEach(([k,a,b,st])=>{$(k).min=a;$(k).max=b;$(k).step=st})}
@@ -219,19 +279,19 @@ function readCard(){const a=S.candles||[],c=a[a.length-1];
  if(!c){$('read').innerHTML='<h3>Market read</h3><p class="why">Waiting for candles.</p>';return}
  const g=c.e9-c.e21,v=S.spot-c.vw,b=g>0&&v>0?['up','Bullish, long side armed']:g<0&&v<0?['dn',S.settings&&S.settings.shorts?'Bearish, short side armed':'Bearish (shorts off)']:['','Mixed, no clean setup'];
  $('read').innerHTML=`<h3>Market read</h3><dl class="rows"><dt>Bias</dt><dd><b class="${b[0]}">${b[1]}</b></dd><dt>EMA9 − EMA21</dt><dd class="${cls(g)}">${sgn(g)}</dd><dt>Price − VWAP</dt><dd class="${cls(v)}">${sgn(v)}</dd><dt>RSI 14</dt><dd>${c.rsi.toFixed(1)}</dd><dt>Bid / ask</dt><dd>${S.bid&&S.ask?f2(S.bid)+' / '+f2(S.ask):'not streamed'}</dd><dt>Beta, daily range</dt><dd>${S.beta??'–'}, ${S.rng??'–'}%</dd><dt>Data</dt><dd>${IN?'Upstox feed, exchange VWAP':S.mode==='poll'?'polled bars':'price stream'}</dd>${S.marketOpen?`<dt>Next candle in</dt><dd>${S.nextIn}s</dd>`:''}</dl>`}
-function blotter(){const tr=(S.trades||[]).slice().reverse();$('blT').textContent=`Trade blotter, ${tr.length} closed`;
+function blotter(){const tr=(S.trades||[]).slice().reverse();$('blT').textContent=`Trade blotter, ${tr.length} closed`;$('tcTr').textContent=tr.length||'';
  $('bl').innerHTML=tr.length?tr.map(t=>{const[c,l]=side(t.side);return `<tr><td data-l="#">${t.n}</td><td data-l="In">${esc(t.tin)}</td><td data-l="Out">${esc(t.tout)}</td><td data-l="Stock"><span class="sym">${esc(t.sym)}</span> <span class="tag ${c}">${l}</span></td><td class="n" data-l="Qty">${fq(t.qty)}</td><td class="n" data-l="Entry">${f2(t.entry)}</td><td class="n" data-l="Exit">${f2(t.exit)}</td><td class="n ${cls(t.pts)}" data-l="Per share">${sgn(t.pts)}</td><td class="n" data-l="${IN?'Charges':'Fees'}">${usd2(t.chg)}</td><td class="n ${cls(t.net)}" data-l="Net P&L"><b>${usd(t.net)}</b></td><td class="w" data-l="Why in, why out"><b>In:</b> ${esc(t.why)}<br><b>Out:</b> ${esc(t.out)}.</td></tr>`}).join(''):`<tr><td colspan="11" class="mu">No closed trades yet today. Entries start after 10 minutes of the session and a confirmed cross.</td></tr>`}
 function logList(){const only=$('lfSel').checked,sk=$('lfSkip').checked,cur=S.sel;
  $('log').innerHTML=(S.log||[]).filter(e=>(!only||e.s===cur||e.s==='ALL')&&(sk||e.c!=='skip')).slice(0,250).map(e=>`<li class="k-${e.c}"><time>${esc(e.t)}</time><span>${e.s&&e.s!=='ALL'?`<span class="sym">${esc(e.s)}</span> `:''}${e.b?`<b>${esc(e.b)}</b> `:''}${esc(e.m)}</span></li>`).join('')||'<li><span></span><span class="mu">Nothing to show with these filters.</span></li>'}
 ['lfSel','lfSkip'].forEach(id=>$(id).addEventListener('change',()=>{dL=true;req()}));
-function watch(){const L=S.instruments||[],cur=S.sel;$('wlT').textContent=`Watchlist, ${L.length} stocks`;
+function watch(){const L=S.instruments||[],cur=S.sel;$('wlT').textContent=`Watchlist, ${L.length} stocks`;$('tcWl').textContent=L.length;
  $('wl').innerHTML=L.map(i=>{const g=i.e9!=null?i.e9-i.e21:0,v=i.vw!=null&&i.spot!=null?i.spot-i.vw:0,b=g>0&&v>0?['up','Bullish']:g<0&&v<0?['dn','Bearish']:['','Mixed'],p=i.pos,k=p&&p.side==='long'?1:-1;
   return `<tr data-s="${esc(i.sym)}" aria-selected="${i.sym===cur}"><td><span class="sym">${esc(i.sym)}</span> <span class="mu">${esc(i.name)}</span>${i.stale&&S.marketOpen?' <span class="mu">no ticks</span>':''}</td><td class="n">${f2(i.spot)}</td><td class="n ${cls(i.chg||0)}">${i.chg==null?'–':(i.chg>=0?'+':'−')+Math.abs(i.chg).toFixed(2)+'%'}</td><td class="n">${i.beta==null?'–':i.beta.toFixed(2)}</td><td class="n">${big(i.dvol)}</td><td class="${b[0]}">${b[1]}</td><td class="n">${i.rsi==null?'–':i.rsi.toFixed(0)}</td><td>${p?`<span class="tag ${side(p.side)[0]}">${side(p.side)[1]} ${fq(p.qty)}</span> <span class="${cls((p.ltp-p.entry)*k)}">${usd((p.ltp-p.entry)*k*p.qty)}</span>`:'<span class="mu">flat</span>'}</td><td class="n">${i.trades}</td><td class="n ${cls(i.net)}">${i.trades?usd(i.net):'–'}</td><td><input type="checkbox" data-t="${esc(i.sym)}" ${i.on?'checked':''} aria-label="Trade ${esc(i.sym)}"></td></tr>`}).join('');
  const opts=L.map(i=>`<option value="${esc(i.sym)}">${esc(i.sym)} · ${esc(i.name)}</option>`).join('');if($('pick').dataset.o!==opts){$('pick').innerHTML=opts;$('pick').dataset.o=opts}$('pick').value=cur||'';
  $('chT').textContent=`${S.sel||''} ${S.name?'· '+S.name:''}, 1-minute${S.today===false?' (previous session)':''}`}
 function choose(sym){SEL=sym;try{localStorage.setItem(M.store,sym)}catch(e){}if(lws&&lws.readyState===1)lws.send(JSON.stringify({sel:sym}))}
 $('wl').addEventListener('click',e=>{const t=e.target.closest('input[data-t]');if(t){const off=S.instruments.filter(i=>i.sym===t.dataset.t?!t.checked:!i.on).map(i=>i.sym);post(M.api+'/settings',{disabled:off});return}
- const r=e.target.closest('tr[data-s]');if(r){choose(r.dataset.s);window.scrollTo({top:0,behavior:'smooth'})}});
+ const r=e.target.closest('tr[data-s]');if(r){choose(r.dataset.s);showTab('chart')}});
 $('pick').addEventListener('change',e=>choose(e.target.value));
 function nice(r){const raw=r/5,e=10**Math.floor(Math.log10(raw));return [1,2,2.5,5,10].map(m=>m*e).find(s=>s>=raw)}
 function drawChart(){const s=$('ch'),W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
