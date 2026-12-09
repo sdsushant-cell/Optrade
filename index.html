@@ -152,10 +152,21 @@ ol.log{max-height:calc(100svh - 170px)}
 #tab-watch .scroll.wl{max-height:calc(100svh - 250px)}
 .main{gap:18px}
 .side{gap:12px}
+.rb{font:600 12px/1 system-ui,sans-serif;padding:4px 8px;border-radius:999px;background:var(--rule);color:var(--ink);vertical-align:middle;margin-left:6px}
+.rb.on{background:#b42318;color:#fff}
+.realh{background:#b42318;color:#fff;font-weight:700;font-size:12px;letter-spacing:.04em;padding:5px 9px;border-radius:999px}
+.real{border-color:#b42318;margin-bottom:14px}
+.realrow{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0}
+#realT.on{background:#b42318;color:#fff;border-color:#b42318}
+#realX table,#realTr table{width:100%;font-size:14px}
+#realX .err{color:#b42318;font-size:13px;margin:6px 0 0}
+#realTr{margin-bottom:18px;border:2px solid #b42318;border-radius:10px;padding:12px 14px}
+#realTr h2{font-size:18px;margin:0 0 6px}
 </style></head><body>
 <header class="app">
  <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/" aria-current="page">Options</a><a id="inL" href="/in" hidden>NSE stocks</a><a id="usL" href="/us" hidden>US stocks</a><a id="swL" href="/swing" hidden>Swing</a></nav>
   <div class="ctl">
+   <span class="realh" id="realH" hidden title="Real Upstox orders are on for Nifty options">REAL ON</span>
    <span class="live" id="live"><span class="dot"></span><span id="clk">09:15:00</span></span>
    <button class="pri" id="run" type="button">Pause</button>
    <div class="seg" id="seg" role="group" aria-label="Simulation speed"><button type="button" data-s="0" title="5× market time">5×</button><button type="button" data-s="1" title="25× market time">25×</button><button type="button" data-s="2" title="100× market time">100×</button></div>
@@ -202,6 +213,7 @@ ol.log{max-height:calc(100svh - 170px)}
 </section>
 </div><div id="tab-trades" role="tabpanel" aria-labelledby="tb-trades" tabindex="-1">
 <section class="band">
+<div id="realTr" hidden></div>
  <div class="panel"><h3>Equity curve</h3><p class="note" id="eqN" style="margin-top:2px"></p><div class="efig"><svg id="eq" role="img" aria-label="Cumulative net P&L by trade"></svg></div></div>
 <div style="margin-top:16px">
  <div class="sec"><h2 id="blT">Trade blotter</h2><span><span class="mu" id="cpS" aria-live="polite"></span> <span id="dl" hidden><a href="/api/trades.csv" download="trades-today.csv">Today's trades CSV</a> · <a href="/api/logs.zip" title="Every day's trades.csv, signals.csv and decisions.jsonl" download>All logs (zip)</a> · <a href="/api/optrade.db" title="The whole log database (SQLite): every screen, every day" download>Database</a> </span><button type="button" id="cp">Copy as CSV</button></span></div>
@@ -214,6 +226,12 @@ ol.log{max-height:calc(100svh - 170px)}
 </section>
 </div><div id="tab-set" role="tabpanel" aria-labelledby="tb-set" tabindex="-1">
 <section class="band setb">
+  <div class="panel real" id="realP" hidden>
+   <h3>Real orders on Upstox <span id="realB" class="rb">Off</span></h3>
+   <p class="note" id="realN">Copies the Nifty options paper trades to your Upstox account: 1 lot, one position at a time, at most 5 trades a day, and no more real entries for the day after a ₹500 loss. Entries are limit buys at the ask; each fill gets a stop-loss order at the broker straight away; exits cancel it and sell. Paper trading carries on beside it. Other underlyings stay paper only.</p>
+   <div class="realrow"><button type="button" id="realT">Turn real orders on</button><span id="realS" class="mu" aria-live="polite"></span></div>
+   <div id="realX"></div>
+  </div>
   <div class="panel">
    <h3>Strategy settings</h3>
    <form id="set" onsubmit="return false">
@@ -417,7 +435,21 @@ function drawEq(){const s=$('eq'),W=s.clientWidth,H=s.clientHeight;if(!W||!H)ret
  if(pts.length<2){s.innerHTML='';return}
  const L=8,R=70,T=12,B=12,mx=Math.max(...pts,0),mn=Math.min(...pts,0),rg=(mx-mn)||1,X=i=>L+i/(pts.length-1)*(W-L-R),Yv=v=>T+(mx-v)/rg*(H-T-B),last=pts[pts.length-1],col=last>=0?'var(--g)':'var(--r)';
  s.innerHTML=`<line x1="${L}" x2="${W-R}" y1="${Yv(0)}" y2="${Yv(0)}" stroke="var(--mu)" stroke-dasharray="3 3"/><text x="${W-R+6}" y="${Yv(0)+4}">₹0</text><polyline points="${pts.map((v,i)=>X(i).toFixed(1)+','+Yv(v).toFixed(1)).join(' ')}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round"/>${pts.map((v,i)=>i?`<circle cx="${X(i)}" cy="${Yv(v)}" r="3" fill="${col}"/>`:'').join('')}<text x="${W-R+6}" y="${Yv(last)+4}" style="fill:var(--ink);font-weight:600">${inr(last)}</text>`}
-function paint(){pend=false;kpis();posCard();readCard();drawChart();watch();if(dT){blotter();drawEq();dT=false}if(dL){logList();dL=false}}
+function realUI(){const R=S.real;if(!R||!LIVE)return;$('realP').hidden=false;$('realH').hidden=!R.on;
+ const b=$('realB');b.textContent=R.halted?'On, halted for today':R.on?'On':'Off';b.className='rb'+(R.on?' on':'');
+ const t=$('realT');t.textContent=R.on?'Turn real orders off':'Turn real orders on';t.className=R.on?'on':'';
+ $('realS').textContent=!R.connected?'Waiting for today\'s Upstox login.':R.busy?'Working an order…':(R.last||'');
+ const p=R.pos;const tr=(R.trades||[]).slice().reverse();
+ const rows=tr.map(x=>`<tr><td>${esc(x.tin||'')}</td><td>${esc(x.tout||'')}</td><td>${esc(x.sym)} ${x.k} ${esc(x.type)}</td><td class="n">${x.qty}</td><td class="n">${x.entry.toFixed(2)}</td><td class="n">${x.exit.toFixed(2)}</td><td class="n ${x.net>=0?'up':'dn'}">${inr(x.net)}</td><td>${esc(x.out||'')}</td></tr>`).join('');
+ const tbl=tr.length?`<div class="scroll"><table class="stack"><thead><tr><th>In</th><th>Out</th><th>Contract</th><th class="n">Qty</th><th class="n">Buy</th><th class="n">Sell</th><th class="n">Net P&amp;L</th><th>Exit</th></tr></thead><tbody>${rows}</tbody></table></div>`:'';
+ const head=`<p class="note" style="margin:0 0 6px">${p?`<b>Open:</b> ${p.qty} ${esc(p.name)} bought at ${(+p.entry).toFixed(2)}${p.sl_trigger?`, broker stop at ${(+p.sl_trigger).toFixed(2)}`:''}. `:'No open real position. '}Real today: ${tr.length} of ${R.limits.maxt} trades, net ${inr(R.net)}.</p>`;
+ $('realX').innerHTML=head+tbl+(R.errors||[]).map(e=>`<p class="err">${esc(e.t)} ${esc(e.m)}</p>`).join('');
+ const show=R.on||tr.length||p;$('realTr').hidden=!show;if(show)$('realTr').innerHTML=`<h2>Real Upstox trades today</h2>`+head+tbl;}
+$('realT').addEventListener('click',async()=>{const R=S.real||{};let body;
+ if(R.on){if(!confirm('Turn real orders off?'+(R.pos?' The open real position will be sold now.':'')))return;body={on:false}}
+ else{if(!confirm('Turn REAL orders on?\n\nFrom now on, each Nifty options paper entry also buys 1 real lot in your Upstox account, with a stop-loss order at the broker. Up to 5 trades a day; real entries stop for the day after a ₹500 loss.\n\nThis trades real money.'))return;body={on:true,confirm:'REAL'}}
+ $('realS').textContent='Sending…';try{const r=await fetch('/api/real',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);S.real=j;realUI()}catch(e){$('realS').textContent='Could not change it: '+e.message}});
+function paint(){pend=false;realUI();kpis();posCard();readCard();drawChart();watch();if(dT){blotter();drawEq();dT=false}if(dL){logList();dL=false}}
 const req=()=>{if(!pend){pend=true;requestAnimationFrame(paint)}};
 
 /* ---------- controls ---------- */

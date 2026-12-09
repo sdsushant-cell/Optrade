@@ -76,6 +76,7 @@ class Portfolio:
         self.date = dt.datetime.now(IST).date()
         self.db = store.get(logdir.parent / "optrade.db")
         self.book = "opt"
+        self.real = None            # broker.RealTrader when real orders are wired in; it copies Nifty trades to Upstox
         self.engines: dict[str, Engine] = {}
         # today's trades and decision log survive a restart: they are read back from the database
         self.trades: list[dict] = self.db.day_trades(self.book, self.date.isoformat())
@@ -456,6 +457,8 @@ class Engine:
         self.ls = st
         self.note(why, "buy", f"BUY {qty} {self.sym} {k:g} {typ} @ {fill:.2f}.", now,
                   {"code": "entry", "lots": lots, "qty": qty, "fill": fill, "stop": st, "target": tg, **(f or {})})
+        if self.pf.real:
+            self.pf.real.on_entry(self, self.pos, now)
 
     def _bid(self, p) -> float | None:
         q = self.quotes.get(p["key"])
@@ -488,6 +491,8 @@ class Engine:
                     self.note(f"Trail: stop raised to {ns:.2f}, {P['gap']}% under the {p['peak']:.2f} peak", now=now)
                     self.ls = ns
                 p["stop"] = ns
+                if self.pf.real:
+                    self.pf.real.on_stop(self, p)
         if bid >= p["tgt"]:
             return self._exit(f"Target hit: bid {bid:.2f} reached the {p['tgt']:.2f} target, scalp booked", now)
         if bid <= p["stop"]:
@@ -511,6 +516,8 @@ class Engine:
              "mins_held": (now - p["t0"]).total_seconds() / 60 if p.get("t0") else None, "bars": p["bars"],
              "mfe_pct": (peak / p["entry"] - 1) * 100, "mae_pct": (trough / p["entry"] - 1) * 100, "peak": peak, "trough": trough,
              "trail": p["trail"], "exit_code": code, "spot_in": p["es"], "spot_out": self.spot, "f": p.get("f"), "settings": p.get("settings")}
+        if self.pf.real:
+            self.pf.real.on_exit(self, p, reason)
         self.pos = None
         self.cool = 2
         self.pf.record(t, now)

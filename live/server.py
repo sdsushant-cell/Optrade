@@ -34,6 +34,7 @@ import usengine as stock_engine
 import store
 import strategy as st
 from swing import Scanner
+from broker import RealTrader
 from usengine import USApp
 from inengine import INApp
 from universe import INDEXES, load_universe, rank_stocks
@@ -261,9 +262,14 @@ class App:
         idx_names = ", ".join(unds[x].name for x in chosen if unds[x].kind == "index")
         pf.note("ALL", f"Connected to Upstox. Paper trading {len(chosen)} underlyings: {idx_names} and the top {len(top)} F&O stocks by {basis}. "
                        "Each uses its nearest expiry and its own lot size. Rules: buy the ATM CE on a bullish EMA 9/21 cross and the ATM PE on a bearish one, "
-                       "only when price agrees with VWAP and RSI shows momentum. Fills are simulated at the live bid and ask; no order is sent to the broker.")
+                       "only when price agrees with VWAP and RSI shows momentum. Fills are simulated at the live bid and ask"
+                       + ("; real orders are ON for Nifty options (1 lot, see Settings)." if REAL.on else "; real orders are off, so no order is sent to the broker."))
         self.keymap, self.opt_subs, self.sub_atm = keymap, {}, {}
         self.pf = pf
+        pf.real = REAL
+        REAL.notify = lambda m, k="info", b="": pf.note("NIFTY", m, k, b)
+        REAL.quote = lambda key: (pf.engines["NIFTY"].quotes.get(key) if "NIFTY" in pf.engines else None)
+        REAL.connect(token)
         self.feed = Feed(token, self.on_feed, self.set_status)
         spot_keys = [unds[x].spot_key for x in chosen] + [unds[x].fut_key for x in chosen if unds[x].kind == "index" and unds[x].fut_key]
         self.feed.subscribe(spot_keys, "full")
@@ -340,6 +346,7 @@ class App:
 
 A = App()
 SCAN = Scanner(DATA, LOGDIR)
+REAL = RealTrader(DATA, DB)            # real Upstox orders mirroring the Nifty options paper trades; off until switched on
 US = USApp(DATA, int(os.getenv("US_STOCKS", "30")))
 IN = INApp(DATA, SCAN, int(os.getenv("NSE_STOCKS", "100")))
 
@@ -398,6 +405,7 @@ def healthz():
     return {"ok": True, "status": A.status, "instruments": len(pf.engines) if pf else 0,
             "ticking": sum(1 for e in pf.engines.values() if e.last_tick) if pf else 0, "swing": SCAN.status,
             "db": DB.stats(),
+            "real": {"on": REAL.on, "open": bool(REAL.pos), "trades": len(REAL.trades), "net": round(REAL.day_net(), 2)},
             "us": {"status": US.status, "stocks": len(US.pf.engines) if US.pf else 0,
                    "ticking": sum(1 for e in US.pf.engines.values() if e.last_tick) if US.pf else 0, "mode": US.mode},
             "nse": {"status": IN.status, "stocks": len(IN.pf.engines) if IN.pf else 0,
@@ -411,11 +419,12 @@ def state_json(sel: str | None = None) -> str:
             "needPin": A.need_pin, "pinError": A.pin_error, "needOauth": A.need_oauth, "oauthError": A.oauth_error}
     pf = A.pf
     if not pf:
-        return json.dumps({**base, "status": A.status, "booting": True, "candles": [], "trades": [], "log": [], "settings": {}, "instruments": []})
+        return json.dumps({**base, "status": A.status, "booting": True, "candles": [], "trades": [], "log": [], "settings": {}, "instruments": [],
+                           "real": REAL.state()}, default=str)
     with pf.lock:
         e = pf.engines.get(sel or "") or pf.engines.get("NIFTY") or next(iter(pf.engines.values()), None)
         s = {**base, "status": pf.status, "trades": pf.trades, "log": pf.log[:200], "halt": pf.halt, "run": pf.run, "ended": pf.ended,
-             "settings": pf.settings_blob(), "openCount": pf.open_count(),
+             "settings": pf.settings_blob(), "openCount": pf.open_count(), "real": REAL.state(),
              "instruments": [x.summary(now) for x in pf.engines.values()]}
         if e:
             s.update(e.detail(now))
@@ -475,6 +484,17 @@ async def post_settings(body: dict):
     P = A.pf.update_settings(body)
     SETTINGS.write_text(json.dumps(P, indent=1))
     return P
+
+
+@api.post("/api/real")
+async def real_switch(request: Request):
+    """Turn real Upstox orders on or off. Off also closes an open real position."""
+    body = await request.json()
+    if not isinstance(body.get("on"), bool):
+        return JSONResponse({"error": "on must be true or false"}, 400)
+    if body["on"] and body.get("confirm") != "REAL":
+        return JSONResponse({"error": "confirmation missing"}, 400)
+    return REAL.state() if body["on"] == REAL.on else REAL.set_on(body["on"])
 
 
 @api.post("/api/run")
