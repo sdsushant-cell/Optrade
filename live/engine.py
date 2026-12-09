@@ -222,7 +222,7 @@ class Engine:
     def _signal(self, f: dict, key, decision: str, code: str, reason: str, now: dt.datetime):
         """Log one EMA cross with the market at that moment, then follow its option for TRACK_MIN minutes."""
         if self.pf.real:
-            self.pf.real.on_signal(self.sym, decision, code, reason, now, f.get("dir"))
+            self.pf.real.on_signal(self.sym, decision, code, reason, now, f.get("dir"), self.kind)
         r = {"date": self.pf.date.isoformat(), "sym": self.sym, "kind": self.kind, "lot": self.lot, "expiry": self.expiry,
              "decision": decision, "code": code, "reason": reason, **f, "settings": json.dumps(self.pf.settings_blob(), separators=(",", ":")),
              "key": key, "t0": now}

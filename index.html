@@ -174,7 +174,7 @@ ol.log{max-height:calc(100svh - 170px)}
 <header class="app">
  <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/" aria-current="page">Options</a><a id="inL" href="/in" hidden>NSE stocks</a><a id="usL" href="/us" hidden>US stocks</a><a id="swL" href="/swing" hidden>Swing</a></nav>
   <div class="ctl">
-   <span class="realh" id="realH" hidden title="Real Upstox orders are on for Nifty options">REAL ON</span>
+   <span class="realh" id="realH" hidden title="Real Upstox orders are on for Nifty and stock options">REAL ON</span>
    <span class="live" id="live"><span class="dot"></span><span id="clk">09:15:00</span></span>
    <button class="pri" id="run" type="button">Pause</button>
    <div class="seg" id="seg" role="group" aria-label="Simulation speed"><button type="button" data-s="0" title="5× market time">5×</button><button type="button" data-s="1" title="25× market time">25×</button><button type="button" data-s="2" title="100× market time">100×</button></div>
@@ -232,13 +232,13 @@ ol.log{max-height:calc(100svh - 170px)}
 <section class="band realb">
   <div class="panel real" id="realP" hidden>
    <h3>Real orders on Upstox <span id="realB" class="rb">Off</span></h3>
-   <p class="note" id="realN">Copies the Nifty options paper trades to your Upstox account: 1 lot, one position at a time, at most 5 trades a day, and no more real entries for the day after a ₹500 loss. Entries are limit buys at the ask; each fill gets a stop-loss order at the broker straight away; exits cancel it and sell. Paper trading carries on beside it. Other underlyings stay paper only.</p>
+   <p class="note" id="realN">Copies the Nifty and stock options paper trades to your Upstox account: 1 lot (skipped if one lot costs over ₹15,000), one position at a time, at most 5 trades a day, and no more real entries for the day after a ₹500 loss. Entries are limit buys at the ask; each fill gets a stop-loss order at the broker straight away; exits cancel it and sell. Paper trading carries on beside it. BankNifty and Sensex stay paper only.</p>
    <div class="realrow"><button type="button" id="realT">Turn real orders on</button><span id="realS" class="mu" aria-live="polite"></span></div>
    <div id="realX"></div>
   </div>
-  <div class="panel"><h3>Will the next Nifty signal become a real order?</h3><ul class="chk" id="realC"></ul></div>
-  <div class="sec" style="margin-top:18px"><h2>Nifty signals today</h2><span class="note">Every EMA 9/21 cross on Nifty: what the paper strategy did, and what was sent to Upstox. Newest first.</span></div>
-  <div class="scroll"><table class="stack"><thead><tr><th>Time</th><th>Cross</th><th>Paper strategy</th><th>Real order</th></tr></thead><tbody id="realSig"></tbody></table></div>
+  <div class="panel"><h3>Will the next signal become a real order?</h3><ul class="chk" id="realC"></ul></div>
+  <div class="sec" style="margin-top:18px"><h2>Signals today</h2><span class="note">Every EMA 9/21 cross on Nifty and the F&amp;O stocks: what the paper strategy did, and what was sent to Upstox. Newest first.</span></div>
+  <div class="scroll"><table class="stack"><thead><tr><th>Time</th><th>Underlying</th><th>Cross</th><th>Paper strategy</th><th>Real order</th></tr></thead><tbody id="realSig"></tbody></table></div>
 </section>
 </div><div id="tab-log" role="tabpanel" aria-labelledby="tb-log" tabindex="-1">
 <section class="band">
@@ -461,10 +461,10 @@ function realUI(){const R=S.real;if(!R||!LIVE)return;$('realP').hidden=false;$('
  const show=R.on||tr.length||p;$('realTr').hidden=!show;if(show)$('realTr').innerHTML=`<h2>Real Upstox trades today</h2>`+head+tbl;
  $('tcRe').textContent=tr.length||'';
  const C=S.realChecks||[];$('realC').innerHTML=C.map(c=>`<li class="${c.ok===false?'bad':''}"><span class="ic ${c.ok===true?'y':c.ok===false?'n':'i'}" aria-label="${c.ok===true?'yes':c.ok===false?'no':'info'}">${c.ok===true?'✓':c.ok===false?'✗':'…'}</span><span>${esc(c.label)}</span>${c.detail?`<span class="d">${esc(c.detail)}</span>`:''}</li>`).join('');
- const G=R.signals||[];$('realSig').innerHTML=G.length?G.map(g=>`<tr><td>${esc(g.t)}</td><td>${g.dir==='bull'?'Bullish → CE':g.dir==='bear'?'Bearish → PE':esc(g.dir||'')}</td><td>${g.paper==='taken'?'<b>Took it</b>':'Skipped: '+esc(g.why||g.code||'')}</td><td class="${/^BOUGHT/.test(g.real||'')?'up':''}">${esc(g.real||'')}</td></tr>`).join(''):'<tr><td colspan="4" class="mu">No Nifty EMA cross yet today. Real orders only follow these crosses, so nothing has been sent.</td></tr>';}
+ const G=R.signals||[];$('realSig').innerHTML=G.length?G.map(g=>`<tr><td>${esc(g.t)}</td><td><b>${esc(g.sym||'')}</b></td><td>${g.dir==='bull'?'Bullish → CE':g.dir==='bear'?'Bearish → PE':esc(g.dir||'')}</td><td>${g.paper==='taken'?'<b>Took it</b>':'Skipped: '+esc(g.why||g.code||'')}</td><td class="${/^BOUGHT/.test(g.real||'')?'up':''}">${esc(g.real||'')}</td></tr>`).join(''):'<tr><td colspan="5" class="mu">No EMA cross on Nifty or the stocks yet today. Real orders only follow these crosses, so nothing has been sent.</td></tr>';}
 $('realT').addEventListener('click',async()=>{const R=S.real||{};let body;
  if(R.on){if(!confirm('Turn real orders off?'+(R.pos?' The open real position will be sold now.':'')))return;body={on:false}}
- else{if(!confirm('Turn REAL orders on?\n\nFrom now on, each Nifty options paper entry also buys 1 real lot in your Upstox account, with a stop-loss order at the broker. Up to 5 trades a day; real entries stop for the day after a ₹500 loss.\n\nThis trades real money.'))return;body={on:true,confirm:'REAL'}}
+ else{if(!confirm('Turn REAL orders on?\n\nFrom now on, each Nifty or stock options paper entry also buys 1 real lot in your Upstox account, with a stop-loss order at the broker. Up to 5 trades a day; real entries stop for the day after a ₹500 loss.\n\nThis trades real money.'))return;body={on:true,confirm:'REAL'}}
  $('realS').textContent='Sending…';try{const r=await fetch('/api/real',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);S.real=j;realUI()}catch(e){$('realS').textContent='Could not change it: '+e.message}});
 function paint(){pend=false;realUI();kpis();posCard();readCard();drawChart();watch();if(dT){blotter();drawEq();dT=false}if(dL){logList();dL=false}}
 const req=()=>{if(!pend){pend=true;requestAnimationFrame(paint)}};

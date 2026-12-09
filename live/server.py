@@ -263,12 +263,12 @@ class App:
         pf.note("ALL", f"Connected to Upstox. Paper trading {len(chosen)} underlyings: {idx_names} and the top {len(top)} F&O stocks by {basis}. "
                        "Each uses its nearest expiry and its own lot size. Rules: buy the ATM CE on a bullish EMA 9/21 cross and the ATM PE on a bearish one, "
                        "only when price agrees with VWAP and RSI shows momentum. Fills are simulated at the live bid and ask"
-                       + ("; real orders are ON for Nifty options (1 lot, see Settings)." if REAL.on else "; real orders are off, so no order is sent to the broker."))
+                       + ("; real orders are ON for Nifty and stock options (1 lot, see the Real orders tab)." if REAL.on else "; real orders are off, so no order is sent to the broker."))
         self.keymap, self.opt_subs, self.sub_atm = keymap, {}, {}
         self.pf = pf
         pf.real = REAL
-        REAL.notify = lambda m, k="info", b="": pf.note("NIFTY", m, k, b)
-        REAL.quote = lambda key: (pf.engines["NIFTY"].quotes.get(key) if "NIFTY" in pf.engines else None)
+        REAL.notify = lambda m, k="info", b="": pf.note("ALL", m, k, b)
+        REAL.quote = lambda key: (keymap[key][0].quotes.get(key) if key in keymap else None)
         REAL.connect(token)
         self.feed = Feed(token, self.on_feed, self.set_status)
         spot_keys = [unds[x].spot_key for x in chosen] + [unds[x].fut_key for x in chosen if unds[x].kind == "index" and unds[x].fut_key]

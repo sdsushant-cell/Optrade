@@ -111,9 +111,8 @@ class Store:
     def day_trades(self, book: str, date: str) -> list[dict]:
         return [json.loads(d) for (d,) in self._rows("SELECT data FROM trades WHERE book=? AND date=? ORDER BY n", (book, date))]
 
-    def day_signals(self, book: str, date: str, syms: list[str]) -> list[dict]:
-        q = f"SELECT data FROM signals WHERE book=? AND date=? AND sym IN ({','.join('?' * len(syms))}) ORDER BY id"
-        return [json.loads(d) for (d,) in self._rows(q, (book, date, *syms))]
+    def day_signals(self, book: str, date: str) -> list[dict]:
+        return [json.loads(d) for (d,) in self._rows("SELECT data FROM signals WHERE book=? AND date=? ORDER BY id", (book, date))]
 
     def day_log(self, book: str, date: str, limit: int = 1500) -> list[dict]:
         """The dashboard's decision log for a day, newest first."""

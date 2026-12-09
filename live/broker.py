@@ -1,4 +1,4 @@
-"""Real orders on Upstox, mirroring the options scalper's paper trades on Nifty only.
+"""Real orders on Upstox, mirroring the options scalper's paper trades on Nifty and stock options.
 
 The paper engine decides; this module copies its entries and exits to the broker, one lot and one position at a time,
 within hard limits. It is off until switched on from the dashboard, and the switch persists across restarts.
@@ -34,10 +34,19 @@ ORDER_API = os.getenv("UPSTOX_ORDER_API", "https://api-hft.upstox.com")   # plac
 READ_API = os.getenv("UPSTOX_READ_API", "https://api.upstox.com")          # order details, positions
 TAG = "optrade"
 
-LIMITS = {"syms": ["NIFTY"], "lots": 1, "maxopen": 1, "maxt": 5, "dll": 500.0, "max_cost": 15000.0}
+LIMITS = {"syms": ["NIFTY"], "stocks": True, "lots": 1, "maxopen": 1, "maxt": 5, "dll": 500.0, "max_cost": 15000.0}
 FILL_WAIT = 8.0          # seconds an entry may rest before it is cancelled
 EXIT_STEPS = (0.01, 0.03, 0.06, 0.10, 0.15)   # exit limit: bid minus this fraction, repriced every few seconds
 SL_LIMIT_GAP = 0.05      # protective stop: limit price this fraction under the trigger
+
+
+def eligible(sym: str, kind: str | None) -> bool:
+    """Which paper trades are copied to the broker: Nifty, plus every F&O stock's options. Other indices stay paper."""
+    return sym in LIMITS["syms"] or (LIMITS["stocks"] and kind == "stock")
+
+
+def scope_text() -> str:
+    return "Nifty" + (" and stock" if LIMITS["stocks"] else "") + " options"
 
 
 class BrokerError(Exception):
@@ -149,16 +158,18 @@ class RealTrader:
             self.date, self.trades, self.errors, self.sigs = d, [], [], []
 
     def _sigs_from_db(self) -> list[dict]:
-        """After a restart: today's Nifty crosses from the log database (the broker side of them is not known)."""
+        """After a restart: today's eligible crosses from the log database (the broker side of them is not known)."""
         out = []
-        for r in self.db.day_signals("opt", self.date, LIMITS["syms"]):
+        for r in self.db.day_signals("opt", self.date):
+            if not eligible(r.get("sym") or "", r.get("kind")):
+                continue
             out.append({"t": str(r.get("time") or "")[:8], "sym": r.get("sym"), "dir": r.get("dir"), "paper": r.get("decision"), "code": r.get("code"),
                         "why": r.get("reason"), "real": "not known (before the last restart)"})
         return out
 
-    def on_signal(self, sym: str, decision: str, code: str, reason: str, now: dt.datetime, direction: str | None):
-        """Every Nifty EMA cross, taken or skipped by the paper strategy."""
-        if sym not in LIMITS["syms"]:
+    def on_signal(self, sym: str, decision: str, code: str, reason: str, now: dt.datetime, direction: str | None, kind: str | None = None):
+        """Every EMA cross on an eligible underlying, taken or skipped by the paper strategy."""
+        if not eligible(sym, kind):
             return
         with self.lock:
             self._roll_day()
@@ -218,7 +229,7 @@ class RealTrader:
             self.on = on
             self._save()
             if on:
-                self._say(f"Real orders switched ON: Nifty options, {LIMITS['lots']} lot, {LIMITS['maxopen']} position at a time, at most {LIMITS['maxt']} trades "
+                self._say(f"Real orders switched ON: {scope_text()}, {LIMITS['lots']} lot, {LIMITS['maxopen']} position at a time, at most {LIMITS['maxt']} trades "
                           f"a day, stops for the day after a {inr(LIMITS['dll'])} loss. Paper trading carries on beside it.", "info", "REAL ORDERS ON.")
             else:
                 self._say("Real orders switched OFF. No new real entries" + ("; the open real position is being closed." if self.pos else "."), "info", "REAL ORDERS OFF.")
@@ -227,13 +238,13 @@ class RealTrader:
             return self.state()
 
     # ---------- hooks from the paper engine (called under the portfolio lock: never block) ----------
-    def gate(self, sym: str, now: dt.datetime) -> str | None:
+    def gate(self, sym: str, now: dt.datetime, kind: str | None = None) -> str | None:
         self._roll_day()
         if not self.on:
             return "off"
         if self.api is None:
             return "not logged in to Upstox"
-        if sym not in LIMITS["syms"]:
+        if not eligible(sym, kind):
             return "not a real-traded underlying"
         if self.pos or self.busy or self.working or not self.q.empty():
             return f"already holding {LIMITS['maxopen']} real position"
@@ -248,8 +259,8 @@ class RealTrader:
     def on_entry(self, e, p: dict, now: dt.datetime):
         with self.lock:
             self.job, self._skip_why = None, None
-            why = self.gate(e.sym, now)
-            if why and e.sym in LIMITS["syms"]:
+            why = self.gate(e.sym, now, e.kind)
+            if why and eligible(e.sym, e.kind):
                 self._skip_why = "not sent: " + ("real orders are switched off" if why == "off" else why)
             if why:
                 if why not in ("off", "not a real-traded underlying"):
@@ -485,7 +496,7 @@ class RealTrader:
             self._exit("Square-off backstop at 15:16")
 
     def checks(self, pf, now: dt.datetime) -> list[dict]:
-        """Everything that has to be true for the next Nifty signal to become a real order: ok True / False, or None for info."""
+        """Everything that has to be true for the next signal to become a real order: ok True / False, or None for info."""
         out = []
 
         def add(ok, label, detail=""):
@@ -505,21 +516,20 @@ class RealTrader:
             return out
         P = pf.P
         e = pf.engines.get(LIMITS["syms"][0])
-        add(pf.run, "Paper strategy not paused", "" if pf.run else "Press Resume in the header.")
-        add(not pf.halt, "Paper daily loss limit not hit", "" if not pf.halt else f"Paper lost {inr(P['dll'])} today; no paper entries, so nothing to copy.")
-        add(len(pf.trades) < P["maxt"], f"Paper trade cap not reached ({len(pf.trades)} of {P['maxt']})",
-            "" if len(pf.trades) < P["maxt"] else "Raise 'Max trades a day' in Strategy settings.")
-        if e is None:
-            add(False, "Nifty is in today's instruments", "Nifty was not loaded today.")
-            return out
-        add(e.sym not in pf.disabled, "Nifty ticked 'Trade' in the watchlist", "" if e.sym not in pf.disabled else "Tick Nifty in the Watchlist tab.")
+        el = [x for x in pf.engines.values() if eligible(x.sym, x.kind)]
+        on = [x for x in el if x.sym not in pf.disabled]
+        add(bool(on), f"Real-traded underlyings ticked 'Trade' in the watchlist ({len(on)} of {len(el)})",
+            ("Nifty is unticked. " if e is not None and e.sym in pf.disabled else "")
+            + ("Tick them in the Watchlist tab." if not on else "Only these can send real orders; BankNifty and Sensex stay paper."))
         opn = [x.sym for x in pf.engines.values() if x.pos]
-        free = pf.open_count() < P["maxopen"] or bool(e.pos)
+        free = pf.open_count() < P["maxopen"]
         add(free, f"A free paper slot (Max open positions {P['maxopen']}, {len(opn)} in use)",
-            "" if free else f"Paper is holding {', '.join(opn)}; a Nifty cross now would be skipped. "
-                            "Raise 'Max open positions' or untick other underlyings in the Watchlist so Nifty gets the slot.")
+            "" if free else f"Paper is holding {', '.join(opn)}; every new cross is skipped until a slot frees up. "
+                            "Raise 'Max open positions' in Settings to let more crosses through.")
+        if e is None:
+            return out
         age = (now - e.last_tick).total_seconds() if e.last_tick else None
-        add(age is not None and age < 15, "Nifty prices streaming", f"Last tick {age:.0f}s ago." if age is not None else "No Nifty tick yet.")
+        add(age is not None and age < 15, "Nifty prices streaming (stocks stream the same way)", f"Last tick {age:.0f}s ago." if age is not None else "No Nifty tick yet.")
         add(len(e.candles) >= 22, "Indicators warmed up (22 one-minute candles)", f"{len(e.candles)} candles so far.")
         if e.candles:
             c = e.candles[-1]
@@ -527,7 +537,7 @@ class RealTrader:
             nxt = "bearish cross → buy PE" if bull else "bullish cross → buy CE"
             vw_ok = (c["c"] < c["vw"]) if bull else (c["c"] > c["vw"])
             rsi_ok = (28 <= c["rsi"] <= 50) if bull else (50 <= c["rsi"] <= 72)
-            add(None, f"Waiting for: Nifty {nxt}",
+            add(None, f"Waiting for: a cross on any of {len(on)} underlyings; for Nifty, a {nxt}",
                 f"EMA9 {c['e9']:,.2f} is {'above' if bull else 'below'} EMA21 {c['e21']:,.2f} by {abs(c['e9'] - c['e21']):,.2f}. "
                 f"If that cross came now, the VWAP filter would {'pass' if vw_ok or not P['vwapf'] else 'block it'} "
                 f"(price {c['c']:,.2f} vs VWAP {c['vw']:,.2f}) and the RSI filter would {'pass' if rsi_ok or not P['rsif'] else 'block it'} "
