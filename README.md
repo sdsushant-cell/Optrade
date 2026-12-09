@@ -59,3 +59,10 @@ On `/swing`, **Build a strategy in plain English** reads your description with a
 - **Data**: the options scalper's Upstox feed (full mode): last price, bid/ask, the exchange VWAP and day volume. The previous session's 1-minute candles seed EMA/RSI; today's candles so far are loaded at start.
 - **Charges** are estimated for an intraday (MIS) order: brokerage 0.03% or ₹20 an order (lower), STT 0.025% on the sell, NSE transaction 0.00297%, SEBI fee, stamp duty 0.003% on the buy, 18% GST.
 - **Logs**: in the log database (book `in`); *All NSE logs (zip)* on the page exports `trades.csv`, `signals.csv`, `decisions.jsonl` per day. Set `NSE_ENABLED=0` to turn it off.
+
+## Running costs on Fly.io
+
+The app runs only around market hours: `.github/workflows/fly-power.yml` starts the machine at 08:15 IST and stops it at 16:15 IST, starts it again at 18:15 IST for the US session and stops it at 02:45 IST, Monday to Friday (about 80 of 168 hours a week). Opening the dashboard at any other time wakes it; the next scheduled stop puts it back to sleep. Trades and logs are in the database on the volume, so nothing is lost when it stops. Run the workflow by hand with `start` or `stop` to override. Scheduled workflows only run from the default branch, so this file must be on `main`.
+
+The same workflow's `egress-ip` action gives the app a static outbound IP (app-scoped, kept across deploys, billed by Fly), and `egress-status` shows it and the address the app is actually seen from. A broker that requires a whitelisted IP for order APIs gets this address.
+
