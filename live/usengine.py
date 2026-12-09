@@ -88,13 +88,14 @@ class Market:
         return f"{t // 60:02d}:{t % 60:02d}"
 
     def money(self, x: float) -> str:
-        if self.locale == "en-IN":
-            n = f"{abs(x):,.0f}"
-            if abs(x) >= 1e5:                       # 12,34,567 grouping
-                w = str(int(round(abs(x))))
-                n = ",".join([w[:-3][::-1][i:i + 2][::-1] for i in range(0, len(w[:-3]), 2)][::-1]) + "," + w[-3:]
-            return ("−" if x < 0 else "") + self.cur + n
-        return ("−" if x < 0 else "") + f"{self.cur}{abs(x):,.0f}"
+        """Whole amounts without decimals ($10,000), anything with cents or paise to 2 decimals ($0.37, −$12.50)."""
+        ax = round(abs(x), 2)
+        frac = ax != int(ax)
+        n = f"{ax:,.2f}" if frac else f"{ax:,.0f}"
+        if self.locale == "en-IN" and ax >= 1e5:        # 12,34,567 grouping
+            w = str(int(ax))
+            n = ",".join([w[:-3][::-1][i:i + 2][::-1] for i in range(0, len(w[:-3]), 2)][::-1]) + "," + w[-3:] + (f"{ax % 1:.2f}"[1:] if frac else "")
+        return ("−" if x < 0 and ax else "") + self.cur + n
 
     def money2(self, x: float) -> str:
         return self.money(x) if abs(x) >= 1 else f"{self.cur}{x:.2f}"

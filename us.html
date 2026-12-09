@@ -255,7 +255,7 @@ try{SEL=localStorage.getItem(M.store)||''}catch(e){}
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fq=q=>Number.isInteger(+q)?String(q):(+q).toFixed(4).replace(/0+$/,'');
 const f2=x=>x==null?'–':x.toLocaleString(M.loc,{minimumFractionDigits:2,maximumFractionDigits:2});
-const usd=x=>(x<0?'−':'')+M.cur+Math.abs(Math.round(x)).toLocaleString(M.loc);
+const usd=x=>{const a=Math.round(Math.abs(x)*100)/100;const d=a%1?2:0;return(x<0&&a?'−':'')+M.cur+a.toLocaleString(M.loc,{minimumFractionDigits:d,maximumFractionDigits:d})};  // cents shown when there are any
 const usd2=x=>(x<0?'−':'')+M.cur+Math.abs(x).toLocaleString(M.loc,{minimumFractionDigits:2,maximumFractionDigits:2});
 const sgn=x=>(x>0?'+':x<0?'−':'')+Math.abs(x).toFixed(2);
 const cls=x=>x>0?'up':x<0?'dn':'';
