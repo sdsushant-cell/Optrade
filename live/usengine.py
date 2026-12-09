@@ -107,6 +107,9 @@ class Market:
 US = Market("us", ET, 570, DAY_MIN, LAST_ENTRY, SQUARE_OFF, 0.01, "$", "en-US", charges, DEFAULTS, "fees", "US")
 
 
+from engine import paper_on, save_paper_on
+
+
 class USPortfolio:
     def __init__(self, logdir: Path, settings: dict, mk: Market = US):
         self.mk = mk
@@ -123,7 +126,8 @@ class USPortfolio:
         self.trades: list[dict] = self.db.day_trades(self.book, self.date.isoformat())
         self.log: list[dict] = self.db.day_log(self.book, self.date.isoformat())
         self.halt = bool(self.trades) and sum(t.get("net") or 0 for t in self.trades) <= -self.P["dll"]
-        self.run = True
+        self.logroot = logdir
+        self.run = paper_on(logdir, self.book)   # the Paper trading switch, remembered across restarts
         self.ended = False
         self.status = "Starting"
 
@@ -146,7 +150,7 @@ class USPortfolio:
     def gate(self, sym) -> tuple[str, str] | None:
         P = self.P
         if not self.run:
-            return "paused from the dashboard", "paused"
+            return "paper trading is switched off", "paused"
         if sym in self.disabled:
             return "trading is switched off for this stock", "disabled"
         if self.halt:
@@ -179,7 +183,9 @@ class USPortfolio:
     def set_run(self, run: bool):
         with self.lock:
             self.run = run
-            self.note("ALL", "Resumed: new entries allowed." if run else "Paused from the dashboard: no new entries; open positions are still managed.")
+            save_paper_on(self.logroot, self.book, run)
+            self.note("ALL", "Paper trading switched ON: new entries allowed." if run else
+                      "Paper trading switched OFF: no new entries until it is switched back on (kept across restarts); open positions are still managed to their exit.")
 
     def update_settings(self, s: dict) -> dict:
         with self.lock:

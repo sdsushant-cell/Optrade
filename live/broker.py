@@ -543,9 +543,13 @@ class RealTrader:
         add(len(st["trades"]) < LIMITS["maxt"], f"Real trades today below {LIMITS['maxt']}", f"{len(st['trades'])} of {LIMITS['maxt']} used.")
         add(not st["halted"], f"Real P&L today above −{inr(LIMITS['dll'])}", f"Now {inr(st['net'])}.")
         if pf is None:
-            add(False, "Paper strategy running", "Waiting for the Upstox login and today's data.")
+            add(False, "Paper trading running", "Waiting for the Upstox login and today's data.")
             return out
         P = pf.P
+        add(pf.run, "Paper trading switched on", "" if pf.run else "Real orders copy paper entries: switch Paper trading on in the header.")
+        add(not pf.halt, "Paper daily loss limit not hit", "" if not pf.halt else f"Paper lost {inr(P['dll'])} today; no paper entries, so nothing to copy.")
+        add(len(pf.trades) < P["maxt"], f"Paper trade cap not reached ({len(pf.trades)} of {P['maxt']})",
+            "" if len(pf.trades) < P["maxt"] else "Raise 'Max trades a day' in Strategy settings.")
         e = pf.engines.get(LIMITS["syms"][0])
         el = [x for x in pf.engines.values() if eligible(x.sym, x.kind)]
         on = [x for x in el if x.sym not in pf.disabled]

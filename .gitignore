@@ -12,3 +12,4 @@ live/settings_us.json
 live/settings_in.json
 live/optrade.db*
 live/real.json
+live/paper.json

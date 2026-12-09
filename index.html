@@ -174,13 +174,14 @@ ol.log{max-height:calc(100svh - 170px)}
 #realX .err{color:#b42318;font-size:13px;margin:6px 0 0}
 #realTr{margin-bottom:18px;border:2px solid #b42318;border-radius:10px;padding:12px 14px}
 #realTr h2{font-size:18px;margin:0 0 6px}
+#run.off{background:#fff;color:#b42318;border:2px solid #b42318}
 </style></head><body>
 <header class="app">
  <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/" aria-current="page">Options</a><a id="inL" href="/in" hidden>NSE stocks</a><a id="usL" href="/us" hidden>US stocks</a><a id="swL" href="/swing" hidden>Swing</a></nav>
   <div class="ctl">
    <span class="realh" id="realH" hidden title="Real Upstox orders are on for Nifty and stock options">REAL ON</span>
    <span class="live" id="live"><span class="dot"></span><span id="clk">09:15:00</span></span>
-   <button class="pri" id="run" type="button">Pause</button>
+   <button class="pri" id="run" type="button">Paper trading: On</button>
    <div class="seg" id="seg" role="group" aria-label="Simulation speed"><button type="button" data-s="0" title="5× market time">5×</button><button type="button" data-s="1" title="25× market time">25×</button><button type="button" data-s="2" title="100× market time">100×</button></div>
    <button type="button" id="reset">New session</button>
   </div>
@@ -406,7 +407,7 @@ function kpis(){const x=stats(),ch=S.spot==null||S.open==null?0:S.spot-S.open;
  if(LIVE){const show=!!S.needPin;if($('pinBand').hidden===show){$('pinBand').hidden=!show;if(show){$('pin').value='';$('pin').focus()}}if(show&&!pinSent){$('pinB').disabled=false;if(S.pinError)$('pinE').textContent=S.pinError}}
   if(LIVE)$('sub').textContent=`${S.status||''}${S.instruments&&S.instruments.length?`. ${S.instruments.length} instruments, ${S.openCount||0} open position${S.openCount===1?'':'s'}`:''}${S.stale&&S.marketOpen&&S.name?`. No tick for ${S.name} in 15s`:''}${S.marketOpen===false?'. Market closed, waiting for 09:15 IST':''}. Paper trading on live Upstox data.`;
  $('kpis').innerHTML=[[S.spot==null?'–':f1(S.spot),S.open?`${esc(S.name||'Nifty')}, ${ch>=0?'+':'−'}${f1(Math.abs(ch))} (${(ch/S.open*100).toFixed(2)}%)`:esc(S.name||'Nifty spot')],[inr(x.net),x.un?`Net P&L, incl. ${inr(x.un)} open`:'Net P&L today'],[String(x.tr.length),`Trades, ${x.w.length} won ${x.l.length} lost`],[x.tr.length?Math.round(x.w.length/x.tr.length*100)+'%':'–','Win rate'],[x.l.length&&x.w.length?(x.w.reduce((a,t)=>a+t.net,0)/-x.l.reduce((a,t)=>a+t.net,0)).toFixed(2):'–',x.tr.length?`Profit factor, avg ${inr(x.aw)} / ${inr(x.al)}`:'Profit factor'],[inr(x.chg),'Charges paid']].map(([a,b])=>`<div class="kpi"><b>${a}</b><span>${b}</span></div>`).join('');
- $('clk').textContent=(S.ended?'Closed ':'')+now();$('live').classList.toggle('paused',S.run===false);$('run').textContent=S.ended?'Closed':S.run===false?'Resume':'Pause';$('run').hidden=LIVE&&!S.candles.length&&!S.spot;$('run').disabled=S.ended;
+ $('clk').textContent=(S.ended?'Closed ':'')+now();$('live').classList.toggle('paused',S.run===false);$('run').textContent=S.ended?'Closed':S.run===false?'Paper trading: Off':'Paper trading: On';$('run').classList.toggle('off',S.run===false);$('run').title=S.run===false?'Paper trading is off: no new entries. Click to switch it on.':'Paper trading is on. Click to switch it off.';$('run').hidden=LIVE&&!S.candles.length&&!S.spot;$('run').disabled=S.ended;
  document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.s===S.spd)))}
 function posCard(){const p=S.pos;
  if(!p){$('pos').innerHTML=`<h3>Flat</h3><p class="pnl mu">No position</p><p class="why">${S.ended?'Session is over.':S.halt?'Daily loss limit reached, standing aside.':S.cool>0?`Cooling off ${S.cool} min after the last exit.`:'Waiting for an EMA 9/21 cross that agrees with VWAP and RSI.'}</p>`;return}
@@ -491,7 +492,7 @@ const ids=['budget','maxopen','sl','tgt','trig','gap','tbars','maxt','dll','maxs
 ids.forEach(k=>{$(k).value=P[k];$(k).addEventListener('change',e=>{const v=+e.target.value;if(v>0){P[k]=v;save()}else e.target.value=P[k]})});
 ['vwapf','rsif'].forEach(k=>{$(k).checked=P[k];$(k).addEventListener('change',e=>{P[k]=e.target.checked;save()})});
 function save(){if(LIVE){fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(P)}).catch(()=>{});return}try{localStorage.setItem('nsc-set2',JSON.stringify(P))}catch(e){}log(`Settings changed: budget ${inr(P.budget)}, stop ${P.sl}%, target ${P.tgt}%, trail at +${P.trig}% with a ${P.gap}% gap, time stop ${P.tbars} min, cap ${P.maxt} trades, loss limit ${inr(P.dll)}, VWAP filter ${P.vwapf?'on':'off'}, RSI filter ${P.rsif?'on':'off'}.`,'info');req()}
-$('run').addEventListener('click',()=>{if(S.ended)return;if(LIVE){fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run:!S.run})}).catch(()=>{});return}S.run=!S.run;log(S.run?'Resumed.':'Paused by user.','info');req()});
+$('run').addEventListener('click',()=>{if(S.ended)return;if(LIVE){if(S.run!==false&&!confirm('Switch paper trading OFF?\n\nNo new entries on this screen until you switch it back on (kept across restarts). Open positions still exit normally.'+(S.real&&S.real.on?'\n\nReal orders copy paper entries, so no real orders will be sent either.':'')))return;fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run:!S.run})}).then(()=>{S.run=!S.run;paint()}).catch(()=>{});return}S.run=!S.run;log(S.run?'Resumed.':'Paused by user.','info');req()});
 $('reset').addEventListener('click',()=>{newDay();dT=dL=true;req()});
 document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{S.spd=+b.dataset.s;req()}));
 $('pinF').addEventListener('submit',async e=>{e.preventDefault();const pin=$('pin').value.trim();

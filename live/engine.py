@@ -64,6 +64,28 @@ def charges(entry: float, exit_: float, qty: int, bse: bool) -> float:
     return 40 + 0.001 * s + ex + sebi + 0.00003 * b + 0.18 * (40 + ex + sebi)
 
 
+def _paper_file(logdir: Path) -> Path:
+    return logdir.parent / "paper.json"
+
+
+def paper_on(logdir: Path, book: str) -> bool:
+    """Whether paper trading is switched on for a screen (opt, us, in); remembered across restarts."""
+    try:
+        return bool(json.loads(_paper_file(logdir).read_text()).get(book, True))
+    except (OSError, ValueError):
+        return True
+
+
+def save_paper_on(logdir: Path, book: str, on: bool):
+    p = _paper_file(logdir)
+    try:
+        d = json.loads(p.read_text())
+    except (OSError, ValueError):
+        d = {}
+    d[book] = bool(on)
+    p.write_text(json.dumps(d))
+
+
 class Portfolio:
     """Settings, limits and logs shared by every underlying."""
 
@@ -76,13 +98,14 @@ class Portfolio:
         self.date = dt.datetime.now(IST).date()
         self.db = store.get(logdir.parent / "optrade.db")
         self.book = "opt"
+        self.logroot = logdir
+        self.run = paper_on(logdir, self.book)   # the Paper trading switch, remembered across restarts
         self.real = None            # broker.RealTrader when real orders are wired in; it copies Nifty trades to Upstox
         self.engines: dict[str, Engine] = {}
         # today's trades and decision log survive a restart: they are read back from the database
         self.trades: list[dict] = self.db.day_trades(self.book, self.date.isoformat())
         self.log: list[dict] = self.db.day_log(self.book, self.date.isoformat())
         self.halt = bool(self.trades) and sum(t.get("net") or 0 for t in self.trades) <= -self.P["dll"]
-        self.run = True
         self.ended = False
         self.status = "Starting"
 
@@ -110,7 +133,7 @@ class Portfolio:
         """Portfolio-level reason not to open a new position, or None."""
         P = self.P
         if not self.run:
-            return "paused from the dashboard"
+            return "paper trading is switched off"
         if sym in self.disabled:
             return "trading is switched off for this instrument"
         if self.halt:
@@ -143,7 +166,10 @@ class Portfolio:
     def set_run(self, run: bool):
         with self.lock:
             self.run = run
-            self.note("ALL", "Resumed: new entries allowed." if run else "Paused from the dashboard: no new entries; open positions are still managed.")
+            save_paper_on(self.logroot, self.book, run)
+            self.note("ALL", "Paper trading switched ON: new entries allowed." if run else
+                      "Paper trading switched OFF: no new entries until it is switched back on (kept across restarts); open positions are still managed to their exit."
+                      + (" Real orders copy paper entries, so none will be sent either." if self.real and self.real.on else ""))
 
     def update_settings(self, s: dict) -> dict:
         with self.lock:

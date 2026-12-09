@@ -152,12 +152,13 @@ ol.log{max-height:calc(100svh - 170px)}
 #tab-watch .scroll.wl{max-height:calc(100svh - 250px)}
 .main{gap:18px}
 .side{gap:12px}
+#run.off{background:#fff;color:#b42318;border:2px solid #b42318}
 </style></head><body>
 <header class="app">
  <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/">Options</a><a id="inL" href="/in">NSE stocks</a><a id="usL" href="/us">US stocks</a><a id="swL" href="/swing">Swing</a></nav>
   <div class="ctl">
    <span class="live" id="live"><span class="dot"></span><span id="clk">–</span></span>
-   <button class="pri" id="run" type="button">Pause</button>
+   <button class="pri" id="run" type="button">Paper trading: On</button>
   </div>
  </div>
  <h1 id="h1" class="vh">US stock scalper</h1>
@@ -268,7 +269,7 @@ function stats(){const tr=S.trades||[],w=tr.filter(t=>t.net>0),l=tr.filter(t=>t.
 function kpis(){const x=stats(),ms={open:'Open',pre:'Pre-open',closed:'Closed'}[S.market]||'–';
  $('sub').textContent=`${S.status||''}${S.instruments&&S.instruments.length?`. ${S.instruments.length} stocks, ${S.openCount||0} open position${S.openCount===1?'':'s'}`:''}${S.market!=='open'?`. The session runs ${M.session}`:''}. Paper trading on ${M.feed} prices.`;
  $('kpis').innerHTML=[[ms,IN?`Market, India ${esc(S.clock)}`:`Market, New York ${esc(S.clock)}, India ${esc(S.ist)}`],[usd(x.net),x.un?`Net P&L, incl. ${usd(x.un)} open`:'Net P&L today'],[String(x.tr.length),`Trades, ${x.w.length} won ${x.l.length} lost`],[x.tr.length?Math.round(x.w.length/x.tr.length*100)+'%':'–','Win rate'],[x.l.length&&x.w.length?(x.w.reduce((a,t)=>a+t.net,0)/-x.l.reduce((a,t)=>a+t.net,0)).toFixed(2):'–',x.tr.length?`Profit factor, avg ${usd(x.aw)} / ${usd(x.al)}`:'Profit factor'],[usd2(x.chg),IN?'Charges paid':'Fees paid']].map(([a,b])=>`<div class="kpi"><b>${a}</b><span>${b}</span></div>`).join('');
- $('clk').textContent=(S.ended?'Closed ':'')+(S.clock||'')+' '+M.tz;$('live').classList.toggle('paused',S.run===false||!S.marketOpen);$('run').textContent=S.run===false?'Resume':'Pause';$('run').hidden=!!S.booting}
+ $('clk').textContent=(S.ended?'Closed ':'')+(S.clock||'')+' '+M.tz;$('live').classList.toggle('paused',S.run===false||!S.marketOpen);$('run').textContent=S.run===false?'Paper trading: Off':'Paper trading: On';$('run').classList.toggle('off',S.run===false);$('run').title=S.run===false?'Paper trading is off: no new entries. Click to switch it on.':'Paper trading is on. Click to switch it off.';$('run').hidden=!!S.booting}
 function posCard(){const p=S.pos;
  if(!p){$('pos').innerHTML=`<h3>${esc(S.sel||'')} flat</h3><p class="pnl mu">No position</p><p class="why">${!S.marketOpen?'Market closed.':S.halt?'Daily loss limit reached, standing aside.':S.cool>0?`Cooling off ${S.cool} min after the last exit.`:'Waiting for an EMA 9/21 cross that agrees with VWAP and RSI.'}</p>`;return}
  const k=p.side==='long'?1:-1,pts=(p.ltp-p.entry)*k,span=(p.tgt-p.stop)*k,at=Math.max(0,Math.min(100,(p.ltp-p.stop)*k/span*100)),ent=(p.entry-p.stop)*k/span*100,[c,lab]=side(p.side);
@@ -326,7 +327,7 @@ const req=()=>{if(!pend){pend=true;requestAnimationFrame(paint)}};
 const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).catch(()=>{});
 ids.forEach(k=>$(k).addEventListener('change',e=>{const v=+e.target.value;if(v>0){P[k]=v;post(M.api+'/settings',P)}else e.target.value=P[k]}));
 cks.forEach(k=>$(k).addEventListener('change',e=>{P[k]=e.target.checked;post(M.api+'/settings',P)}));
-$('run').addEventListener('click',()=>post(M.api+'/run',{run:S.run===false}));
+$('run').addEventListener('click',()=>{if(S.run!==false&&!confirm('Switch paper trading OFF?\n\nNo new entries on this screen until you switch it back on (kept across restarts). Open positions still exit normally.'))return;post(M.api+'/run',{run:S.run===false})});
 $('cp').addEventListener('click',async()=>{const q=v=>`"${String(v).replace(/"/g,'""')}"`;
  const csv=['n,stock,side,in,out,qty,entry,exit,per_share,fees,net,entry_rationale,exit_reason'].concat((S.trades||[]).map(t=>[t.n,t.sym,t.side,t.tin,t.tout,t.qty,t.entry.toFixed(2),t.exit.toFixed(2),t.pts.toFixed(2),t.chg.toFixed(2),t.net.toFixed(2),q(t.why),q(t.out)].join(','))).join('\n');
  try{await navigator.clipboard.writeText(csv);$('cpS').textContent=`Copied ${(S.trades||[]).length} rows`}catch(e){$('cpS').textContent='Clipboard blocked by the browser'}});
