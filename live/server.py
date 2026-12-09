@@ -420,11 +420,11 @@ def state_json(sel: str | None = None) -> str:
     pf = A.pf
     if not pf:
         return json.dumps({**base, "status": A.status, "booting": True, "candles": [], "trades": [], "log": [], "settings": {}, "instruments": [],
-                           "real": REAL.state()}, default=str)
+                           "real": REAL.state(), "realChecks": REAL.checks(None, now)}, default=str)
     with pf.lock:
         e = pf.engines.get(sel or "") or pf.engines.get("NIFTY") or next(iter(pf.engines.values()), None)
         s = {**base, "status": pf.status, "trades": pf.trades, "log": pf.log[:200], "halt": pf.halt, "run": pf.run, "ended": pf.ended,
-             "settings": pf.settings_blob(), "openCount": pf.open_count(), "real": REAL.state(),
+             "settings": pf.settings_blob(), "openCount": pf.open_count(), "real": REAL.state(), "realChecks": REAL.checks(pf, now),
              "instruments": [x.summary(now) for x in pf.engines.values()]}
         if e:
             s.update(e.detail(now))

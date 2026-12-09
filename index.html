@@ -156,6 +156,14 @@ ol.log{max-height:calc(100svh - 170px)}
 .rb.on{background:#b42318;color:#fff}
 .realh{background:#b42318;color:#fff;font-weight:700;font-size:12px;letter-spacing:.04em;padding:5px 9px;border-radius:999px}
 .real{border-color:#b42318;margin-bottom:14px}
+.realb .panel{max-width:860px}
+.chk{list-style:none;margin:6px 0 0;padding:0}
+.chk li{display:grid;grid-template-columns:26px 1fr;gap:2px 8px;padding:7px 0;border-bottom:1px solid var(--rule);font-size:15px}
+.chk li:last-child{border-bottom:0}
+.chk .ic{font-weight:700;text-align:center}.chk .y{color:var(--gt)}.chk .n{color:#b42318}.chk .i{color:var(--mu)}
+.chk .d{grid-column:2;color:var(--mu);font-size:13px}
+.chk li.bad{background:color-mix(in srgb,#b42318 6%,transparent)}
+#realSig td{vertical-align:top;font-size:14px}
 .realrow{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0}
 #realT.on{background:#b42318;color:#fff;border-color:#b42318}
 #realX table,#realTr table{width:100%;font-size:14px}
@@ -193,7 +201,7 @@ ol.log{max-height:calc(100svh - 170px)}
  </form>
 </section>
 
-<div class="tabs" role="tablist" aria-label="Sections"><button type="button" role="tab" id="tb-chart" data-tab="chart" aria-controls="tab-chart" aria-selected="true">Chart</button><button type="button" role="tab" id="tb-watch" data-tab="watch" aria-controls="tab-watch" aria-selected="false" hidden>Watchlist<span class="cnt" id="tcWl"></span></button><button type="button" role="tab" id="tb-trades" data-tab="trades" aria-controls="tab-trades" aria-selected="false">Trades<span class="cnt" id="tcTr"></span></button><button type="button" role="tab" id="tb-log" data-tab="log" aria-controls="tab-log" aria-selected="false">Decision log</button><button type="button" role="tab" id="tb-set" data-tab="set" aria-controls="tab-set" aria-selected="false">Settings</button></div>
+<div class="tabs" role="tablist" aria-label="Sections"><button type="button" role="tab" id="tb-chart" data-tab="chart" aria-controls="tab-chart" aria-selected="true">Chart</button><button type="button" role="tab" id="tb-watch" data-tab="watch" aria-controls="tab-watch" aria-selected="false" hidden>Watchlist<span class="cnt" id="tcWl"></span></button><button type="button" role="tab" id="tb-trades" data-tab="trades" aria-controls="tab-trades" aria-selected="false">Trades<span class="cnt" id="tcTr"></span></button><button type="button" role="tab" id="tb-real" data-tab="real" aria-controls="tab-real" aria-selected="false" hidden>Real orders<span class="cnt" id="tcRe"></span></button><button type="button" role="tab" id="tb-log" data-tab="log" aria-controls="tab-log" aria-selected="false">Decision log</button><button type="button" role="tab" id="tb-set" data-tab="set" aria-controls="tab-set" aria-selected="false">Settings</button></div>
 <div id="tab-chart" role="tabpanel" aria-labelledby="tb-chart" tabindex="-1">
 <section class="band main">
  <div>
@@ -220,18 +228,24 @@ ol.log{max-height:calc(100svh - 170px)}
  <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>In</th><th>Out</th><th>Contract</th><th class="n">Qty</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Pts</th><th class="n">Charges</th><th class="n">Net P&amp;L</th><th>Why in, why out</th></tr></thead><tbody id="bl"></tbody></table></div>
 </div>
 </section>
-</div><div id="tab-log" role="tabpanel" aria-labelledby="tb-log" tabindex="-1">
-<section class="band">
- <div class="sec"><h2>Decision log</h2><span class="lf"><label class="ck"><input type="checkbox" id="lfSel">Selected instrument only</label><label class="ck"><input type="checkbox" id="lfSkip" checked>Show skipped signals</label></span></div><ol class="log" id="log"></ol>
-</section>
-</div><div id="tab-set" role="tabpanel" aria-labelledby="tb-set" tabindex="-1">
-<section class="band setb">
+</div><div id="tab-real" role="tabpanel" aria-labelledby="tb-real" tabindex="-1">
+<section class="band realb">
   <div class="panel real" id="realP" hidden>
    <h3>Real orders on Upstox <span id="realB" class="rb">Off</span></h3>
    <p class="note" id="realN">Copies the Nifty options paper trades to your Upstox account: 1 lot, one position at a time, at most 5 trades a day, and no more real entries for the day after a ₹500 loss. Entries are limit buys at the ask; each fill gets a stop-loss order at the broker straight away; exits cancel it and sell. Paper trading carries on beside it. Other underlyings stay paper only.</p>
    <div class="realrow"><button type="button" id="realT">Turn real orders on</button><span id="realS" class="mu" aria-live="polite"></span></div>
    <div id="realX"></div>
   </div>
+  <div class="panel"><h3>Will the next Nifty signal become a real order?</h3><ul class="chk" id="realC"></ul></div>
+  <div class="sec" style="margin-top:18px"><h2>Nifty signals today</h2><span class="note">Every EMA 9/21 cross on Nifty: what the paper strategy did, and what was sent to Upstox. Newest first.</span></div>
+  <div class="scroll"><table class="stack"><thead><tr><th>Time</th><th>Cross</th><th>Paper strategy</th><th>Real order</th></tr></thead><tbody id="realSig"></tbody></table></div>
+</section>
+</div><div id="tab-log" role="tabpanel" aria-labelledby="tb-log" tabindex="-1">
+<section class="band">
+ <div class="sec"><h2>Decision log</h2><span class="lf"><label class="ck"><input type="checkbox" id="lfSel">Selected instrument only</label><label class="ck"><input type="checkbox" id="lfSkip" checked>Show skipped signals</label></span></div><ol class="log" id="log"></ol>
+</section>
+</div><div id="tab-set" role="tabpanel" aria-labelledby="tb-set" tabindex="-1">
+<section class="band setb">
   <div class="panel">
    <h3>Strategy settings</h3>
    <form id="set" onsubmit="return false">
@@ -444,7 +458,10 @@ function realUI(){const R=S.real;if(!R||!LIVE)return;$('realP').hidden=false;$('
  const tbl=tr.length?`<div class="scroll"><table class="stack"><thead><tr><th>In</th><th>Out</th><th>Contract</th><th class="n">Qty</th><th class="n">Buy</th><th class="n">Sell</th><th class="n">Net P&amp;L</th><th>Exit</th></tr></thead><tbody>${rows}</tbody></table></div>`:'';
  const head=`<p class="note" style="margin:0 0 6px">${p?`<b>Open:</b> ${p.qty} ${esc(p.name)} bought at ${(+p.entry).toFixed(2)}${p.sl_trigger?`, broker stop at ${(+p.sl_trigger).toFixed(2)}`:''}. `:'No open real position. '}Real today: ${tr.length} of ${R.limits.maxt} trades, net ${inr(R.net)}.</p>`;
  $('realX').innerHTML=head+tbl+(R.errors||[]).map(e=>`<p class="err">${esc(e.t)} ${esc(e.m)}</p>`).join('');
- const show=R.on||tr.length||p;$('realTr').hidden=!show;if(show)$('realTr').innerHTML=`<h2>Real Upstox trades today</h2>`+head+tbl;}
+ const show=R.on||tr.length||p;$('realTr').hidden=!show;if(show)$('realTr').innerHTML=`<h2>Real Upstox trades today</h2>`+head+tbl;
+ $('tcRe').textContent=tr.length||'';
+ const C=S.realChecks||[];$('realC').innerHTML=C.map(c=>`<li class="${c.ok===false?'bad':''}"><span class="ic ${c.ok===true?'y':c.ok===false?'n':'i'}" aria-label="${c.ok===true?'yes':c.ok===false?'no':'info'}">${c.ok===true?'✓':c.ok===false?'✗':'…'}</span><span>${esc(c.label)}</span>${c.detail?`<span class="d">${esc(c.detail)}</span>`:''}</li>`).join('');
+ const G=R.signals||[];$('realSig').innerHTML=G.length?G.map(g=>`<tr><td>${esc(g.t)}</td><td>${g.dir==='bull'?'Bullish → CE':g.dir==='bear'?'Bearish → PE':esc(g.dir||'')}</td><td>${g.paper==='taken'?'<b>Took it</b>':'Skipped: '+esc(g.why||g.code||'')}</td><td class="${/^BOUGHT/.test(g.real||'')?'up':''}">${esc(g.real||'')}</td></tr>`).join(''):'<tr><td colspan="4" class="mu">No Nifty EMA cross yet today. Real orders only follow these crosses, so nothing has been sent.</td></tr>';}
 $('realT').addEventListener('click',async()=>{const R=S.real||{};let body;
  if(R.on){if(!confirm('Turn real orders off?'+(R.pos?' The open real position will be sold now.':'')))return;body={on:false}}
  else{if(!confirm('Turn REAL orders on?\n\nFrom now on, each Nifty options paper entry also buys 1 real lot in your Upstox account, with a stop-loss order at the broker. Up to 5 trades a day; real entries stop for the day after a ₹500 loss.\n\nThis trades real money.'))return;body={on:true,confirm:'REAL'}}
@@ -474,7 +491,7 @@ $('cp').addEventListener('click',async()=>{const q=v=>`"${String(v).replace(/"/g
 const roC=new ResizeObserver(()=>{if(S)drawChart()});roC.observe($('ch'));
 const roE=new ResizeObserver(()=>{if(S)drawEq()});roE.observe($('eq'));
 function loop(){if(LIVE)return;if(S.run&&!S.ended){tick();req()}setTimeout(loop,SPD[S.spd]||200)}
-function goLive(){LIVE=true;$('dl').hidden=false;$('swL').hidden=false;$('usL').hidden=false;$('inL').hidden=false;$('tb-watch').hidden=false;refreshTabs();$('seg').hidden=true;$('reset').hidden=true;$('h1').textContent='F&O options scalper';document.title='F&O Options Scalper';
+function goLive(){LIVE=true;$('dl').hidden=false;$('swL').hidden=false;$('usL').hidden=false;$('inL').hidden=false;$('tb-watch').hidden=false;$('tb-real').hidden=false;refreshTabs();$('seg').hidden=true;$('reset').hidden=true;$('h1').textContent='F&O options scalper';document.title='F&O Options Scalper';
  try{SEL=localStorage.getItem('nsc-sel')||''}catch(e){}
  $('foot').textContent='Live market data from Upstox, paper fills only: no order is ever sent to the broker. Entries fill at the live ask, exits at the live bid. Instruments: Nifty, Bank Nifty, Sensex and the most liquid F&O stocks, each on its nearest expiry. VWAP: the stock\'s own VWAP, or the index futures VWAP shifted by the live basis. Charges estimated: ₹20 a leg brokerage, STT 0.1% on sell, exchange 0.035% (NSE) or 0.0325% (BSE), SEBI fee, stamp duty, 18% GST. Every trade, every signal (taken or skipped, with the option price 5, 10 and 15 min later) and every decision is saved per day; download them all with All logs (zip). Not investment advice.';
  let synced=false;

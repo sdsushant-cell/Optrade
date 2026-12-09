@@ -121,6 +121,9 @@ class RealTrader:
         self.pos: dict | None = st.get("pos")              # the open real position, persisted so a restart can close it
         self.date = dt.datetime.now(IST).date().isoformat()
         self.trades: list[dict] = self.db.day_trades("real", self.date)
+        self.sigs: list[dict] = self._sigs_from_db()          # today's Nifty crosses: what paper did, what the broker got
+        self.job: dict | None = None                          # the entry being worked, shared with its signal row
+        self._skip_why: str | None = None
         self.busy = False
         self.working = False                               # the worker is in the middle of a broker job
         self.pending_key = None                            # contract of an entry still being worked
@@ -143,7 +146,32 @@ class RealTrader:
     def _roll_day(self):
         d = dt.datetime.now(IST).date().isoformat()
         if d != self.date:
-            self.date, self.trades, self.errors = d, [], []
+            self.date, self.trades, self.errors, self.sigs = d, [], [], []
+
+    def _sigs_from_db(self) -> list[dict]:
+        """After a restart: today's Nifty crosses from the log database (the broker side of them is not known)."""
+        out = []
+        for r in self.db.day_signals("opt", self.date, LIMITS["syms"]):
+            out.append({"t": str(r.get("time") or "")[:8], "sym": r.get("sym"), "dir": r.get("dir"), "paper": r.get("decision"), "code": r.get("code"),
+                        "why": r.get("reason"), "real": "not known (before the last restart)"})
+        return out
+
+    def on_signal(self, sym: str, decision: str, code: str, reason: str, now: dt.datetime, direction: str | None):
+        """Every Nifty EMA cross, taken or skipped by the paper strategy."""
+        if sym not in LIMITS["syms"]:
+            return
+        with self.lock:
+            self._roll_day()
+            row = {"t": f"{now:%H:%M:%S}", "sym": sym, "dir": direction, "paper": decision, "code": code, "why": reason}
+            if decision == "taken" and self.job is not None:
+                row["job"] = self.job
+                self.job = None
+            elif decision == "taken":
+                row["real"] = self._skip_why or "not sent"
+            else:
+                row["real"] = "not sent: the paper strategy skipped this cross"
+            self.sigs.append(row)
+            del self.sigs[:-300]
 
     def day_net(self) -> float:
         return sum(t.get("net") or 0 for t in self.trades)
@@ -169,7 +197,9 @@ class RealTrader:
             self._roll_day()
             return {"on": self.on, "connected": self.api is not None, "pos": self.pos, "trades": self.trades,
                     "net": round(self.day_net(), 2), "halted": self.halted(), "busy": self.busy or self.working, "last": self.last,
-                    "errors": self.errors[:5], "limits": LIMITS}
+                    "errors": self.errors[:5], "limits": LIMITS,
+                    "signals": [{**{k: v for k, v in r.items() if k != "job"}, "real": (r.get("job") or {}).get("real") or r.get("real")}
+                                for r in reversed(self.sigs[-100:])]}
 
     # ---------- wiring ----------
     def connect(self, token: str):
@@ -217,7 +247,10 @@ class RealTrader:
 
     def on_entry(self, e, p: dict, now: dt.datetime):
         with self.lock:
+            self.job, self._skip_why = None, None
             why = self.gate(e.sym, now)
+            if why and e.sym in LIMITS["syms"]:
+                self._skip_why = "not sent: " + ("real orders are switched off" if why == "off" else why)
             if why:
                 if why not in ("off", "not a real-traded underlying"):
                     self._say(f"Paper entry {e.sym} {p['k']:g} {p['type']} not copied to the broker: {why}.", "skip", "REAL: SKIPPED.")
@@ -226,10 +259,12 @@ class RealTrader:
             cost = p["entry"] * qty
             if cost > LIMITS["max_cost"]:
                 self._say(f"Paper entry not copied: one lot costs {inr(cost)}, above the {inr(LIMITS['max_cost'])} real cap.", "skip", "REAL: SKIPPED.")
+                self._skip_why = f"not sent: one lot costs {inr(cost)}, above the {inr(LIMITS['max_cost'])} real cap"
                 return
             self.busy = True
             self.pending_key = p["key"]
-            self.q.put(("entry", {"key": p["key"], "sym": e.sym, "k": p["k"], "type": p["type"], "qty": qty, "lot": e.lot,
+            self.job = {"real": "sending a limit buy to Upstox…"}
+            self.q.put(("entry", {"job": self.job, "key": p["key"], "sym": e.sym, "k": p["k"], "type": p["type"], "qty": qty, "lot": e.lot,
                                   "name": f"{e.sym} {p['k']:g} {p['type']}", "stop": p["stop"], "paper_entry": p["entry"],
                                   "expiry": e.expiry, "bse": e.bse, "tin": p["tin"]}))
 
@@ -293,14 +328,18 @@ class RealTrader:
     def _entry(self, a: dict):
         if self.pos:
             return
+        job = a.get("job") or {}
         ask = self._px(a["key"], "ask")
         if not ask:
+            job["real"] = "not sent: no live ask price for the contract"
             return self._say(f"No live ask for {a['name']}; real entry skipped.", "skip", "REAL: SKIPPED.")
         price = r05(ask + max(0.10, ask * 0.01))
         try:
             oid = self.api.place(a["key"], "BUY", a["qty"], "LIMIT", price)
         except BrokerError as e:
+            job["real"] = f"Upstox refused the buy: {e}"
             return self._err(f"Buy {a['name']}", e)
+        job["real"] = f"buy order {oid} sent at up to {price:.2f}, waiting for a fill"
         d = self._wait(oid, FILL_WAIT)
         if _status(d) != "complete":
             if _status(d) not in ("rejected", "cancelled"):
@@ -312,8 +351,10 @@ class RealTrader:
         filled = int(d.get("filled_quantity") or (a["qty"] if _status(d) == "complete" else 0))
         if filled <= 0:
             msg = d.get("status_message") or _status(d) or "not filled"
+            job["real"] = f"buy order {oid} not filled within {FILL_WAIT:.0f}s at up to {price:.2f} ({msg}), cancelled"
             return self._say(f"Buy {a['qty']} {a['name']} at up to {price:.2f} was not filled ({msg}); no real position.", "skip", "REAL: NO FILL.")
         avg = float(d.get("average_price") or price)
+        job["real"] = f"BOUGHT {filled} at {avg:.2f} (order {oid})"
         with self.lock:
             self.pos = {**a, "qty": filled, "entry": avg, "buy_oid": oid, "t0": dt.datetime.now(IST).isoformat(),
                         "tin": f"{dt.datetime.now(IST):%H:%M:%S}"}
@@ -442,3 +483,54 @@ class RealTrader:
         """Backstop: nothing real stays open past the square-off, whatever the paper engine is doing."""
         if self.pos and self.api and minute_of(dt.datetime.now(IST)) >= SQUARE_OFF + 1:
             self._exit("Square-off backstop at 15:16")
+
+    def checks(self, pf, now: dt.datetime) -> list[dict]:
+        """Everything that has to be true for the next Nifty signal to become a real order: ok True / False, or None for info."""
+        out = []
+
+        def add(ok, label, detail=""):
+            out.append({"ok": ok, "label": label, "detail": detail})
+        st = self.state()
+        m = minute_of(now)
+        add(st["on"], "Real orders switched on", "" if st["on"] else "Turn them on above.")
+        add(st["connected"], "Logged in to Upstox today", "" if st["connected"] else "Press 'Log in with Upstox' on the dashboard.")
+        add(now.weekday() < 5 and 0 <= m < LAST_ENTRY, "Within entry hours (09:15–15:00, weekdays)",
+            f"Now {now:%a %H:%M}." if not (now.weekday() < 5 and 0 <= m < LAST_ENTRY) else "")
+        add(not st["pos"] and not st["busy"], "No real position or order in progress",
+            f"Holding {st['pos']['qty']} {st['pos']['name']}." if st["pos"] else "Working an order." if st["busy"] else "")
+        add(len(st["trades"]) < LIMITS["maxt"], f"Real trades today below {LIMITS['maxt']}", f"{len(st['trades'])} of {LIMITS['maxt']} used.")
+        add(not st["halted"], f"Real P&L today above −{inr(LIMITS['dll'])}", f"Now {inr(st['net'])}.")
+        if pf is None:
+            add(False, "Paper strategy running", "Waiting for the Upstox login and today's data.")
+            return out
+        P = pf.P
+        e = pf.engines.get(LIMITS["syms"][0])
+        add(pf.run, "Paper strategy not paused", "" if pf.run else "Press Resume in the header.")
+        add(not pf.halt, "Paper daily loss limit not hit", "" if not pf.halt else f"Paper lost {inr(P['dll'])} today; no paper entries, so nothing to copy.")
+        add(len(pf.trades) < P["maxt"], f"Paper trade cap not reached ({len(pf.trades)} of {P['maxt']})",
+            "" if len(pf.trades) < P["maxt"] else "Raise 'Max trades a day' in Strategy settings.")
+        if e is None:
+            add(False, "Nifty is in today's instruments", "Nifty was not loaded today.")
+            return out
+        add(e.sym not in pf.disabled, "Nifty ticked 'Trade' in the watchlist", "" if e.sym not in pf.disabled else "Tick Nifty in the Watchlist tab.")
+        opn = [x.sym for x in pf.engines.values() if x.pos]
+        free = pf.open_count() < P["maxopen"] or bool(e.pos)
+        add(free, f"A free paper slot (Max open positions {P['maxopen']}, {len(opn)} in use)",
+            "" if free else f"Paper is holding {', '.join(opn)}; a Nifty cross now would be skipped. "
+                            "Raise 'Max open positions' or untick other underlyings in the Watchlist so Nifty gets the slot.")
+        age = (now - e.last_tick).total_seconds() if e.last_tick else None
+        add(age is not None and age < 15, "Nifty prices streaming", f"Last tick {age:.0f}s ago." if age is not None else "No Nifty tick yet.")
+        add(len(e.candles) >= 22, "Indicators warmed up (22 one-minute candles)", f"{len(e.candles)} candles so far.")
+        if e.candles:
+            c = e.candles[-1]
+            bull = c["e9"] > c["e21"]
+            nxt = "bearish cross → buy PE" if bull else "bullish cross → buy CE"
+            vw_ok = (c["c"] < c["vw"]) if bull else (c["c"] > c["vw"])
+            rsi_ok = (28 <= c["rsi"] <= 50) if bull else (50 <= c["rsi"] <= 72)
+            add(None, f"Waiting for: Nifty {nxt}",
+                f"EMA9 {c['e9']:,.2f} is {'above' if bull else 'below'} EMA21 {c['e21']:,.2f} by {abs(c['e9'] - c['e21']):,.2f}. "
+                f"If that cross came now, the VWAP filter would {'pass' if vw_ok or not P['vwapf'] else 'block it'} "
+                f"(price {c['c']:,.2f} vs VWAP {c['vw']:,.2f}) and the RSI filter would {'pass' if rsi_ok or not P['rsif'] else 'block it'} "
+                f"(RSI {c['rsi']:.0f}, needs {'28–50' if bull else '50–72'}).")
+        return out
+
