@@ -64,18 +64,20 @@ jobs:
         if: env.ACTION == 'egress-ip' || env.ACTION == 'egress-status'
         run: |
           echo "--- flyctl $(flyctl version)"
-          flyctl ips --help | sed -n '1,40p'
           echo "--- current IPs"
           flyctl ips list --app "$APP" || true
-          flyctl ips list-egress --app "$APP" 2>&1 || true
           if [ "$ACTION" = egress-ip ]; then
-            if flyctl ips list-egress --app "$APP" 2>/dev/null | grep -qE '([0-9]{1,3}\.){3}[0-9]{1,3}'; then
+            if flyctl ips list --app "$APP" | grep -qi egress; then
               echo "::notice::An egress IP already exists; nothing allocated."
             else
-              flyctl ips allocate-egress --help || true
-              flyctl ips allocate-egress --app "$APP" --region "$REGION" --yes || flyctl ips allocate-egress --app "$APP" --region "$REGION"
+              if ! out=$(flyctl ips allocate-egress --app "$APP" --region "$REGION" --yes 2>&1); then
+                echo "$out"
+                case "$out" in *"Free plan"*) echo "::error::Static egress IPs need Fly's Pay As You Go plan. Switch the organization's plan in the Fly dashboard (Billing), then run this action again.";; esac
+                exit 1
+              fi
+              echo "$out"
               echo "--- after"
-              flyctl ips list-egress --app "$APP" || true
+              flyctl ips list --app "$APP" || true
               # running machines pick up the new address on restart
               for id in $(flyctl machines list --app "$APP" --json | jq -r '.[] | select(.state=="started") | .id'); do flyctl machine restart "$id" --app "$APP" || true; done
             fi
