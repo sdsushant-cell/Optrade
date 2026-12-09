@@ -1,0 +1,90 @@
+name: Fly power schedule and egress IP
+
+# Runs the app only around market hours to save on Fly.io machine time. GitHub cron is UTC and can fire late by
+# up to ~15 minutes, so each start is well ahead of the session it serves. Opening the dashboard at any other time
+# still wakes the app (auto_start_machines in fly.toml); the next scheduled stop puts it back to sleep.
+#
+#   02:45 UTC Mon-Fri  start  (08:15 IST: Upstox login, swing scan and NSE ranking before 09:15)
+#   10:45 UTC Mon-Fri  stop   (16:15 IST: after the NSE close and the swing scanner's end-of-day save)
+#   12:45 UTC Mon-Fri  start  (18:15 IST: before the US open, 19:00 IST in US summer time, 20:00 IST in winter)
+#   21:15 UTC daily    stop   (02:45 IST: after the US close and square-off; daily, so a weekend wake-up stops too)
+on:
+  schedule:
+    - cron: '45 2 * * 1-5'
+    - cron: '45 10 * * 1-5'
+    - cron: '45 12 * * 1-5'
+    - cron: '15 21 * * *'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: start, stop, egress-ip (allocate a static outbound IP if there is none, then show it), or egress-status
+        default: egress-status
+
+concurrency: fly-deploy        # never start or stop in the middle of a deploy
+
+jobs:
+  power:
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      APP: optrade-scalper-88w3q
+      REGION: sin
+    steps:
+      - name: Pick the action
+        run: |
+          case "${{ github.event.schedule }}" in
+            '45 2 * * 1-5'|'45 12 * * 1-5') A=start;;
+            '45 10 * * 1-5'|'15 21 * * *') A=stop;;
+            *) A="${{ inputs.action }}";;
+          esac
+          case "$A" in start|stop|egress-ip|egress-status) ;; *) echo "::error::Unknown action: $A"; exit 1;; esac
+          echo "ACTION=$A" >> "$GITHUB_ENV"
+          echo "Action: $A"
+
+      - name: Install flyctl
+        run: |
+          curl -fsSL https://fly.io/install.sh | sh
+          echo "$HOME/.fly/bin" >> "$GITHUB_PATH"
+
+      - name: Start or stop the machines
+        if: env.ACTION == 'start' || env.ACTION == 'stop'
+        run: |
+          ids=$(flyctl machines list --app "$APP" --json | jq -r '.[].id')
+          [ -n "$ids" ] || { echo "::warning::No machines in $APP"; exit 0; }
+          for id in $ids; do flyctl machine "$ACTION" "$id" --app "$APP" || true; done
+          flyctl machines list --app "$APP"
+          if [ "$ACTION" = start ]; then
+            for i in $(seq 1 24); do s=$(curl -fsS "https://$APP.fly.dev/healthz" || true); [ -n "$s" ] && break; sleep 5; done
+            echo "::notice::Started. Health: ${s:-no answer yet}"
+          else
+            echo "::notice::Stopped. The dashboard wakes it if you open it before the next scheduled start."
+          fi
+
+      - name: Static egress IP
+        if: env.ACTION == 'egress-ip' || env.ACTION == 'egress-status'
+        run: |
+          echo "--- flyctl $(flyctl version)"
+          flyctl ips --help | sed -n '1,40p'
+          echo "--- current IPs"
+          flyctl ips list --app "$APP" || true
+          flyctl ips list-egress --app "$APP" 2>&1 || true
+          if [ "$ACTION" = egress-ip ]; then
+            if flyctl ips list-egress --app "$APP" 2>/dev/null | grep -qE '([0-9]{1,3}\.){3}[0-9]{1,3}'; then
+              echo "::notice::An egress IP already exists; nothing allocated."
+            else
+              flyctl ips allocate-egress --help || true
+              flyctl ips allocate-egress --app "$APP" --region "$REGION" --yes || flyctl ips allocate-egress --app "$APP" --region "$REGION"
+              echo "--- after"
+              flyctl ips list-egress --app "$APP" || true
+              # running machines pick up the new address on restart
+              for id in $(flyctl machines list --app "$APP" --json | jq -r '.[] | select(.state=="started") | .id'); do flyctl machine restart "$id" --app "$APP" || true; done
+            fi
+          fi
+          echo "--- outbound address seen from inside the app"
+          id=$(flyctl machines list --app "$APP" --json | jq -r '[.[] | select(.state=="started")][0].id // empty')
+          if [ -n "$id" ]; then
+            sleep 20
+            flyctl machine exec "$id" "python -c \"import urllib.request;print(urllib.request.urlopen('https://api.ipify.org',timeout=10).read().decode())\"" --app "$APP" || true
+          else
+            echo "No running machine to check from."
+          fi
