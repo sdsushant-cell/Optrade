@@ -13,6 +13,7 @@ stock at once (see strategy.py), for these two setups and for any saved custom s
 from __future__ import annotations
 
 import csv
+import store
 import datetime as dt
 import io
 import json
@@ -302,21 +303,11 @@ class Scanner:
                            "saved": [{"name": x["name"], "summary": x.get("summary", ""), "text": x.get("text", ""), "description": st.describe(x)} for x in self.saved()]}
 
     def _save_signals(self, now: dt.datetime):
-        """After the close, keep the day's final signals beside the scalper's logs, once per day."""
+        """After the close, keep the day's final setups and open trades in the log database, once per day."""
         r = self.result
         if not r.get("signals") and not r.get("active") or r.get("provisional") or r.get("asof") != now.date().isoformat() or self.saved_for == now.date():
             return
-        d = self.logdir / now.date().isoformat()
-        d.mkdir(parents=True, exist_ok=True)
-        cols = ["date", "sym", "name", "setup", "close", "stop", "tgt", "risk_pct", "atr", "rsi", "volx", "chg_pct", "hist_n", "hist_win_pct", "hist_avg_ret", "why"]
-        with open(d / "swing_signals.csv", "w", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
-            w.writeheader()
-            for s in r["signals"]:
-                h = s.get("hist", {})
-                w.writerow({**{k: (round(v, 4) if isinstance(v, float) else v) for k, v in s.items()},
-                            "hist_n": h.get("n"), "hist_win_pct": h.get("win_pct"), "hist_avg_ret": h.get("avg_ret")})
-        (d / "swing_active.json").write_text(json.dumps(r.get("active", []), default=str, indent=1), encoding="utf-8")
+        store.get(self.data / "optrade.db").put_swing(now.date().isoformat(), r["signals"], r.get("active", []))
         self.saved_for = now.date()
 
     # ---------- views ----------

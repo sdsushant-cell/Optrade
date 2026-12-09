@@ -204,7 +204,7 @@ ol.log{max-height:calc(100svh - 170px)}
 <section class="band">
  <div class="panel"><h3>Equity curve</h3><p class="note" id="eqN" style="margin-top:2px"></p><div class="efig"><svg id="eq" role="img" aria-label="Cumulative net P&L by trade"></svg></div></div>
 <div style="margin-top:16px">
- <div class="sec"><h2 id="blT">Trade blotter</h2><span><span class="mu" id="cpS" aria-live="polite"></span> <span id="dl" hidden><a href="/api/trades.csv" download="trades-today.csv">Today's trades CSV</a> · <a href="/api/logs.zip" title="Every day's trades.csv, signals.csv and decisions.jsonl" download>All logs (zip)</a> </span><button type="button" id="cp">Copy as CSV</button></span></div>
+ <div class="sec"><h2 id="blT">Trade blotter</h2><span><span class="mu" id="cpS" aria-live="polite"></span> <span id="dl" hidden><a href="/api/trades.csv" download="trades-today.csv">Today's trades CSV</a> · <a href="/api/logs.zip" title="Every day's trades.csv, signals.csv and decisions.jsonl" download>All logs (zip)</a> · <a href="/api/optrade.db" title="The whole log database (SQLite): every screen, every day" download>Database</a> </span><button type="button" id="cp">Copy as CSV</button></span></div>
  <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>In</th><th>Out</th><th>Contract</th><th class="n">Qty</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Pts</th><th class="n">Charges</th><th class="n">Net P&amp;L</th><th>Why in, why out</th></tr></thead><tbody id="bl"></tbody></table></div>
 </div>
 </section>

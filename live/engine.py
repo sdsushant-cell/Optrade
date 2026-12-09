@@ -10,7 +10,7 @@ option and a ₹300 index option. No orders are ever sent to the broker.
 from __future__ import annotations
 
 import bisect
-import csv
+import store
 import datetime as dt
 import json
 import threading
@@ -74,12 +74,13 @@ class Portfolio:
         self.P = {**DEFAULTS, **{k: v for k, v in settings.items() if k in DEFAULTS}}
         self.disabled: set[str] = set(settings.get("disabled", []))
         self.date = dt.datetime.now(IST).date()
-        self.dir = logdir / self.date.isoformat()
-        self.dir.mkdir(parents=True, exist_ok=True)
+        self.db = store.get(logdir.parent / "optrade.db")
+        self.book = "opt"
         self.engines: dict[str, Engine] = {}
-        self.trades: list[dict] = []
-        self.log: list[dict] = []
-        self.halt = False
+        # today's trades and decision log survive a restart: they are read back from the database
+        self.trades: list[dict] = self.db.day_trades(self.book, self.date.isoformat())
+        self.log: list[dict] = self.db.day_log(self.book, self.date.isoformat())
+        self.halt = bool(self.trades) and sum(t.get("net") or 0 for t in self.trades) <= -self.P["dll"]
         self.run = True
         self.ended = False
         self.status = "Starting"
@@ -92,17 +93,10 @@ class Portfolio:
         e = {"t": hms(now), "s": sym, "b": bold, "m": msg, "c": kind}
         self.log.insert(0, e)
         del self.log[1500:]
-        with open(self.dir / "decisions.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps({"date": self.date.isoformat(), **e, **({"data": data} if data else {})}, ensure_ascii=False, default=str) + "\n")
+        self.db.add_decision(self.book, self.date.isoformat(), e, data)
 
     def signal_row(self, r: dict):
-        path = self.dir / "signals.csv"
-        new = not path.exists()
-        with open(path, "a", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=SIGNAL_COLS, extrasaction="ignore")
-            if new:
-                w.writeheader()
-            w.writerow({k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()})
+        self.db.add_signal(self.book, self.date.isoformat(), {k: r.get(k) for k in SIGNAL_COLS if k in r})
 
     def open_count(self) -> int:
         return sum(1 for e in self.engines.values() if e.pos)
@@ -129,19 +123,7 @@ class Portfolio:
     def record(self, t: dict, now):
         t["n"] = len(self.trades) + 1
         self.trades.append(t)
-        path = self.dir / "trades.csv"
-        new = not path.exists()
-        if not new:
-            with open(path, encoding="utf-8") as f:
-                if f.readline().strip() != ",".join(TRADE_COLS):      # written by an older version: keep it aside
-                    path.rename(self.dir / f"trades_old_{dt.datetime.now(IST):%H%M%S}.csv")
-                    new = True
-        row = {**t, **{f"f_{k}": v for k, v in (t.get("f") or {}).items()}, "settings": json.dumps(t.get("settings") or {}, separators=(",", ":"))}
-        with open(path, "a", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=TRADE_COLS, extrasaction="ignore")
-            if new:
-                w.writeheader()
-            w.writerow({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items()})
+        self.db.add_trade(self.book, self.date.isoformat(), t)
         day = sum(x["net"] for x in self.trades)
         if not self.halt and day <= -self.P["dll"]:
             self.halt = True
@@ -155,7 +137,7 @@ class Portfolio:
             if minute_of(now) >= DAY_MIN and not self.ended and any(e.candles for e in self.engines.values()):
                 self.ended = True
                 net = sum(x["net"] for x in self.trades)
-                self.note("ALL", f"Session closed. {len(self.trades)} trades across {len({t['sym'] for t in self.trades})} instruments, net {inr(net)}. Logs are in {self.dir}.", now=now)
+                self.note("ALL", f"Session closed. {len(self.trades)} trades across {len({t['sym'] for t in self.trades})} instruments, net {inr(net)}. Saved to the log database.", now=now)
 
     def set_run(self, run: bool):
         with self.lock:

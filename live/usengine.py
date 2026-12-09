@@ -7,7 +7,7 @@ Session 09:30-16:00 New York time; last entry 15:30, square-off 15:50. No orders
 """
 from __future__ import annotations
 
-import csv
+import store
 import datetime as dt
 import json
 import logging
@@ -115,12 +115,13 @@ class USPortfolio:
         self.P = {**mk.defaults, **{k: v for k, v in settings.items() if k in mk.defaults}}
         self.disabled: set[str] = set(settings.get("disabled", []))
         self.date = dt.datetime.now(mk.tz).date()
-        self.dir = logdir / self.date.isoformat()
-        self.dir.mkdir(parents=True, exist_ok=True)
+        self.db = store.get(logdir.parent / "optrade.db")
+        self.book = mk.code
         self.engines: dict[str, USEngine] = {}
-        self.trades: list[dict] = []
-        self.log: list[dict] = []
-        self.halt = False
+        # today's trades and decision log survive a restart: they are read back from the database
+        self.trades: list[dict] = self.db.day_trades(self.book, self.date.isoformat())
+        self.log: list[dict] = self.db.day_log(self.book, self.date.isoformat())
+        self.halt = bool(self.trades) and sum(t.get("net") or 0 for t in self.trades) <= -self.P["dll"]
         self.run = True
         self.ended = False
         self.status = "Starting"
@@ -133,17 +134,10 @@ class USPortfolio:
         e = {"t": self.mk.hms(now), "s": sym, "b": bold, "m": msg, "c": kind}
         self.log.insert(0, e)
         del self.log[1500:]
-        with open(self.dir / "decisions.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps({"date": self.date.isoformat(), **e, **({"data": data} if data else {})}, ensure_ascii=False, default=str) + "\n")
+        self.db.add_decision(self.book, self.date.isoformat(), e, data)
 
-    def _csv(self, name, cols, row):
-        path = self.dir / name
-        new = not path.exists()
-        with open(path, "a", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
-            if new:
-                w.writeheader()
-            w.writerow({k: (round(v, 4) if isinstance(v, float) else v) for k, v in row.items()})
+    def signal_row(self, r: dict):
+        self.db.add_signal(self.book, self.date.isoformat(), {k: r.get(k) for k in SIGNAL_COLS if k in r})
 
     def open_count(self) -> int:
         return sum(1 for e in self.engines.values() if e.pos)
@@ -165,8 +159,7 @@ class USPortfolio:
     def record(self, t, now):
         t["n"] = len(self.trades) + 1
         self.trades.append(t)
-        self._csv("trades.csv", TRADE_COLS, {**t, **{f"f_{k}": v for k, v in (t.get("f") or {}).items()},
-                                             "settings": json.dumps(t.get("settings") or {}, separators=(",", ":"))})
+        self.db.add_trade(self.book, self.date.isoformat(), t)
         day = sum(x["net"] for x in self.trades)
         if not self.halt and day <= -self.P["dll"]:
             self.halt = True
@@ -561,7 +554,7 @@ class USEngine:
                 fav, adv = (r["hi"], r["lo"]) if r["k"] == 1 else (r["lo"], r["hi"])
                 r["best15_pct"] = (fav / r["px0"] - 1) * 100 * r["k"]
                 r["worst15_pct"] = (adv / r["px0"] - 1) * 100 * r["k"]
-                self.pf._csv("signals.csv", SIGNAL_COLS, r)
+                self.pf.signal_row(r)
             else:
                 keep.append(r)
         self.tracking = keep

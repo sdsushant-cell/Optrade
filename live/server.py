@@ -29,6 +29,9 @@ from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
 from engine import DAY_MIN, IST, Engine, Portfolio, hms, minute_of
+import engine as opt_engine
+import usengine as stock_engine
+import store
 import strategy as st
 from swing import Scanner
 from usengine import USApp
@@ -43,6 +46,13 @@ DATA = Path(os.getenv("DATA_DIR", str(HERE)))
 DATA.mkdir(parents=True, exist_ok=True)
 SETTINGS = DATA / "settings.json"
 LOGDIR = DATA / "logs"
+DB = store.get(DATA / "optrade.db")     # every screen's trades, signals and decisions, on the same persistent volume
+for _book, _dir in (("opt", LOGDIR), ("us", DATA / "logs-us"), ("in", DATA / "logs-in")):
+    try:                              # per-day CSV/JSONL folders written by earlier versions: loaded once, files left in place
+        if (_n := DB.import_dir(_book, _dir)):
+            logging.getLogger("optrade").info("Imported %d days of %s logs from %s into %s", _n, _book, _dir, DB.path)
+    except Exception:
+        logging.getLogger("optrade").exception("Importing %s logs from %s failed", _book, _dir)
 PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")
 LOGIN_BLOCK = DATA / "login_blocked.json"
 # How the server gets the day's Upstox token:
@@ -387,6 +397,7 @@ def healthz():
     pf = A.pf
     return {"ok": True, "status": A.status, "instruments": len(pf.engines) if pf else 0,
             "ticking": sum(1 for e in pf.engines.values() if e.last_tick) if pf else 0, "swing": SCAN.status,
+            "db": DB.stats(),
             "us": {"status": US.status, "stocks": len(US.pf.engines) if US.pf else 0,
                    "ticking": sum(1 for e in US.pf.engines.values() if e.last_tick) if US.pf else 0, "mode": US.mode},
             "nse": {"status": IN.status, "stocks": len(IN.pf.engines) if IN.pf else 0,
@@ -404,7 +415,7 @@ def state_json(sel: str | None = None) -> str:
     with pf.lock:
         e = pf.engines.get(sel or "") or pf.engines.get("NIFTY") or next(iter(pf.engines.values()), None)
         s = {**base, "status": pf.status, "trades": pf.trades, "log": pf.log[:200], "halt": pf.halt, "run": pf.run, "ended": pf.ended,
-             "settings": pf.settings_blob(), "logdir": str(pf.dir), "openCount": pf.open_count(),
+             "settings": pf.settings_blob(), "openCount": pf.open_count(),
              "instruments": [x.summary(now) for x in pf.engines.values()]}
         if e:
             s.update(e.detail(now))
@@ -475,8 +486,8 @@ async def post_run(body: dict):
 
 @api.get("/api/trades.csv")
 def trades_csv():
-    p = A.pf.dir / "trades.csv" if A.pf else None
-    return PlainTextResponse(p.read_text(encoding="utf-8") if p and p.exists() else "", media_type="text/csv")
+    rows = [store.flat_trade(t) for t in A.pf.trades] if A.pf else []
+    return PlainTextResponse(store.to_csv(opt_engine.TRADE_COLS, rows) if rows else "", media_type="text/csv")
 
 
 @api.get("/swing")
@@ -547,22 +558,26 @@ async def swing_rescan():
     return JSONResponse({"error": err}, 429) if err else {"ok": True}
 
 
+COLS = {"opt": (opt_engine.TRADE_COLS, opt_engine.SIGNAL_COLS), "us": (stock_engine.TRADE_COLS, stock_engine.SIGNAL_COLS),
+        "in": (stock_engine.TRADE_COLS, stock_engine.SIGNAL_COLS)}
+
+
 @api.get("/api/logs")
-def list_logs():
-    """Days with saved logs, newest first, and the files in each."""
-    days = sorted((d for d in LOGDIR.glob("????-??-??") if d.is_dir()), reverse=True) if LOGDIR.exists() else []
-    return [{"date": d.name, "files": {f.name: f.stat().st_size for f in sorted(d.iterdir()) if f.is_file()}} for d in days]
+def list_logs(book: str = "opt"):
+    """Days with saved logs, newest first: trades, net P&L, signals and decisions per day. book: opt, us or in."""
+    return DB.days(book) if book in COLS else []
 
 
-def _zip_logs(root: Path, prefix: str, readme: str, start: str, end: str) -> Response:
+def _zip_logs(book: str, prefix: str, readme: str, start: str, end: str) -> Response:
+    """The chosen days from the log database, as one folder of trades.csv, signals.csv and decisions.jsonl per day."""
+    tc, sc = COLS[book]
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        for d in sorted(root.glob("????-??-??")) if root.exists() else []:
-            if not d.is_dir() or (start and d.name < start) or (end and d.name > end):
+        for d in sorted(x["date"] for x in DB.days(book)):
+            if (start and d < start) or (end and d > end):
                 continue
-            for f in sorted(d.iterdir()):
-                if f.is_file():
-                    z.write(f, f"{prefix}/{d.name}/{f.name}")
+            for name, body in DB.export_day(book, d, tc, sc).items():
+                z.writestr(f"{prefix}/{d}/{name}", body)
         z.writestr(f"{prefix}/README.txt", readme)
     name = f"{prefix}-{start or 'all'}{'-to-' + end if end else ''}.zip"
     return Response(buf.getvalue(), media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
@@ -571,10 +586,20 @@ def _zip_logs(root: Path, prefix: str, readme: str, start: str, end: str) -> Res
 @api.get("/api/logs.zip")
 def logs_zip(start: str = "", end: str = ""):
     """Every saved day (or the days from start to end, YYYY-MM-DD) as one zip: trades.csv, signals.csv, decisions.jsonl per day."""
-    return _zip_logs(LOGDIR, "optrade-logs", LOG_README, start, end)
+    return _zip_logs("opt", "optrade-logs", LOG_README, start, end)
+
+
+@api.get("/api/optrade.db")
+def db_download():
+    """The whole log database (SQLite) as one file: every screen, every day. Open it with any SQLite tool."""
+    return Response(DB.backup_bytes(), media_type="application/vnd.sqlite3",
+                    headers={"Content-Disposition": f'attachment; filename="optrade-{dt.date.today().isoformat()}.db"'})
 
 
 LOG_README = """Optrade paper-trading logs, one folder per trading day (IST).
+All logs live in one SQLite database on the app's persistent volume; these files are exported from it on download.
+The whole database is at /api/optrade.db (tables trades, signals, decisions, swing_days; each row's full record is JSON).
+swing_signals.csv / swing_active.json: the swing scanner's final setups and open swing trades after that day's close.
 
 trades.csv       One row per closed paper trade. f_* columns are the market at entry (EMA, VWAP, RSI, option quote,
                  spread, delta, IV). mfe_pct / mae_pct are the best and worst premium reached while held, as % of entry.
@@ -589,6 +614,7 @@ trades_old_*.csv Trades written by an earlier version, in its older column layou
 
 
 US_README = """Optrade US stock scalper paper-trading logs, one folder per New York trading day. Times are New York time.
+Exported from the app's log database (SQLite on its persistent volume); the whole database is at /api/optrade.db.
 
 trades.csv       One row per closed paper trade (side long or short). f_* columns are the market at entry (EMA, VWAP, RSI,
                  bid/ask when streamed, beta, typical daily range, data source). mfe_pct / mae_pct are the best and worst move
@@ -632,12 +658,16 @@ def stock_routes(prefix: str, app, page: str, readme: str, zipname: str):
 
     @api.get(f"/api/{prefix}/trades.csv", name=f"{prefix}_csv")
     def csv_():
-        p = app.pf.dir / "trades.csv" if app.pf else None
-        return PlainTextResponse(p.read_text(encoding="utf-8") if p and p.exists() else "", media_type="text/csv")
+        rows = [store.flat_trade(t) for t in app.pf.trades] if app.pf else []
+        return PlainTextResponse(store.to_csv(stock_engine.TRADE_COLS, rows) if rows else "", media_type="text/csv")
+
+    @api.get(f"/api/{prefix}/logs", name=f"{prefix}_days")
+    def days_():
+        return DB.days(prefix)
 
     @api.get(f"/api/{prefix}/logs.zip", name=f"{prefix}_zip")
     def zip_(start: str = "", end: str = ""):
-        return _zip_logs(app.logdir, zipname, readme, start, end)
+        return _zip_logs(prefix, zipname, readme, start, end)
 
     @api.websocket(f"/ws-{prefix}", name=f"{prefix}_ws")
     async def ws_(sock: WebSocket):

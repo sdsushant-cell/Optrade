@@ -16,12 +16,18 @@ Paper-trading scalper for Nifty weekly options. Buys the ATM CE on a bullish EMA
 3. `cp live/.env.example live/.env` and fill it in. `.env` is git-ignored; never commit it.
 4. Run `live/run.sh` (macOS/Linux) or `live\run.bat` (Windows), then open http://127.0.0.1:8000.
 
-Trades go to `live/logs/<date>/trades.csv`; every decision to `live/logs/<date>/decisions.jsonl`.
+Trades, signals and every decision go to the log database `optrade.db` (SQLite) in `DATA_DIR`.
 Strategy settings changed in the page are saved to `live/settings.json`.
 
 ## Logs for analysis
 
-Each trading day gets a folder under `DATA_DIR/logs/YYYY-MM-DD/` (the Fly volume in the cloud). On the dashboard, **All logs (zip)** downloads every day (`/api/logs.zip?start=YYYY-MM-DD&end=YYYY-MM-DD` narrows it), and `/api/logs` lists the saved days.
+Every screen logs to one SQLite database, `DATA_DIR/optrade.db` (on the Fly volume in the cloud), so nothing is lost on a restart or redeploy: today's trades and decision log are read back when the app starts. Tables: `trades`, `signals`, `decisions` (each keyed by `book`: `opt`, `us`, `in`, and `date`, with the full record as JSON in `data`) and `swing_days`.
+
+- **Database** on each scalper page (`/api/optrade.db`) downloads a consistent copy of the whole database; open it with `sqlite3` or any SQLite tool.
+- **All logs (zip)** exports every day as the familiar per-day files (`/api/logs.zip?start=YYYY-MM-DD&end=YYYY-MM-DD` narrows it); `/api/logs?book=opt|us|in` lists the saved days with trade count and net P&L.
+- Per-day `logs*/YYYY-MM-DD/` folders written by earlier versions are imported into the database once at startup and left in place.
+
+Each day in the zip holds:
 
 - `trades.csv`: one row per paper trade with the market at entry (`f_*` columns: EMA gap, VWAP distance, RSI, option bid/ask/spread, delta, IV, time), best and worst premium while held (`mfe_pct`, `mae_pct`), minutes held, `exit_code`, and the settings in force as JSON.
 - `signals.csv`: every EMA cross after warm-up, taken or skipped, with a skip `code` and the ATM option's mid price at the signal and 5, 10 and 15 minutes later. Comparing skipped rows with taken ones shows what each filter costs or saves.
@@ -29,7 +35,7 @@ Each trading day gets a folder under `DATA_DIR/logs/YYYY-MM-DD/` (the Fly volume
 
 ## Swing scanner
 
-`/swing` (linked from the dashboard header) scans the Nifty 200 (NSE's published list, cached on the volume; the 200 most liquid F&O stocks if it cannot be downloaded) on daily Upstox candles for two long-only setups, breakouts and uptrend pullbacks, and replays the same rules over about two years to list every past trade with its result. Today's candle is built from live quotes and refreshed every 5 minutes in market hours; after the close the day's setups are saved to `logs/YYYY-MM-DD/swing_signals.csv`. Rules are in `live/swing.py`.
+`/swing` (linked from the dashboard header) scans the Nifty 200 (NSE's published list, cached on the volume; the 200 most liquid F&O stocks if it cannot be downloaded) on daily Upstox candles for two long-only setups, breakouts and uptrend pullbacks, and replays the same rules over about two years to list every past trade with its result. Today's candle is built from live quotes and refreshed every 5 minutes in market hours; after the close the day's setups and open swing trades are saved to the log database (exported as `swing_signals.csv` in the options logs zip). Rules are in `live/swing.py`.
 
 ### Custom strategies in plain English
 
@@ -42,7 +48,7 @@ On `/swing`, **Build a strategy in plain English** reads your description with a
 - **Universe**, re-ranked every New York morning: about 70 liquid, usually high-beta names; those with a 60-session beta to SPY of 1.2 or more, the `US_STOCKS` (default 30) with the most 20-day dollar volume.
 - **Data**: Yahoo Finance, no account or key (`live/usfeed.py`). Live prices come from Yahoo's price stream; if it goes quiet, 1-minute bars are polled. These endpoints are unofficial and can change or rate-limit without notice.
 - **Fills**: at the streamed bid/ask when fresh, otherwise last price ± 2 bps. Fees: SEC fee and FINRA TAF on the sell leg, commission-free broker assumed.
-- **Logs**: `logs-us/<date>/` with `trades.csv`, `signals.csv` (price 5/10/15 minutes after every cross, taken or skipped) and `decisions.jsonl`; download from the page with *All US logs (zip)*.
+- **Logs**: in the log database (book `us`); *All US logs (zip)* exports `trades.csv`, `signals.csv` (price 5/10/15 minutes after every cross, taken or skipped) and `decisions.jsonl` per day.
 - It runs independently of the Upstox login. Set `US_ENABLED=0` to turn it off.
 
 ## NSE stock scalper
@@ -52,4 +58,4 @@ On `/swing`, **Build a strategy in plain English** reads your description with a
 - **Universe**, re-ranked on every daily Upstox login from the swing scanner's Nifty 200 daily history: of the 150 stocks with the most 20-day turnover, the `NSE_STOCKS` (default 100) with the highest 60-session beta to the Nifty 50.
 - **Data**: the options scalper's Upstox feed (full mode): last price, bid/ask, the exchange VWAP and day volume. The previous session's 1-minute candles seed EMA/RSI; today's candles so far are loaded at start.
 - **Charges** are estimated for an intraday (MIS) order: brokerage 0.03% or ₹20 an order (lower), STT 0.025% on the sell, NSE transaction 0.00297%, SEBI fee, stamp duty 0.003% on the buy, 18% GST.
-- **Logs**: `logs-in/<date>/` with `trades.csv`, `signals.csv`, `decisions.jsonl`; *All NSE logs (zip)* on the page. Set `NSE_ENABLED=0` to turn it off.
+- **Logs**: in the log database (book `in`); *All NSE logs (zip)* on the page exports `trades.csv`, `signals.csv`, `decisions.jsonl` per day. Set `NSE_ENABLED=0` to turn it off.
