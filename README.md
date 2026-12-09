@@ -70,7 +70,7 @@ The same workflow's `egress-ip` action gives the app a static outbound IP (app-s
 
 `live/broker.py` copies the options scalper's **Nifty and F&O stock** paper trades to the Upstox account, through the static egress IP registered with Upstox. It is **off until switched on** in the Real orders tab of the options page (with a confirmation); the switch is remembered across restarts, and a red REAL ON badge shows in the header while it is on.
 
-- 1 lot, one real position at a time, at most 5 real trades a day; real entries stop for the day once the day's real net P&L reaches −₹500. BankNifty, Sensex and the NSE/US stock screens stay paper only. Set `LIMITS["stocks"] = False` in `live/broker.py` to go back to Nifty only.
+- 1 lot, one real position at a time, at most 5 real trades a day; real entries stop for the day once the day's real net P&L reaches −₹500. BankNifty, Sensex and the NSE/US stock screens stay paper only. Lots per trade, max cost per trade, real trades a day, the daily loss limit and whether stock options are included can be changed in the Real orders tab (saved in `DATA_DIR/real.json`); one real position at a time is fixed.
 - Entry: LIMIT buy at the live ask plus about 1%, cancelled if not filled in 8 seconds (no chasing). Skipped if one lot costs over ₹15,000.
 - Every fill gets a protective SELL stop-loss (SL) order at the broker at the paper stop, raised as the paper trail moves. If Upstox refuses it, the position is sold at once.
 - Exit: the stop order is cancelled (or, if it already filled, that is the exit), then a LIMIT sell at the bid, repriced lower every few seconds until filled. A sell is never larger than the quantity Upstox reports as held, so the app cannot go short by mistake.

@@ -40,6 +40,10 @@ EXIT_STEPS = (0.01, 0.03, 0.06, 0.10, 0.15)   # exit limit: bid minus this fract
 SL_LIMIT_GAP = 0.05      # protective stop: limit price this fraction under the trigger
 
 
+# what the dashboard may change, with the allowed range; "maxopen" stays 1 (one tracked position)
+EDITABLE = {"lots": (int, 1, 10), "maxt": (int, 1, 50), "dll": (float, 100.0, 100000.0), "max_cost": (float, 1000.0, 1000000.0), "stocks": (bool, None, None)}
+
+
 def eligible(sym: str, kind: str | None) -> bool:
     """Which paper trades are copied to the broker: Nifty, plus every F&O stock's options. Other indices stay paper."""
     return sym in LIMITS["syms"] or (LIMITS["stocks"] and kind == "stock")
@@ -126,6 +130,9 @@ class RealTrader:
         self.api: Upstox | None = None
         self.quote = lambda key: None                       # latest {bid, ask, ltp} for a contract, set by the server
         st = self._load()
+        for k, v in (st.get("limits") or {}).items():          # limits changed on the dashboard earlier
+            if k in EDITABLE:
+                LIMITS[k] = self._clean(k, v)
         self.on = bool(st.get("on"))
         self.pos: dict | None = st.get("pos")              # the open real position, persisted so a restart can close it
         self.date = dt.datetime.now(IST).date().isoformat()
@@ -149,7 +156,7 @@ class RealTrader:
 
     def _save(self):
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"on": self.on, "pos": self.pos}, default=str))
+        tmp.write_text(json.dumps({"on": self.on, "pos": self.pos, "limits": {k: LIMITS[k] for k in EDITABLE}}, default=str))
         tmp.replace(self.path)
 
     def _roll_day(self):
@@ -208,7 +215,7 @@ class RealTrader:
             self._roll_day()
             return {"on": self.on, "connected": self.api is not None, "pos": self.pos, "trades": self.trades,
                     "net": round(self.day_net(), 2), "halted": self.halted(), "busy": self.busy or self.working, "last": self.last,
-                    "errors": self.errors[:5], "limits": LIMITS,
+                    "errors": self.errors[:5], "limits": dict(LIMITS),
                     "signals": [{**{k: v for k, v in r.items() if k != "job"}, "real": (r.get("job") or {}).get("real") or r.get("real")}
                                 for r in reversed(self.sigs[-100:])]}
 
@@ -222,6 +229,29 @@ class RealTrader:
                           "info", "REAL: CLEAN-UP.")
                 self.q.put(("exit", "Closed after a restart: the paper trade it mirrored was lost"))
 
+    @staticmethod
+    def _clean(k: str, v):
+        typ, lo, hi = EDITABLE[k]
+        if typ is bool:
+            return bool(v)
+        v = typ(v)
+        if not lo <= v <= hi:
+            raise ValueError(f"{k} must be between {lo:g} and {hi:g}")
+        return v
+
+    def set_limits(self, d: dict) -> dict:
+        """Change the real-order limits from the dashboard. Applies to the next entry; an open position is not touched."""
+        with self.lock:
+            new = {k: self._clean(k, v) for k, v in d.items() if k in EDITABLE}
+            if not new or all(LIMITS[k] == v for k, v in new.items()):
+                return self.state()
+            LIMITS.update(new)
+            self._save()
+            self._say(f"Real-order limits changed: {scope_text()}, {LIMITS['lots']} lot{'s' if LIMITS['lots'] > 1 else ''} a trade, "
+                      f"at most {inr(LIMITS['max_cost'])} a trade, {LIMITS['maxt']} trades a day, stop for the day after a {inr(LIMITS['dll'])} loss.",
+                      "info", "REAL LIMITS.")
+            return self.state()
+
     def set_on(self, on: bool) -> dict:
         with self.lock:
             if on == self.on:
@@ -229,7 +259,7 @@ class RealTrader:
             self.on = on
             self._save()
             if on:
-                self._say(f"Real orders switched ON: {scope_text()}, {LIMITS['lots']} lot, {LIMITS['maxopen']} position at a time, at most {LIMITS['maxt']} trades "
+                self._say(f"Real orders switched ON: {scope_text()}, {LIMITS['lots']} lot{'s' if LIMITS['lots'] > 1 else ''}, {LIMITS['maxopen']} position at a time, at most {LIMITS['maxt']} trades "
                           f"a day, stops for the day after a {inr(LIMITS['dll'])} loss. Paper trading carries on beside it.", "info", "REAL ORDERS ON.")
             else:
                 self._say("Real orders switched OFF. No new real entries" + ("; the open real position is being closed." if self.pos else "."), "info", "REAL ORDERS OFF.")
@@ -269,8 +299,9 @@ class RealTrader:
             qty = LIMITS["lots"] * e.lot
             cost = p["entry"] * qty
             if cost > LIMITS["max_cost"]:
-                self._say(f"Paper entry not copied: one lot costs {inr(cost)}, above the {inr(LIMITS['max_cost'])} real cap.", "skip", "REAL: SKIPPED.")
-                self._skip_why = f"not sent: one lot costs {inr(cost)}, above the {inr(LIMITS['max_cost'])} real cap"
+                what = f"{LIMITS['lots']} lots" if LIMITS["lots"] > 1 else "one lot"
+                self._say(f"Paper entry not copied: {what} cost {inr(cost)}, above the {inr(LIMITS['max_cost'])} real cap per trade.", "skip", "REAL: SKIPPED.")
+                self._skip_why = f"not sent: {what} cost {inr(cost)}, above the {inr(LIMITS['max_cost'])} real cap per trade"
                 return
             self.busy = True
             self.pending_key = p["key"]

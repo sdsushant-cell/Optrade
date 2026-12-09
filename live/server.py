@@ -497,6 +497,15 @@ async def real_switch(request: Request):
     return REAL.state() if body["on"] == REAL.on else REAL.set_on(body["on"])
 
 
+@api.post("/api/real/limits")
+async def real_limits(body: dict):
+    """Change the real-order limits: lots, maxt, dll, max_cost, stocks."""
+    try:
+        return REAL.set_limits(body)
+    except (TypeError, ValueError) as e:
+        return JSONResponse({"error": str(e)}, 400)
+
+
 @api.post("/api/run")
 async def post_run(body: dict):
     if A.pf:
