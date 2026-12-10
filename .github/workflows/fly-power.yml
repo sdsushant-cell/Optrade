@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: start, stop, egress-ip (allocate a static outbound IP if there is none, then show it), egress-status, or order-probe (place and cancel an unfillable test order)
+        description: start, stop, egress-ip (allocate a static outbound IP if there is none, then show it), egress-status, order-probe (place and cancel an unfillable test order), or real-diag (read-only, today's paper vs real trades)
         default: egress-status
 
 concurrency: fly-deploy        # never start or stop in the middle of a deploy
@@ -37,7 +37,7 @@ jobs:
             '45 10 * * 1-5'|'15 21 * * *') A=stop;;
             *) A="${{ inputs.action }}";;
           esac
-          case "$A" in start|stop|egress-ip|egress-status|order-probe) ;; *) echo "::error::Unknown action: $A"; exit 1;; esac
+          case "$A" in start|stop|egress-ip|egress-status|order-probe|real-diag) ;; *) echo "::error::Unknown action: $A"; exit 1;; esac
           echo "ACTION=$A" >> "$GITHUB_ENV"
           echo "Action: $A"
 
@@ -92,7 +92,7 @@ jobs:
           fi
 
       - uses: actions/checkout@v4
-        if: env.ACTION == 'order-probe'
+        if: env.ACTION == 'order-probe' || env.ACTION == 'real-diag'
 
       - name: Order probe (unfillable 0.05 limit buy, cancelled at once)
         if: env.ACTION == 'order-probe'
@@ -102,4 +102,12 @@ jobs:
           # copied into the running machine (no deploy, so no restart and no new Upstox login needed)
           B=$(base64 -w0 live/probe.py)
           flyctl machine exec "$id" "sh -c 'echo $B | base64 -d > /tmp/probe.py && runuser -u app -- env PYTHONPATH=/app/live python /tmp/probe.py'" --app "$APP" --timeout 180
+
+      - name: Real-order diagnosis (read-only)
+        if: env.ACTION == 'real-diag'
+        run: |
+          id=$(flyctl machines list --app "$APP" --json | jq -r '[.[] | select(.state=="started")][0].id // empty')
+          [ -n "$id" ] || { echo "::error::The app is not running."; exit 1; }
+          B=$(base64 -w0 live/diag.py)
+          flyctl machine exec "$id" "sh -c 'echo $B | base64 -d > /tmp/diag.py && runuser -u app -- python /tmp/diag.py'" --app "$APP" --timeout 120
 
