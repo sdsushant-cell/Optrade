@@ -247,11 +247,12 @@ ol.log{max-height:calc(100svh - 170px)}
     <label>Real trades a day<input type="number" id="rmaxt" min="1" max="50" step="1"></label>
     <label>Stop for the day after a loss of, ₹<input type="number" id="rdll" min="100" max="100000" step="100"></label>
     <label class="ck"><input type="checkbox" id="rstocks">Include stock options (Nifty is always included)</label>
+    <label class="ck"><input type="checkbox" id="rindices">Include BankNifty and Sensex options</label>
    </form>
    <p class="note" id="realFN">One real position at a time. Changes apply from the next entry; an open position keeps its order.</p>
   </div>
   <div class="panel"><h3>Will the next signal become a real order?</h3><ul class="chk" id="realC"></ul></div>
-  <div class="sec" style="margin-top:18px"><h2>Signals today</h2><span class="note">Every EMA 9/21 cross on Nifty and the F&amp;O stocks: what the paper strategy did, and what was sent to Upstox. Newest first.</span></div>
+  <div class="sec" style="margin-top:18px"><h2>Signals today</h2><span class="note">Every EMA 9/21 cross on the real-traded underlyings: what the paper strategy did, and what was sent to Upstox. Newest first.</span></div>
   <div class="scroll"><table class="stack"><thead><tr><th>Time</th><th>Underlying</th><th>Cross</th><th>Paper strategy</th><th>Real order</th></tr></thead><tbody id="realSig"></tbody></table></div>
 </section>
 </div><div id="tab-log" role="tabpanel" aria-labelledby="tb-log" tabindex="-1">
@@ -464,8 +465,8 @@ function drawEq(){const s=$('eq'),W=s.clientWidth,H=s.clientHeight;if(!W||!H)ret
  const L=8,R=70,T=12,B=12,mx=Math.max(...pts,0),mn=Math.min(...pts,0),rg=(mx-mn)||1,X=i=>L+i/(pts.length-1)*(W-L-R),Yv=v=>T+(mx-v)/rg*(H-T-B),last=pts[pts.length-1],col=last>=0?'var(--g)':'var(--r)';
  s.innerHTML=`<line x1="${L}" x2="${W-R}" y1="${Yv(0)}" y2="${Yv(0)}" stroke="var(--mu)" stroke-dasharray="3 3"/><text x="${W-R+6}" y="${Yv(0)+4}">₹0</text><polyline points="${pts.map((v,i)=>X(i).toFixed(1)+','+Yv(v).toFixed(1)).join(' ')}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round"/>${pts.map((v,i)=>i?`<circle cx="${X(i)}" cy="${Yv(v)}" r="3" fill="${col}"/>`:'').join('')}<text x="${W-R+6}" y="${Yv(last)+4}" style="fill:var(--ink);font-weight:600">${inr(last)}</text>`}
 function realUI(){const R=S.real;if(!R||!LIVE)return;$('realP').hidden=false;$('realH').hidden=!R.on;
- const L=R.limits||{};$('realN').textContent=`Copies the ${L.stocks?'Nifty and stock':'Nifty'} options paper trades to your Upstox account: ${L.lots} lot${L.lots>1?'s':''} a trade (skipped if that costs over ${inr(L.max_cost)}), one position at a time, at most ${L.maxt} trades a day, and no more real entries for the day after a ${inr(L.dll)} loss. Entries are limit buys at the ask; each fill gets a stop-loss order at the broker straight away; exits cancel it and sell. Paper trading carries on beside it. BankNifty and Sensex stay paper only.`;
- const act=document.activeElement;for(const[id,k]of[['rlots','lots'],['rcost','max_cost'],['rmaxt','maxt'],['rdll','dll']])if(act!==$(id))$(id).value=L[k];if(act!==$('rstocks'))$('rstocks').checked=!!L.stocks;
+ const L=R.limits||{};const sc=['Nifty'].concat(L.indices?['BankNifty','Sensex']:[],L.stocks?['stock']:[]);$('realN').textContent=`Copies the ${sc.length>1?sc.slice(0,-1).join(', ')+' and '+sc[sc.length-1]:sc[0]} options paper trades to your Upstox account: ${L.lots} lot${L.lots>1?'s':''} a trade (skipped if that costs over ${inr(L.max_cost)}), one position at a time, at most ${L.maxt} trades a day, and no more real entries for the day after a ${inr(L.dll)} loss. Entries are limit buys at the ask; each fill gets a stop-loss order at the broker straight away; exits cancel it and sell. Paper trading carries on beside it.${L.indices?'':' BankNifty and Sensex stay paper only.'}`;
+ const act=document.activeElement;for(const[id,k]of[['rlots','lots'],['rcost','max_cost'],['rmaxt','maxt'],['rdll','dll']])if(act!==$(id))$(id).value=L[k];if(act!==$('rstocks'))$('rstocks').checked=!!L.stocks;if(act!==$('rindices'))$('rindices').checked=!!L.indices;
  const b=$('realB');b.textContent=R.halted?'On, halted for today':R.on?'On':'Off';b.className='rb'+(R.on?' on':'');
  const t=$('realT');t.textContent=R.on?'Turn real orders off':'Turn real orders on';t.className=R.on?'on':'';
  $('realS').textContent=!R.connected?'Waiting for today\'s Upstox login.':R.busy?'Working an order…':(R.last||'');
@@ -482,7 +483,7 @@ $('realT').addEventListener('click',async()=>{const R=S.real||{};let body;
  if(R.on){if(!confirm('Turn real orders off?'+(R.pos?' The open real position will be sold now.':'')))return;body={on:false}}
  else{if(!confirm('Turn REAL orders on?\n\nFrom now on, each eligible paper entry also buys real lots in your Upstox account, with a stop-loss order at the broker, within the limits shown in this panel.\n\nThis trades real money.'))return;body={on:true,confirm:'REAL'}}
  $('realS').textContent='Sending…';try{const r=await fetch('/api/real',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);S.real=j;realUI()}catch(e){$('realS').textContent='Could not change it: '+e.message}});
-$('realF').addEventListener('change',async()=>{const b={lots:+$('rlots').value,max_cost:+$('rcost').value,maxt:+$('rmaxt').value,dll:+$('rdll').value,stocks:$('rstocks').checked};
+$('realF').addEventListener('change',async()=>{const b={lots:+$('rlots').value,max_cost:+$('rcost').value,maxt:+$('rmaxt').value,dll:+$('rdll').value,stocks:$('rstocks').checked,indices:$('rindices').checked};
  $('realFN').textContent='Saving…';try{const r=await fetch('/api/real/limits',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);S.real=j;$('realFN').textContent='Saved. One real position at a time. Changes apply from the next entry; an open position keeps its order.';document.activeElement.blur();realUI()}catch(e){$('realFN').textContent='Not saved: '+e.message}});
 function paint(){pend=false;realUI();kpis();posCard();readCard();drawChart();watch();if(dT){blotter();drawEq();dT=false}if(dL){logList();dL=false}}
 const req=()=>{if(!pend){pend=true;requestAnimationFrame(paint)}};

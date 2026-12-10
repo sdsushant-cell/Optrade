@@ -3,12 +3,13 @@
 Run on the Fly machine (fly-power workflow, action order-probe). It:
 1. shows the public IP the app's outgoing traffic comes from (should be the static egress IP);
 2. checks today's saved Upstox token against the profile endpoint;
-3. places a LIMIT BUY of 1 lot of the Nifty ATM call at 0.05, far below the market: the exchange either rejects it
+3. places a LIMIT BUY of 1 lot of the ATM call (Nifty, or PROBE_SYM such as SENSEX) at 0.05, far below the market: the exchange either rejects it
    as outside the price band or it rests unfilled, and it is cancelled straight away;
 4. prints what Upstox answered at each step. An IP problem shows up as an error from the place call itself.
 """
 from __future__ import annotations
 
+import os
 import sys
 import time
 import urllib.request
@@ -32,13 +33,14 @@ def main() -> int:
     except Exception as e:
         print(f"token: REJECTED ({e}). Log in again from the dashboard.")
         return 2
-    u = load_universe()["NIFTY"]
-    spot = rest.get("/v2/market-quote/ltp?instrument_key=NSE_INDEX%7CNifty%2050")["data"]
+    sym = os.getenv("PROBE_SYM", "NIFTY").upper()
+    u = load_universe()[sym]
+    spot = rest.get("/v2/market-quote/ltp?instrument_key=" + u.spot_key.replace("|", "%7C").replace(" ", "%20"))["data"]
     ltp = float(next(iter(spot.values()))["last_price"])
     strikes = sorted({k for k, t in u.chain if t == "CE"})
     k = min(strikes, key=lambda s: abs(s - ltp))
     key = u.chain[(k, "CE")]
-    print(f"Nifty {ltp:.2f}; probe contract: {k:g} CE {key}, lot {u.lot}")
+    print(f"{sym} {ltp:.2f}; probe contract: {k:g} CE {key}, lot {u.lot}")
     api = Upstox(token)
     try:
         oid = api.place(key, "BUY", u.lot, "LIMIT", 0.05)

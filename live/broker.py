@@ -34,23 +34,24 @@ ORDER_API = os.getenv("UPSTOX_ORDER_API", "https://api-hft.upstox.com")   # plac
 READ_API = os.getenv("UPSTOX_READ_API", "https://api.upstox.com")          # order details, positions
 TAG = "optrade"
 
-LIMITS = {"syms": ["NIFTY"], "stocks": True, "lots": 1, "maxopen": 1, "maxt": 5, "dll": 500.0, "max_cost": 15000.0}
+LIMITS = {"syms": ["NIFTY"], "stocks": True, "indices": True, "lots": 1, "maxopen": 1, "maxt": 5, "dll": 500.0, "max_cost": 15000.0}
 FILL_WAIT = 8.0          # seconds an entry may rest before it is cancelled
 EXIT_STEPS = (0.01, 0.03, 0.06, 0.10, 0.15)   # exit limit: bid minus this fraction, repriced every few seconds
 SL_LIMIT_GAP = 0.05      # protective stop: limit price this fraction under the trigger
 
 
 # what the dashboard may change, with the allowed range; "maxopen" stays 1 (one tracked position)
-EDITABLE = {"lots": (int, 1, 10), "maxt": (int, 1, 50), "dll": (float, 100.0, 100000.0), "max_cost": (float, 1000.0, 1000000.0), "stocks": (bool, None, None)}
+EDITABLE = {"lots": (int, 1, 10), "maxt": (int, 1, 50), "dll": (float, 100.0, 100000.0), "max_cost": (float, 1000.0, 1000000.0), "stocks": (bool, None, None), "indices": (bool, None, None)}
 
 
 def eligible(sym: str, kind: str | None) -> bool:
-    """Which paper trades are copied to the broker: Nifty, plus every F&O stock's options. Other indices stay paper."""
-    return sym in LIMITS["syms"] or (LIMITS["stocks"] and kind == "stock")
+    """Which paper trades are copied to the broker: Nifty always; F&O stock options and the other indices (BankNifty, Sensex) if switched on."""
+    return sym in LIMITS["syms"] or (LIMITS["stocks"] and kind == "stock") or (LIMITS.get("indices") and kind == "index")
 
 
 def scope_text() -> str:
-    return "Nifty" + (" and stock" if LIMITS["stocks"] else "") + " options"
+    parts = ["Nifty"] + (["BankNifty", "Sensex"] if LIMITS.get("indices") else []) + (["stock"] if LIMITS["stocks"] else [])
+    return (", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else parts[0]) + " options"
 
 
 class BrokerError(Exception):
@@ -555,7 +556,7 @@ class RealTrader:
         on = [x for x in el if x.sym not in pf.disabled]
         add(bool(on), f"Real-traded underlyings ticked 'Trade' in the watchlist ({len(on)} of {len(el)})",
             ("Nifty is unticked. " if e is not None and e.sym in pf.disabled else "")
-            + ("Tick them in the Watchlist tab." if not on else "Only these can send real orders; BankNifty and Sensex stay paper."))
+            + ("Tick them in the Watchlist tab." if not on else ("Only these can send real orders." if LIMITS.get("indices") else "Only these can send real orders; BankNifty and Sensex stay paper.")))
         opn = [x.sym for x in pf.engines.values() if x.pos]
         free = pf.open_count() < P["maxopen"]
         add(free, f"A free paper slot (Max open positions {P['maxopen']}, {len(opn)} in use)",

@@ -19,6 +19,9 @@ on:
       action:
         description: start, stop, egress-ip (allocate a static outbound IP if there is none, then show it), egress-status, order-probe (place and cancel an unfillable test order), or real-diag (read-only, today's paper vs real trades)
         default: egress-status
+      symbol:
+        description: underlying for order-probe (NIFTY, BANKNIFTY, SENSEX or an F&O stock)
+        default: NIFTY
 
 concurrency: fly-deploy        # never start or stop in the middle of a deploy
 
@@ -101,7 +104,8 @@ jobs:
           [ -n "$id" ] || { echo "::error::The app is not running."; exit 1; }
           # copied into the running machine (no deploy, so no restart and no new Upstox login needed)
           B=$(base64 -w0 live/probe.py)
-          flyctl machine exec "$id" "sh -c 'echo $B | base64 -d > /tmp/probe.py && runuser -u app -- env PYTHONPATH=/app/live python /tmp/probe.py'" --app "$APP" --timeout 180
+          SYM=$(echo "${{ inputs.symbol }}" | tr -cd 'A-Za-z'); SYM=${SYM:-NIFTY}
+          flyctl machine exec "$id" "sh -c 'echo $B | base64 -d > /tmp/probe.py && runuser -u app -- env PYTHONPATH=/app/live PROBE_SYM=$SYM python /tmp/probe.py'" --app "$APP" --timeout 180
 
       - name: Real-order diagnosis (read-only)
         if: env.ACTION == 'real-diag'
