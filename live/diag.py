@@ -37,3 +37,18 @@ for t, sym, msg, data in db.execute(
 print("\n== BUY entries (paper)")
 for t, sym, data in db.execute("SELECT t, sym, data FROM decisions WHERE book='opt' AND date=? AND kind='buy' ORDER BY id", (day,)):
     print(f"{t} {sym} {json.loads(data).get('b', '')}")
+
+print("\n== paper settings (options)")
+for name in ("settings.json",):
+    p = DATA / name
+    print(p.read_text() if p.exists() else "(none)")
+
+print("\n== paper signals by decision and reason code")
+for dec, code, n in db.execute(
+        "SELECT decision, json_extract(data,'$.code'), count(*) FROM signals WHERE book='opt' AND date=? GROUP BY 1,2 ORDER BY 3 DESC", (day,)):
+    print(f"{dec} {code}: {n}")
+print("\n== skips caused by paper limits (budget, trade cap, max open, loss limit)")
+for t, sym, msg in db.execute(
+        "SELECT t, sym, msg FROM decisions WHERE book='opt' AND date=? AND kind='skip' AND json_extract(data,'$.code') IN "
+        "('budget','trade_cap','max_open','loss_limit') ORDER BY id", (day,)):
+    print(f"{t} {sym} {msg[:200]}")
