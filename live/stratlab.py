@@ -58,7 +58,7 @@ def load_in():
         rows = get(u["key"], "days", 1, dt.date(2015, 1, 1), dt.date(2020, 12, 31)) + get(u["key"], "days", 1, dt.date(2021, 1, 1), today)
         time.sleep(0.2)
         if rows:
-            daily[u["sym"]] = day_frame(frame(rows))
+            daily[u["sym"]] = adjust_splits(day_frame(frame(rows)))
         if i < 100 and not os.getenv("NOHOURLY"):
             hr = []
             a = dt.date(2024, 1, 1)
@@ -68,7 +68,7 @@ def load_in():
                 a = b + dt.timedelta(days=1)
                 time.sleep(0.15)
             if hr:
-                hourly[u["sym"]] = frame(hr)
+                hourly[u["sym"]] = adjust_splits(frame(hr))
     idx = day_frame(frame(get("NSE_INDEX|Nifty 50", "days", 1, dt.date(2015, 1, 1), dt.date(2020, 12, 31)) + get("NSE_INDEX|Nifty 50", "days", 1, dt.date(2021, 1, 1), today)))
     return daily, hourly, idx, "Nifty 50"
 
@@ -77,6 +77,23 @@ def frame(rows) -> pd.DataFrame:
     df = pd.DataFrame([r[:6] for r in rows], columns=["t", "o", "h", "l", "c", "v"])
     df["t"] = pd.to_datetime(df["t"]).dt.tz_localize(None) if pd.to_datetime(df["t"]).dt.tz is None else pd.to_datetime(df["t"]).dt.tz_convert("Asia/Kolkata").dt.tz_localize(None)
     return df.drop_duplicates("t").sort_values("t").set_index("t").astype(float)
+
+
+def adjust_splits(df: pd.DataFrame) -> pd.DataFrame:
+    """Back-adjust splits and bonus issues: an overnight move beyond 35% (outside NSE's 20% price bands) is taken as a
+    corporate action, and every earlier price is scaled by close-before / open-after."""
+    df = df.copy()
+    c, o = df["c"].to_numpy(), df["o"].to_numpy()
+    for i in range(1, len(df)):
+        if not (c[i - 1] > 0 and o[i] > 0):
+            continue
+        k = c[i - 1] / o[i]
+        if k > 1 / 0.65 or k < 0.6:
+            for f in "ohlc":
+                df.iloc[:i, df.columns.get_loc(f)] /= k
+            df.iloc[:i, df.columns.get_loc("v")] *= k
+            c, o = df["c"].to_numpy(), df["o"].to_numpy()
+    return df
 
 
 def day_frame(df: pd.DataFrame) -> pd.DataFrame:
@@ -118,7 +135,7 @@ def load_us():
             daily[sym] = d
         h = yf(sym, "730d", "60m")
         if h is not None and len(h) > 300:
-            hourly[sym] = h
+            hourly[sym] = adjust_splits(h)
     return daily, hourly, yf("SPY", "10y", "1d"), "SPY"
 
 
@@ -313,7 +330,7 @@ def rebalance_portfolio(W, idx_c, kind):
         ok = c > s200
         days = c.index.to_series().dt.day_of_week == 4          # Fridays
         top = 10
-    C = c.to_numpy()
+    C = c.ffill().to_numpy()                                 # a day without a print is valued at the last price, not zero
     cash, hold, eq = 1.0, {}, np.zeros(len(c))
     for i in range(len(c)):
         val = cash + sum(n * C[i, j] for j, n in hold.items() if C[i, j] == C[i, j])
