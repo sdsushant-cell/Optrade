@@ -139,7 +139,7 @@ jobs:
         run: |
           id=$(flyctl machines list --app "$APP" --json | jq -r '[.[] | select(.state=="started")][0].id // empty')
           [ -n "$id" ] || { echo "::error::The app is not running."; exit 1; }
-          case "$ACTION" in htf-backtest) S=htf.py; F="htf.py";; strat-lab) S=stratlab.py; F="stratlab.py usfeed.py";; lab) S=$(echo "${{ inputs.symbol }}" | tr -cd 'a-z0-9_').py; F="$S"; [ -f "live/$S" ] || { echo "::error::no live/$S"; exit 1; };; *) S=stbt.py; F="bt.py stbt.py";; esac
+          case "$ACTION" in htf-backtest) S=htf.py; F="htf.py";; strat-lab) S=stratlab.py; F="stratlab.py usfeed.py";; lab) S=$(echo "${{ inputs.symbol }}" | tr -cd 'a-z0-9_').py; F="$S stratlab.py"; [ -f "live/$S" ] || { echo "::error::no live/$S"; exit 1; };; *) S=stbt.py; F="bt.py stbt.py";; esac
           MK=$(echo "${{ inputs.market }}" | tr -cd 'a-z'); MK=${MK:-in}
           B=$(tar -czf - -C live $F | base64 -w0)
           echo "payload ${#B} bytes"
