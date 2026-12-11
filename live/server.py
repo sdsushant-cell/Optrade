@@ -26,14 +26,15 @@ from pathlib import Path
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, Form, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import StreamingResponse, FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
 from engine import DAY_MIN, IST, Engine, Portfolio, hms, minute_of
 import engine as opt_engine
 import usengine as stock_engine
 import store
 import strategy as st
-from swing import Scanner
+from swing import Scanner, nifty500
+import datastore
 from broker import RealTrader
 from usengine import USApp
 from inengine import INApp
@@ -292,6 +293,7 @@ class App:
             ranked, _ = rank_stocks(rest, unds, 200)
             return [{"sym": s, "name": s, "key": unds[s].spot_key} for s in ranked]
         SCAN.start(rest, fallback)
+        DL.attach(rest)                  # resumes a history download that a restart or token expiry cut off
         if os.getenv("NSE_ENABLED", "1") == "1":
             IN.start(rest, self.feed, lambda: [{"sym": s, "name": unds[s].name, "key": unds[s].spot_key} for s in rank_stocks(rest, unds, 200)[0]])
 
@@ -358,6 +360,31 @@ SCAN = Scanner(DATA, LOGDIR)
 REAL = RealTrader(DATA, DB)            # real Upstox orders mirroring the Nifty options paper trades; off until switched on
 US = USApp(DATA, int(os.getenv("US_STOCKS", "100")))
 IN = INApp(DATA, SCAN, int(os.getenv("NSE_STOCKS", "500")))
+HIST = datastore.Store(DATA)
+DL = datastore.Downloader(HIST, DATA)
+NSE_IDX = [{"sym": "NIFTY", "name": "Nifty 50", "key": "NSE_INDEX|Nifty 50"}, {"sym": "BANKNIFTY", "name": "Nifty Bank", "key": "NSE_INDEX|Nifty Bank"}]
+
+
+def _n500():
+    got = nifty500(DATA / "nifty500.csv")
+    return NSE_IDX + [{"sym": u["sym"], "name": u["name"], "key": u["key"]} for u in (got[0] if got else SCAN.universe)]
+
+
+def _all_nse():
+    from universe import _rows
+    out = [{"sym": x["trading_symbol"], "name": x.get("name") or x["trading_symbol"], "key": x["instrument_key"]}
+           for x in _rows("NSE") if x.get("segment") == "NSE_EQ" and x.get("instrument_type") == "EQ" and x.get("trading_symbol")]
+    return NSE_IDX + sorted(out, key=lambda u: u["sym"])
+
+
+def _us_list():
+    from usfeed import UNIVERSE
+    return [{"sym": s, "name": s} for s in ["SPY", "QQQ"] + sorted(set(UNIVERSE.values()) - {"SPY", "QQQ"})]
+
+
+DL.nse_universes = {"nifty500": _n500, "all": _all_nse}
+DL.us_universe = _us_list
+DL.busy = lambda: str(SCAN.status).startswith("Loading")
 
 
 @asynccontextmanager
@@ -366,6 +393,7 @@ async def lifespan(app):
     threading.Thread(target=A.heartbeat, daemon=True).start()
     if os.getenv("US_ENABLED", "1") == "1":
         US.start()                       # independent of the Upstox login
+    DL.resume_us()
     yield
 
 
@@ -588,6 +616,99 @@ def strategy_delete(body: dict):
 @api.get("/api/swing/strategy/language")
 def strategy_language():
     return {"indicators": st.INDICATORS, "fields": st.FIELDS, "ops": st.OPS, "builtins": st.BUILTINS}
+
+
+@api.get("/data")
+def data_page():
+    return FileResponse(HERE.parent / "data.html")
+
+
+@api.get("/api/data/status")
+def data_status():
+    return DL.status()
+
+
+@api.post("/api/data/start")
+def data_start(body: dict):
+    try:
+        return DL.start(str(body.get("market", "")), str(body.get("universe", "nifty500")), list(body.get("intervals") or []))
+    except (datastore.Busy, ValueError) as e:
+        return JSONResponse({"error": str(e)}, 409)
+    except Exception as e:
+        log.exception("history start")
+        return JSONResponse({"error": f"Could not start: {e}"}, 500)
+
+
+@api.post("/api/data/stop")
+def data_stop():
+    DL.stop()
+    return DL.status()
+
+
+def _hist_args(market: str, interval: str):
+    if market not in datastore.MARKETS or interval not in datastore.INTERVALS:
+        raise ValueError("unknown market or interval")
+
+
+@api.get("/api/data/files")
+def data_files(market: str = "nse", interval: str = "day"):
+    try:
+        _hist_args(market, interval)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, 400)
+    return HIST.files(market, interval)
+
+
+@api.get("/api/data/csv")
+def data_csv(market: str = "nse", interval: str = "day", sym: str = ""):
+    try:
+        _hist_args(market, interval)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, 400)
+    p = HIST.path(market, interval, sym)
+    if not sym or not p.exists():
+        return JSONResponse({"error": "no such file"}, 404)
+    return FileResponse(p, media_type="application/gzip", filename=f"{market}_{interval}_{p.name}")
+
+
+@api.get("/api/data/zip")
+def data_zip(market: str = "nse", interval: str = "day"):
+    """Every file of one market and interval in a zip, streamed (the .csv.gz files are stored as they are)."""
+    try:
+        _hist_args(market, interval)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, 400)
+    folder = HIST.root / market / interval
+    files = sorted(folder.glob("*.csv.gz")) if folder.exists() else []
+    if not files:
+        return JSONResponse({"error": "nothing downloaded yet"}, 404)
+
+    class Pipe(io.RawIOBase):
+        def __init__(self):
+            self.buf = bytearray()
+
+        def writable(self):
+            return True
+
+        def write(self, b):
+            self.buf += b
+            return len(b)
+
+        def take(self):
+            out = bytes(self.buf)
+            self.buf.clear()
+            return out
+
+    def gen():
+        pipe = Pipe()
+        with zipfile.ZipFile(pipe, "w", zipfile.ZIP_STORED) as z:
+            z.writestr("README.txt", datastore.__doc__)
+            for f in files:
+                z.write(f, f"{market}_{interval}/{f.name}")
+                yield pipe.take()
+        yield pipe.take()
+    return StreamingResponse(gen(), media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="optrade_{market}_{interval}.zip"'})
 
 
 @api.post("/api/swing/rescan")

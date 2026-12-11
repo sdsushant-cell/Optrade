@@ -177,7 +177,7 @@ ol.log{max-height:calc(100svh - 170px)}
 #run.off{background:#fff;color:#b42318;border:2px solid #b42318}
 </style></head><body>
 <header class="app">
- <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/" aria-current="page">Options</a><a id="inL" href="/in" hidden>NSE stocks</a><a id="usL" href="/us" hidden>US stocks</a><a id="swL" href="/swing" hidden>Swing</a></nav>
+ <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/" aria-current="page">Options</a><a id="inL" href="/in" hidden>NSE stocks</a><a id="usL" href="/us" hidden>US stocks</a><a id="swL" href="/swing" hidden>Swing</a><a id="dtL" href="/data" hidden>Data</a></nav>
   <div class="ctl">
    <span class="realh" id="realH" hidden title="Real Upstox orders are on for Nifty and stock options">REAL ON</span>
    <span class="live" id="live"><span class="dot"></span><span id="clk">09:15:00</span></span>
@@ -519,7 +519,7 @@ $('cp').addEventListener('click',async()=>{const q=v=>`"${String(v).replace(/"/g
 const roC=new ResizeObserver(()=>{if(S)drawChart()});roC.observe($('ch'));
 const roE=new ResizeObserver(()=>{if(S)drawEq()});roE.observe($('eq'));
 function loop(){if(LIVE)return;if(S.run&&!S.ended){tick();req()}setTimeout(loop,SPD[S.spd]||200)}
-function goLive(){LIVE=true;$('dl').hidden=false;$('swL').hidden=false;$('usL').hidden=false;$('inL').hidden=false;$('tb-watch').hidden=false;$('tb-real').hidden=false;refreshTabs();$('seg').hidden=true;$('reset').hidden=true;$('h1').textContent='F&O options scalper';document.title='F&O Options Scalper';
+function goLive(){LIVE=true;$('dl').hidden=false;$('swL').hidden=false;$('dtL').hidden=false;$('usL').hidden=false;$('inL').hidden=false;$('tb-watch').hidden=false;$('tb-real').hidden=false;refreshTabs();$('seg').hidden=true;$('reset').hidden=true;$('h1').textContent='F&O options scalper';document.title='F&O Options Scalper';
  try{SEL=localStorage.getItem('nsc-sel')||''}catch(e){}
  $('foot').textContent='Live market data from Upstox, paper fills only: no order is ever sent to the broker. Entries fill at the live ask, exits at the live bid. Instruments: Nifty, Bank Nifty, Sensex and the most liquid F&O stocks, each on its nearest expiry. VWAP: the stock\'s own VWAP, or the index futures VWAP shifted by the live basis. Charges estimated: ₹20 a leg brokerage, STT 0.1% on sell, exchange 0.035% (NSE) or 0.0325% (BSE), SEBI fee, stamp duty, 18% GST. Every trade, every signal (taken or skipped, with the option price 5, 10 and 15 min later) and every decision is saved per day; download them all with All logs (zip). Not investment advice.';
  let synced=false;

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Price history download</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* Same desk as the scalper: green band, dense tables, every pick with its reason and its track record */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e6f2ea);--mu:light-dark(#56655c,#94aa9d);--mist:light-dark(#eafaf2,#0d2119);--rule:light-dark(#d3e5da,#1e3a2c);--g:#00a862;--gt:light-dark(#00773f,#3fd68f);--r:light-dark(#cf2338,#ff6b7b);--bink:#03140b;--e9:light-dark(#0a5cff,#6fa0ff);--e21:light-dark(#a35a00,#ffb347)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;margin:0}
+.band{padding-block:clamp(18px,3vw,32px);padding-inline:max(4vw,16px)}
+.top{background:var(--g);color:var(--bink)}
+.hd{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;justify-content:space-between}
+h1{font-size:clamp(28px,4vw,42px);font-weight:700;line-height:1.05}
+h2{font-size:22px;font-weight:700;line-height:1.1}
+h3{font-size:18px;font-weight:700}
+.sub{margin:4px 0 0;font-size:14px;max-width:70em}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.top a{color:var(--bink);font-weight:600}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1.5px solid var(--bink);background:transparent;color:inherit;cursor:pointer}
+button:hover{background:rgba(3,20,11,.08)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--e9);outline-offset:2px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));margin-top:20px;border-top:2px solid var(--bink)}
+.kpi{padding:10px 12px 4px 0;border-right:1px solid rgba(3,20,11,.25)}
+.kpi:last-child{border-right:0}
+.kpi b{display:block;font:700 clamp(22px,2.6vw,30px)/1.1 "Space Grotesk",sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px}
+.stat{font-size:14px;font-weight:600}
+.up{color:var(--gt)}.dn{color:var(--r)}.mu{color:var(--mu)}
+.sec{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:baseline;justify-content:space-between;margin-bottom:10px}
+.sec .note{margin:0}
+.note{font-size:13px;color:var(--mu);margin:8px 0 0}
+.scroll{overflow:auto;border-top:2px solid var(--ink)}
+.tall{max-height:560px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;font-size:13px;color:var(--mu);border-bottom:1px solid var(--rule);padding:6px 8px;position:sticky;top:0;background:var(--bg);white-space:nowrap}
+td{border-bottom:1px solid var(--rule);padding:8px;vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.w{min-width:22em;font-size:13px;color:var(--mu)}
+td.nw{white-space:nowrap}
+tbody tr.pick{cursor:pointer}
+tbody tr.pick:hover{background:var(--mist)}
+tbody tr[aria-selected=true]{background:color-mix(in srgb,var(--g) 14%,var(--bg))}
+.sym{font-weight:600}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:10px;border:1px solid var(--rule);white-space:nowrap}
+.tag.c{background:color-mix(in srgb,var(--g) 18%,var(--bg))}
+textarea{font:15px/1.45 Inter,sans-serif;width:100%;min-height:96px;padding:10px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical}
+textarea.code{font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;min-height:260px}
+.bt{border-color:var(--ink)}.bt.pri{background:var(--ink);color:var(--bg)}
+.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:10px}
+.warn{border-left:4px solid var(--e21);padding:8px 12px;background:var(--mist);font-size:14px;margin:10px 0}
+.err{color:var(--r);font-weight:600}
+.ex{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.sg{margin-top:10px}.sgh{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.ft{display:flex;flex-wrap:wrap;gap:4px}.ft button{min-height:30px;font-size:12px;padding:0 10px;border-color:var(--rule);font-weight:600}.ft button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-top:8px}
+.cards button{display:flex;flex-direction:column;align-items:stretch;gap:4px;text-align:left;padding:10px 12px;min-height:0;height:auto;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;cursor:pointer}
+.cards button:hover,.cards button:focus-visible{border-color:var(--g);background:var(--mist)}
+.cards .k{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--gt)}
+.cards .t{font-weight:700;font-size:14px}.cards .p{font-size:13px;line-height:1.4}.cards .w{font-size:12px;color:var(--mu);line-height:1.4}
+.ex button{min-height:34px;font-size:13px;font-weight:500;border-color:var(--rule);padding:0 10px;text-align:left}
+.mk{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));border-top:2px solid var(--ink);margin:12px 0}
+.mk div{padding:8px 10px 6px 0}.mk b{display:block;font:700 22px/1.1 "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}.mk span{font-size:13px;color:var(--mu)}
+details summary{cursor:pointer;font-weight:600;min-height:32px}
+.tag.b{background:color-mix(in srgb,var(--e9) 14%,var(--bg))}.tag.m{background:color-mix(in srgb,var(--g) 30%,var(--bg))}.tag.p{background:color-mix(in srgb,var(--e21) 16%,var(--bg))}
+.empty{color:var(--mu);padding:14px 8px}
+.two{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:start}
+.panel{background:var(--mist);border:1px solid var(--rule);border-radius:10px;padding:16px}
+.fig{position:relative;min-height:420px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:12px Inter,sans-serif;fill:var(--mu)}
+.leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mu);margin:6px 0 8px}
+.leg i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
+.rows{display:grid;grid-template-columns:auto auto;gap:4px 12px;margin:12px 0 0;font-size:14px}
+.rows dt{color:var(--mu)}.rows dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.flt{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px}
+.flt label{display:flex;align-items:center;gap:8px;font-size:14px;min-height:40px}
+select,input[type=search],input[type=number]{font:15px Inter,sans-serif;min-height:40px;padding:4px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+input[type=number]{width:9em}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
+.more{margin-top:10px;border-color:var(--ink)}
+.foot{font-size:13px;color:var(--mu);border-top:1px solid var(--rule)}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}.fig{min-height:340px}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+
+/* ---------- app shell: compact header, screen nav, tabs ---------- */
+.band{padding-block:14px;padding-inline:max(2vw,12px)}
+.app{background:var(--g);color:var(--bink);padding:0 max(2vw,12px)}
+.bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;min-height:50px;padding:4px 0}
+.brand{font:700 18px/1 "Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;color:var(--bink);text-decoration:none;margin-right:4px}
+.nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;max-width:100%}
+.nav a{color:var(--bink);text-decoration:none;font-weight:600;font-size:14px;padding:6px 12px;border-radius:999px;white-space:nowrap}
+.nav a:hover{background:rgba(3,20,11,.1)}
+.nav a[aria-current=page]{background:var(--bink);color:#eafaf2}
+.nav a:focus-visible{outline:3px solid var(--bink);outline-offset:1px}
+.bar .ctl{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.app button{min-height:36px;font-size:14px;padding:0 12px}
+.app .seg button{min-width:44px}
+.app .kpis{display:flex;margin:0;border-top:1px solid rgba(3,20,11,.25);overflow-x:auto;scrollbar-width:thin;grid-template-columns:none}
+.app .kpi{flex:1 0 auto;padding:6px 14px 6px 0;margin-right:14px;border-right:1px solid rgba(3,20,11,.2)}
+.app .kpi:last-child{border-right:0;margin-right:0}
+.app .kpi b{font-size:clamp(16px,1.6vw,20px)}
+.app .kpi span{font-size:12px;white-space:nowrap}
+.app .sub{margin:0;padding:3px 0 6px;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;max-width:none}
+.app .sub.open{white-space:normal}
+.tabs{position:sticky;top:0;z-index:15;display:flex;gap:2px;padding:0 max(2vw,12px);background:var(--bg);border-bottom:1px solid var(--rule);overflow-x:auto;scrollbar-width:none}
+.tabs button{border:0;border-radius:0;min-height:44px;padding:0 14px;font-size:14px;font-weight:600;color:var(--mu);background:none;border-bottom:3px solid transparent;white-space:nowrap;flex:0 0 auto}
+.tabs button:hover{background:var(--mist);color:var(--ink)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--g)}
+.tabs button:focus-visible{outline-offset:-3px}
+.tabs .cnt{font-weight:500;font-size:12px;color:var(--mu);margin-left:5px;font-variant-numeric:tabular-nums}
+details.about{font-size:12.5px;color:var(--mu);border-top:1px solid var(--rule);padding-top:10px;margin-top:18px}
+details.about summary{font-weight:600;cursor:pointer;min-height:28px}
+details.about p{margin:6px 0 0;max-width:80em}
+@media(max-width:600px){.bar{gap:4px 8px}.bar .nav{order:3;flex-basis:100%}.bar .ctl{order:2}.brand{font-size:16px}.nav a{padding:6px 9px;font-size:13px}.tabs button{padding:0 10px}}
+.fig{min-height:max(380px,calc(100svh - 240px))}
+.scroll.tall{max-height:calc(100svh - 260px)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+.ctlrow{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;margin:6px 0 14px}
+.ctlrow fieldset{border:0;padding:0;margin:0;display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center}
+.ctlrow legend{font-size:13px;color:var(--mu);margin-bottom:4px;padding:0}
+.ctlrow label{display:flex;gap:6px;align-items:center}
+.prog{height:10px;background:var(--mist);border:1px solid var(--rule);border-radius:6px;overflow:hidden;margin:10px 0 4px}
+.prog>i{display:block;height:100%;background:var(--g);width:0}
+.errs{font-size:13px;color:var(--mu);max-height:160px;overflow:auto;margin:6px 0 0;padding-left:18px}
+</style></head><body>
+<header class="app">
+ <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/">Options</a><a id="inL" href="/in">NSE stocks</a><a id="usL" href="/us">US stocks</a><a id="swL" href="/swing">Swing</a><a id="dtL" href="/data" aria-current="page">Data</a></nav>
+  <div class="ctl"><span class="stat" id="st" aria-live="polite">Loading…</span></div>
+ </div>
+ <h1 class="vh">Price history</h1>
+ <div class="kpis" id="kpis"></div>
+ <p class="sub" id="sub">Daily, 1-hour and 15-minute candles for NSE and US stocks, kept on the server so studies and screens need not fetch them again.</p>
+</header>
+<main>
+<section class="band">
+ <div class="sec"><h2>Download</h2></div>
+ <div class="ctlrow">
+  <fieldset><legend>Market</legend><label><input type="radio" name="mk" value="nse" checked>NSE (Upstox)</label><label><input type="radio" name="mk" value="us">US (Yahoo)</label></fieldset>
+  <fieldset id="uniF"><legend>Stocks</legend><label><input type="radio" name="uni" value="nifty500" checked>Nifty 500</label><label><input type="radio" name="uni" value="all">All NSE equities (about 2,000+)</label></fieldset>
+  <fieldset><legend>Candles</legend><label><input type="checkbox" name="iv" value="day" checked>Daily</label><label><input type="checkbox" name="iv" value="60m" checked>1 hour</label><label><input type="checkbox" name="iv" value="15m" checked>15 minutes</label></fieldset>
+  <div class="row" style="margin:0;display:flex;gap:8px"><button type="button" class="bt pri" id="go">Start</button><button type="button" class="bt" id="stop">Stop</button></div>
+ </div>
+ <p class="note" id="hint"></p>
+ <div id="job"></div>
+</section>
+<section class="band">
+ <div class="sec"><h2>On the server</h2><span class="note" id="disk"></span></div>
+ <div class="scroll"><table><thead><tr><th>Market</th><th>Candles</th><th class="n">Stocks</th><th class="n">Rows</th><th class="nw">From</th><th class="nw">To</th><th class="n">Size</th><th>Download</th></tr></thead><tbody id="cov"></tbody></table></div>
+</section>
+<section class="band">
+ <div class="sec"><h2>Single stock</h2></div>
+ <div class="ctlrow">
+  <label>Market <select id="fM"><option value="nse">NSE</option><option value="us">US</option></select></label>
+  <label>Candles <select id="fI"><option value="day">Daily</option><option value="60m">1 hour</option><option value="15m">15 minutes</option></select></label>
+  <label><span class="vh">Stock</span><input type="search" id="fQ" placeholder="Filter by stock"></label><span class="note" id="fN" style="margin:0"></span>
+ </div>
+ <div class="scroll tall"><table><thead><tr><th>Stock</th><th class="n">Rows</th><th class="nw">From</th><th class="nw">To</th><th class="n">Size</th><th class="nw">Updated</th><th>File</th></tr></thead><tbody id="fl"></tbody></table></div>
+ <details class="about"><summary>About the data</summary><p class="note">NSE candles come from Upstox: daily from 2000 (as far back as each stock has), 15-minute from January 2022 (Upstox's limit), and 1-hour candles built from the 15-minute ones (09:15, 10:15, … IST). NSE prices are as traded, not adjusted for splits or bonuses. US candles come from Yahoo: daily for the whole history (adjusted for splits and dividends), 1-hour for the last 730 days and 15-minute for the last 60 days (Yahoo's limits); run it again from time to time to keep extending them. Every run only adds what is missing. Downloads are paced to stay inside Upstox's request limits and pause while the swing scanner loads its own history; a restart or the daily token expiry pauses the job, and it resumes after the next Upstox login. Files are gzip CSV: time, open, high, low, close, volume, in IST for NSE and New York time for US. Rough timings: Nifty 500 with all three candle sizes takes about 10 to 12 hours (mostly the 15-minute history, about 60 requests a stock); daily alone about 20 minutes. All NSE equities with 15-minute candles is a day or more of running.</p></details>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=x=>x==null?'–':Number(x).toLocaleString('en-IN');
+const mb=b=>b==null?'–':b>=1e9?(b/1e9).toFixed(2)+' GB':b>=1e6?(b/1e6).toFixed(1)+' MB':Math.max(1,Math.round(b/1e3))+' KB';
+const IV={day:'Daily','60m':'1 hour','15m':'15 minutes'},MK={nse:'NSE',us:'US'};
+const val=n=>[...document.querySelectorAll(`[name=${n}]`)].filter(x=>x.checked).map(x=>x.value);
+let D={},F=[];
+function hint(){const m=val('mk')[0];$('uniF').hidden=m!=='nse';
+ $('hint').textContent=m==='nse'?(D.upstox?'Uses the Upstox login of the options screen.':'Log in to Upstox on the Options screen first.'):'US stocks: the liquid list the US screen ranks from (about 200), plus SPY and QQQ. Yahoo throttles quickly; if it refuses, the job stops and you can start it again later.'}
+document.querySelectorAll('[name=mk]').forEach(x=>x.addEventListener('change',hint));
+async function load(){
+ try{const r=await fetch('/api/data/status');if(r.status===401){location.href='/login';return}D=await r.json()}catch(e){$('st').textContent='Server not reachable';return}
+ const j=D.job||{},run=j.state==='running'||j.state==='waiting',pct=j.total?j.i/j.total*100:0;
+ $('st').textContent=j.state?`${MK[j.market]||''} download ${j.state}`:'No download yet';
+ $('go').disabled=run;$('stop').disabled=!run;
+ const cv=D.coverage||[];
+ $('kpis').innerHTML=[[cv.reduce((a,x)=>a+x.files,0),'files'],[num(cv.reduce((a,x)=>a+x.rows,0)),'candles stored'],[mb(D.disk&&D.disk.history),'on the volume'],[mb(D.disk&&D.disk.free),'free'],[j.total?`${j.i}/${j.total}`:'–','stocks done in the last job']].map(([v,k])=>`<div class="kpi"><b>${v}</b><span>${k}</span></div>`).join('');
+ $('job').innerHTML=j.state?`<div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct.toFixed(0)}" aria-label="Download progress"><i style="width:${pct.toFixed(1)}%"></i></div>
+  <p style="margin:4px 0">${esc(MK[j.market])} · ${esc(j.universe==='all'&&j.market==='nse'?'all NSE equities':j.market==='nse'?'Nifty 500':'US list')} · ${(j.intervals||[]).map(x=>IV[x]).join(', ')} · <b>${esc(j.state)}</b>${j.current?' · now '+esc(j.current):''} · ${j.i}/${j.total} stocks · ${num(j.requests)} requests · ${num(j.rows)} new candles${j.eta_min!=null&&j.state==='running'?' · about '+(j.eta_min>90?(j.eta_min/60).toFixed(1)+' h':j.eta_min+' min')+' left':''}</p>
+  <p class="note" style="margin:0">Started ${esc(j.started)}. ${esc(j.note||'')}</p>${(j.errors||[]).length?`<details><summary class="note">${j.errors.length} problem${j.errors.length>1?'s':''}</summary><ul class="errs">${j.errors.slice().reverse().map(e=>'<li>'+esc(e)+'</li>').join('')}</ul></details>`:''}`:'';
+ $('disk').textContent=D.disk?`${mb(D.disk.history)} used by history, ${mb(D.disk.free)} free of ${mb(D.disk.total)}`:'';
+ $('cov').innerHTML=cv.length?cv.map(x=>`<tr><td>${MK[x.market]}</td><td>${IV[x.interval]||x.interval}</td><td class="n">${num(x.files)}</td><td class="n">${num(x.rows)}</td><td class="nw">${esc(x.from.slice(0,10))}</td><td class="nw">${esc(x.to.slice(0,16))}</td><td class="n">${mb(x.bytes)}</td><td><a href="/api/data/zip?market=${x.market}&interval=${x.interval}" download>All as zip</a></td></tr>`).join(''):'<tr><td colspan="8" class="empty">Nothing downloaded yet.</td></tr>';
+ hint()}
+async function files(){try{F=await (await fetch(`/api/data/files?market=${$('fM').value}&interval=${$('fI').value}`)).json()}catch(e){F=[]}flt()}
+function flt(){const q=$('fQ').value.trim().toUpperCase(),a=(Array.isArray(F)?F:[]).filter(x=>!q||x.sym.includes(q));$('fN').textContent=`${a.length} of ${F.length||0}`;
+ $('fl').innerHTML=a.slice(0,600).map(x=>`<tr><td><b>${esc(x.sym)}</b></td><td class="n">${num(x.rows)}</td><td class="nw">${esc(x.from)}</td><td class="nw">${esc(x.to)}</td><td class="n">${mb(x.bytes)}</td><td class="nw">${esc(x.updated)}</td><td><a href="/api/data/csv?market=${$('fM').value}&interval=${$('fI').value}&sym=${encodeURIComponent(x.sym)}">csv.gz</a></td></tr>`).join('')||'<tr><td colspan="7" class="empty">No files.</td></tr>'}
+['fM','fI'].forEach(id=>$(id).addEventListener('change',files));$('fQ').addEventListener('input',flt);
+$('go').addEventListener('click',async()=>{const b={market:val('mk')[0],universe:val('uni')[0],intervals:val('iv')};$('go').disabled=true;
+ const r=await fetch('/api/data/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json().catch(()=>({}));
+ $('hint').textContent=r.ok?'Started.':(j.error||'Could not start');if(!r.ok)$('go').disabled=false;load()});
+$('stop').addEventListener('click',async()=>{await fetch('/api/data/stop',{method:'POST'});load()});
+load();files();setInterval(load,5000);setInterval(files,60000);
+</script>
+</body></html>
