@@ -43,9 +43,26 @@ CANDIDATES = {
 }
 
 
+# The broad list: large, heavily traded US stocks (S&P 100, Nasdaq 100 and other high-volume names). rank() keeps the n with the
+# most 20-day dollar volume each morning; the older high-beta list above is part of it.
+_BROAD = ("AAPL MSFT NVDA AMZN GOOGL GOOG META AVGO TSLA BRK-B JPM LLY V UNH XOM MA JNJ PG HD COST ABBV WMT NFLX BAC CRM KO ORCL CVX MRK "
+          "AMD PEP TMO ADBE LIN ACN MCD CSCO ABT WFC DIS INTU QCOM IBM GE TXN CAT VZ AMGN PFE NOW ISRG DHR PM UNP CMCSA GS SPGI NEE RTX "
+          "HON LOW T AMAT BKNG UBER PGR MS AXP ELV BLK SYK SCHW COP LMT TJX VRTX MDT PLD C BSX MU ADI REGN SBUX MMC CB PANW LRCX KLAC "
+          "GILD DE BMY ADP ANET SO MDLZ CI ICE MO DUK SHW CME PYPL ABNB MRVL SNPS CDNS CRWD MAR ORLY APH CTAS MCK EQIX WM TDG FTNT "
+          "NKE INTC BA PLTR COIN MSTR SMCI SHOP ARM SNOW HOOD SOFI RIVN MARA RIOT DKNG AFRM ROKU XYZ UPST CVNA APP TSM DELL NET DDOG "
+          "ZS RBLX PINS SNAP IONQ RKLB SOUN CCL UAL DAL FCX ENPH F GM WDC STX VRT CEG OKLO ON MCHP NXPI MPWR TEAM WDAY TTD ADSK "
+          "DASH LULU MELI PDD BIDU JD BABA NIO LCID AAL NCLH RCL LVS WYNN MGM OXY SLB HAL DVN EOG MPC VLO PSX KMI WMB "
+          "AMT CCI O SPG GLD SLV").split()
+
+
 # Used when Yahoo's daily data can't be had: usually liquid and high-beta, by recent typical dollar volume.
 FALLBACK = ["NVDA", "TSLA", "AMD", "META", "AMZN", "AVGO", "PLTR", "MSFT", "AAPL", "NFLX", "MU", "COIN", "MSTR", "SMCI", "HOOD",
             "APP", "UBER", "SHOP", "CRWD", "ARM", "MRVL", "ANET", "VRT", "ORCL", "INTC", "SOFI", "MARA", "RKLB", "IONQ", "DKNG"]
+
+
+UNIVERSE = {**{k: k for k in _BROAD}, **CANDIDATES}
+for _etf in ("GLD", "SLV"):                       # funds are not stocks
+    UNIVERSE.pop(_etf, None)
 
 
 class Yahoo:
