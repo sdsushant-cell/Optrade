@@ -53,12 +53,13 @@ def load_in():
             print(f"  {key} {unit} {a}: {e}")
             return []
 
+    uni = uni[:int(os.getenv("LIMIT", "100000"))]
     for i, u in enumerate(uni):
         rows = get(u["key"], "days", 1, dt.date(2015, 1, 1), dt.date(2020, 12, 31)) + get(u["key"], "days", 1, dt.date(2021, 1, 1), today)
         time.sleep(0.2)
         if rows:
             daily[u["sym"]] = frame(rows)
-        if i < 100:
+        if i < 100 and not os.getenv("NOHOURLY"):
             hr = []
             a = dt.date(2024, 1, 1)
             while a < today:
