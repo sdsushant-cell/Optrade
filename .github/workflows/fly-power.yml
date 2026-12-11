@@ -137,4 +137,11 @@ jobs:
           id=$(flyctl machines list --app "$APP" --json | jq -r '[.[] | select(.state=="started")][0].id // empty')
           [ -n "$id" ] || { echo "::error::The app is not running."; exit 1; }
           B=$(tar -czf - -C live bt.py stbt.py | base64 -w0)
-          flyctl machine exec "$id" "sh -c 'mkdir -p /tmp/stbt && echo $B | base64 -d | tar -xzf - -C /tmp/stbt && runuser -u app -- env PYTHONPATH=/tmp/stbt:/app/live nice -n 15 python /tmp/stbt/stbt.py'" --app "$APP" --timeout 600
+          # runs in the background on the machine (an exec call is cut off after about a minute), then the output is collected
+          flyctl machine exec "$id" "sh -c 'mkdir -p /tmp/stbt && echo $B | base64 -d | tar -xzf - -C /tmp/stbt && rm -f /tmp/stbt/out.txt && (runuser -u app -- env PYTHONPATH=/tmp/stbt:/app/live nice -n 15 python /tmp/stbt/stbt.py > /tmp/stbt/out.txt 2>&1; echo DONE >> /tmp/stbt/out.txt) > /dev/null 2>&1 &'" --app "$APP" --timeout 60
+          for i in $(seq 1 60); do
+            sleep 15
+            out=$(flyctl machine exec "$id" "cat /tmp/stbt/out.txt" --app "$APP" --timeout 60 2>/dev/null || true)
+            if echo "$out" | grep -q '^DONE'; then echo "$out"; exit 0; fi
+          done
+          echo "::error::no result after 15 minutes"; echo "$out"; exit 1
