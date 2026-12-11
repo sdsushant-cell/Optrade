@@ -144,7 +144,12 @@ jobs:
           B=$(tar -czf - -C live $F | base64 -w0)
           echo "payload ${#B} bytes"
           # runs in the background on the machine (an exec call is cut off after about a minute), then the output is collected
-          flyctl machine exec "$id" "sh -c 'mkdir -p /tmp/stbt && echo $B | base64 -d | tar -xzf - -C /tmp/stbt && rm -f /tmp/stbt/out.txt && (runuser -u app -- env PYTHONPATH=/tmp/stbt:/app/live MARKET=$MK nice -n 15 python /tmp/stbt/$S > /tmp/stbt/out.txt 2>&1; echo DONE >> /tmp/stbt/out.txt) > /dev/null 2>&1 &'" --app "$APP" --timeout 60
+          # sent in pieces: one exec call accepts only a few kilobytes
+          flyctl machine exec "$id" "sh -c 'rm -rf /tmp/stbt && mkdir -p /tmp/stbt'" --app "$APP" --timeout 30
+          for part in $(echo "$B" | fold -w 6000); do
+            flyctl machine exec "$id" "sh -c 'echo $part >> /tmp/stbt/p.b64'" --app "$APP" --timeout 30 > /dev/null
+          done
+          flyctl machine exec "$id" "sh -c 'base64 -d /tmp/stbt/p.b64 | tar -xzf - -C /tmp/stbt && chmod -R a+rX /tmp/stbt && (runuser -u app -- env PYTHONPATH=/tmp/stbt:/app/live MARKET=$MK nice -n 15 python /tmp/stbt/$S > /tmp/stbt/out.txt 2>&1; echo DONE >> /tmp/stbt/out.txt) > /dev/null 2>&1 &'" --app "$APP" --timeout 60
           for i in $(seq 1 160); do
             sleep 15
             out=$(flyctl machine exec "$id" "cat /tmp/stbt/out.txt" --app "$APP" --timeout 60 2>/dev/null || true)
