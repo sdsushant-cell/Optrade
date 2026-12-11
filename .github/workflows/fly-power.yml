@@ -139,9 +139,10 @@ jobs:
         run: |
           id=$(flyctl machines list --app "$APP" --json | jq -r '[.[] | select(.state=="started")][0].id // empty')
           [ -n "$id" ] || { echo "::error::The app is not running."; exit 1; }
-          case "$ACTION" in htf-backtest) S=htf.py;; strat-lab) S=stratlab.py;; *) S=stbt.py;; esac
+          case "$ACTION" in htf-backtest) S=htf.py; F="htf.py";; strat-lab) S=stratlab.py; F="stratlab.py usfeed.py";; *) S=stbt.py; F="bt.py stbt.py";; esac
           MK=$(echo "${{ inputs.market }}" | tr -cd 'a-z'); MK=${MK:-in}
-          B=$(tar -czf - -C live bt.py stbt.py htf.py stratlab.py usfeed.py | base64 -w0)
+          B=$(tar -czf - -C live $F | base64 -w0)
+          echo "payload ${#B} bytes"
           # runs in the background on the machine (an exec call is cut off after about a minute), then the output is collected
           flyctl machine exec "$id" "sh -c 'mkdir -p /tmp/stbt && echo $B | base64 -d | tar -xzf - -C /tmp/stbt && rm -f /tmp/stbt/out.txt && (runuser -u app -- env PYTHONPATH=/tmp/stbt:/app/live MARKET=$MK nice -n 15 python /tmp/stbt/$S > /tmp/stbt/out.txt 2>&1; echo DONE >> /tmp/stbt/out.txt) > /dev/null 2>&1 &'" --app "$APP" --timeout 60
           for i in $(seq 1 160); do
