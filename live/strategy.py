@@ -92,6 +92,23 @@ BUILTINS = [
      "entry_any": [C(E("lowest", 3, "low", shift=1), "<=", E("ema", 20, shift=1, mult=1.01)), C(E("lowest", 3, "rsi", shift=1), "<", V(45))],
      "exit_any": [], "stop": {"type": "atr", "value": 2}, "target": {"type": "atr", "value": 4},
      "trail_pct": None, "breakeven_atr": 2, "max_days": 20, "unsupported": ""},
+    {"name": "52-week high", "builtin": True,
+     "summary": "Close crosses above the highest high of the past 252 sessions (a new 52-week high) while above the 200-day average. "
+                "Ride the trend: exit on a close below the 50-day average, stop 10% below entry, at most 250 sessions "
+                "(George & Hwang 2004; in the 2015-26 Nifty 200 test it made about 18% a year, 10 positions at a time).",
+     "entry_all": [C(E("close"), "crosses_above", E("highest", 252, "high", shift=1)), C(E("close"), ">", E("sma", 200))],
+     "entry_any": [], "exit_any": [C(E("close"), "<", E("sma", 50))], "stop": {"type": "pct", "value": 10}, "target": {"type": "none", "value": None},
+     "trail_pct": None, "breakeven_atr": None, "max_days": 250, "unsupported": ""},
+    {"name": "Minervini", "builtin": True,
+     "summary": "Minervini's trend template (close > 50-day > 150-day > 200-day average, the 200-day rising for a month, at least 30% above the "
+                "52-week low and within 25% of the 52-week high) plus a close above the past 20 sessions' high on 1.5x the 50-day average volume. "
+                "Exit on a close below the 50-day average, stop 8% below entry, at most 250 sessions (about 18% a year in the 2015-26 test).",
+     "entry_all": [C(E("close"), ">", E("sma", 50)), C(E("sma", 50), ">", E("sma", 150)), C(E("sma", 150), ">", E("sma", 200)),
+                   C(E("sma", 200), ">", E("sma", 200, shift=20)), C(E("close"), ">=", E("lowest", 252, "low", mult=1.3)),
+                   C(E("close"), ">=", E("highest", 252, "high", mult=0.75)), C(E("close"), ">", E("highest", 20, "high", shift=1)),
+                   C(E("volume"), ">", E("avg_volume", 50, shift=1, mult=1.5))],
+     "entry_any": [], "exit_any": [C(E("close"), "<", E("sma", 50))], "stop": {"type": "pct", "value": 8}, "target": {"type": "none", "value": None},
+     "trail_pct": None, "breakeven_atr": None, "max_days": 250, "unsupported": ""},
 ]
 
 

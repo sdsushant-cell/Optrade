@@ -67,7 +67,7 @@ textarea.code{font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;min-height:260
 .mk{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));border-top:2px solid var(--ink);margin:12px 0}
 .mk div{padding:8px 10px 6px 0}.mk b{display:block;font:700 22px/1.1 "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}.mk span{font-size:13px;color:var(--mu)}
 details summary{cursor:pointer;font-weight:600;min-height:32px}
-.tag.b{background:color-mix(in srgb,var(--e9) 14%,var(--bg))}.tag.p{background:color-mix(in srgb,var(--e21) 16%,var(--bg))}
+.tag.b{background:color-mix(in srgb,var(--e9) 14%,var(--bg))}.tag.m{background:color-mix(in srgb,var(--g) 30%,var(--bg))}.tag.p{background:color-mix(in srgb,var(--e21) 16%,var(--bg))}
 .empty{color:var(--mu);padding:14px 8px}
 .two{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:start}
 .panel{background:var(--mist);border:1px solid var(--rule);border-radius:10px;padding:16px}
@@ -109,7 +109,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
 .app .sub{margin:0;padding:3px 0 6px;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;max-width:none}
 .app .sub.open{white-space:normal}
 .tabs{position:sticky;top:0;z-index:15;display:flex;gap:2px;padding:0 max(2vw,12px);background:var(--bg);border-bottom:1px solid var(--rule);overflow-x:auto;scrollbar-width:none}
-.tabs button{border:0;border-radius:0;min-height:44px;padding:0 14px;font-size:14px;font-weight:600;color:var(--mu);background:none;border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button{border:0;border-radius:0;min-height:44px;padding:0 14px;font-size:14px;font-weight:600;color:var(--mu);background:none;border-bottom:3px solid transparent;white-space:nowrap;flex:0 0 auto}
 .tabs button:hover{background:var(--mist);color:var(--ink)}
 .tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--g)}
 .tabs button:focus-visible{outline-offset:-3px}
@@ -128,16 +128,16 @@ details.about p{margin:6px 0 0;max-width:80em}
  </div>
  <h1 class="vh">Swing scanner</h1>
  <div class="kpis" id="kpis"></div>
- <p class="sub" id="sub" title="Click to show all">Nifty 500 stocks on daily candles: breakouts and uptrend pullbacks, each tested against the same rules over the past two years.</p>
+ <p class="sub" id="sub" title="Click to show all">Nifty 500 stocks on daily candles: breakouts, uptrend pullbacks, new 52-week highs and Minervini trend breakouts, each tested against the same rules over the past four years, plus a 12-1 momentum paper portfolio.</p>
 </header>
-<div class="tabs" role="tablist" aria-label="Sections"><button type="button" role="tab" id="tb-setups" data-tab="setups" aria-controls="tab-setups" aria-selected="true">Setups<span class="cnt" id="tcSig"></span></button><button type="button" role="tab" id="tb-chart" data-tab="chart" aria-controls="tab-chart" aria-selected="false">Chart</button><button type="button" role="tab" id="tb-open" data-tab="open" aria-controls="tab-open" aria-selected="false">Open trades<span class="cnt" id="tcAct"></span></button><button type="button" role="tab" id="tb-past" data-tab="past" aria-controls="tab-past" aria-selected="false">Past trades</button><button type="button" role="tab" id="tb-build" data-tab="build" aria-controls="tab-build" aria-selected="false">Strategy builder</button></div>
+<div class="tabs" role="tablist" aria-label="Sections"><button type="button" role="tab" id="tb-setups" data-tab="setups" aria-controls="tab-setups" aria-selected="true">Setups<span class="cnt" id="tcSig"></span></button><button type="button" role="tab" id="tb-chart" data-tab="chart" aria-controls="tab-chart" aria-selected="false">Chart</button><button type="button" role="tab" id="tb-open" data-tab="open" aria-controls="tab-open" aria-selected="false">Open trades<span class="cnt" id="tcAct"></span></button><button type="button" role="tab" id="tb-past" data-tab="past" aria-controls="tab-past" aria-selected="false">Past trades</button><button type="button" role="tab" id="tb-mom" data-tab="mom" aria-controls="tab-mom" aria-selected="false">Momentum<span class="cnt" id="tcMom"></span></button><button type="button" role="tab" id="tb-build" data-tab="build" aria-controls="tab-build" aria-selected="false">Strategy builder</button></div>
 <div id="tab-setups" role="tabpanel" aria-labelledby="tb-setups" tabindex="-1">
 <section class="band">
  <div class="sec"><h2>Today's setups</h2>
   <label class="note" style="display:flex;gap:8px;align-items:center">Capital per trade, ₹ <input type="number" id="cap" min="1000" step="5000"></label></div>
  <p class="note" id="sigN" style="margin:-4px 0 10px"></p>
  <div class="scroll"><table><thead><tr><th>Stock</th><th>Setup</th><th class="n">Close</th><th class="n">Day</th><th class="n">Stop</th><th class="n">Target</th><th class="n">Risk</th><th class="n">Qty</th><th class="n">RSI</th><th class="n">Volume</th><th class="n">This setup on this stock before</th><th>Why</th></tr></thead><tbody id="sig"></tbody></table></div>
-<details class="about"><summary>About the data, backtests and costs</summary><p id="foot">Daily candles from Upstox; today's candle is provisional until the 15:30 close. Backtests run in vectorbt across every stock at once. Long only, cash stocks. Trades enter at the signal day's close; stops and targets are checked from the next session on daily highs and lows; a gap through a level fills at the open, and if a day touches both, the stop is assumed. Built-in setups: stop 2 × ATR(14), target 4 × ATR (2R), stop to entry once a close is 2 ATR in profit, exit after 20 sessions. Returns are after 0.25% round-trip costs. Past results are a backtest on the stocks in the index today, which flatters them (survivorship). No orders are placed. Not investment advice.</p></details>
+<details class="about"><summary>About the data, backtests and costs</summary><p id="foot">Daily candles from Upstox; today's candle is provisional until the 15:30 close. Backtests run in vectorbt across every stock at once. Long only, cash stocks. Trades enter at the signal day's close; stops and targets are checked from the next session on daily highs and lows; a gap through a level fills at the open, and if a day touches both, the stop is assumed. Breakout and Pullback: stop 2 × ATR(14), target 4 × ATR (2R), stop to entry once a close is 2 ATR in profit, exit after 20 sessions. 52-week high and Minervini ride the trend: no target, exit on a close below the 50-day average, stop 10% and 8% below entry, at most 250 sessions (rules from George &amp; Hwang 2004 and Minervini's trend template; both made about 18% a year in a 2015–26 Nifty 200 test). Returns are after 0.25% round-trip costs. Past results are a backtest on the stocks in the index today, which flatters them (survivorship). No orders are placed. Not investment advice.</p></details>
 </section>
 </div><div id="tab-chart" role="tabpanel" aria-labelledby="tb-chart" tabindex="-1">
 <section class="band two">
@@ -165,6 +165,24 @@ details.about p{margin:6px 0 0;max-width:80em}
  </div>
  <div class="scroll tall"><table><thead><tr><th>Stock</th><th>Setup</th><th class="nw">Signal</th><th class="nw">Entry</th><th class="n">Entry</th><th class="nw">Exit</th><th class="n">Exit</th><th>Result</th><th class="n">Days</th><th class="n">Return</th><th class="n">P&amp;L</th><th class="n">R</th><th>Why in, why out</th></tr></thead><tbody id="past"></tbody></table></div>
  <button type="button" class="more" id="more" hidden>Show more</button>
+</section>
+</div><div id="tab-mom" role="tabpanel" aria-labelledby="tb-mom" tabindex="-1">
+<section class="band">
+ <div class="sec"><h2>12-1 momentum portfolio (paper)</h2><span class="note" id="mAsof"></span></div>
+ <p class="note" id="mRule" style="margin:-4px 0 10px"></p>
+ <div class="warn" id="mReg" hidden></div>
+ <div class="mk" id="mK"></div>
+ <h3 style="font-size:16px;margin-top:18px">Paper holdings</h3>
+ <div class="scroll"><table><thead><tr><th>Stock</th><th class="n">Qty</th><th class="n">Avg cost</th><th class="n">Last</th><th class="n">Value</th><th class="n">P&amp;L</th><th class="n">Return</th></tr></thead><tbody id="mHold"></tbody></table></div>
+ <h3 style="font-size:16px;margin-top:18px">Today's top 20 (what a rebalance today would hold)</h3>
+ <div class="scroll" style="max-height:420px"><table><thead><tr><th class="n">#</th><th>Stock</th><th class="n">12-1 month return</th><th class="n">Last</th><th>In the book</th></tr></thead><tbody id="mRank"></tbody></table></div>
+ <h3 style="font-size:16px;margin-top:18px">Backtest on the loaded history</h3>
+ <div class="mk" id="mB"></div>
+ <div style="margin-top:8px"><svg id="mCh" role="img" aria-label="Growth of 1 rupee: the momentum backtest against the Nifty 50" style="display:block;width:100%;height:220px"></svg></div>
+ <div class="leg"><span><b style="color:var(--g)">━</b> 12-1 momentum, top 20</span><span><b style="color:var(--mu)">━</b> Nifty 50</span></div>
+ <h3 style="font-size:16px;margin-top:18px">Rebalances</h3>
+ <div class="scroll" style="max-height:300px"><table><thead><tr><th class="nw">Date</th><th>Action</th><th>Bought</th><th>Sold</th></tr></thead><tbody id="mReb"></tbody></table></div>
+ <p class="note">Paper only, no orders. The book starts with ₹10,00,000 and trades at the close of the first full session the scanner sees each month; costs 0.30% round trip. A holding still in the top 20 is only resized when it is more than 25% off its equal share. The backtest uses today's Nifty 500 members (survivorship flatters it). In the 2015–26 Nifty 200 study this rule made about 27% a year with a worst drop of 19%, against about 12% and 38% for the Nifty 50. Source: Jegadeesh &amp; Titman (1993); Quantpedia, momentum factor.</p>
 </section>
 </div><div id="tab-build" role="tabpanel" aria-labelledby="tb-build" tabindex="-1">
 <section class="band" id="bld">
@@ -206,7 +224,7 @@ details.about p{margin:6px 0 0;max-width:80em}
   <p class="note">The exact rules the backtest runs. Edit and run them; Available indicators are listed under <a href="/api/swing/strategy/language" target="_blank" rel="noopener">the strategy language</a>.</p>
   <label for="js" class="vh" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Strategy JSON</label>
   <textarea id="js" class="code" spellcheck="false"></textarea>
-  <div class="row"><button type="button" class="bt" id="jsGo">Run these rules</button><button type="button" class="bt" id="jsB1">Load Breakout</button><button type="button" class="bt" id="jsB2">Load Pullback</button></div>
+  <div class="row"><button type="button" class="bt" id="jsGo">Run these rules</button><button type="button" class="bt" id="jsB1">Load Breakout</button><button type="button" class="bt" id="jsB2">Load Pullback</button><button type="button" class="bt" id="jsB3">Load 52-week high</button><button type="button" class="bt" id="jsB4">Load Minervini</button></div>
  </details>
  <div id="svd"></div>
 </section>
@@ -243,16 +261,32 @@ $('cap').addEventListener('change',()=>{CAP=Math.max(1000,+$('cap').value||10000
 
 async function load(){
  try{const r=await fetch('/api/swing');if(r.status===401){location.href='/login';return}S=await r.json()}catch(e){$('st').textContent='Server not reachable';return}
- render();
+ render();mom();
  if(S.updated&&S.updated!==lastUp){lastUp=S.updated;try{T=await (await fetch('/api/swing/trades')).json()}catch(e){T=[]}past();if(!SEL&&S.signals&&S.signals.length)SEL=S.signals[0].sym;if(!SEL&&T.length)SEL=T[0].sym;chart()}
 }
 function hist(h){if(!h||!h.n)return '<span class="mu">no past trades</span>';return `${h.n} trade${h.n>1?'s':''}, ${h.win_pct.toFixed(0)}% won, <span class="${cls(h.avg_ret)}">${pc(h.avg_ret)}</span> avg`}
-function tag(s){return `<span class="tag ${s==='Breakout'?'b':s==='Pullback'?'p':'c'}">${esc(s)}</span>`}
+function tag(s){return `<span class="tag ${s==='Breakout'||s==='52-week high'?'b':s==='Pullback'?'p':s==='Minervini'?'m':'c'}">${esc(s)}</span>`}
+function mom(){const m=S.momentum;if(!m)return;$('tcMom').textContent='';
+ if(m.error){$('mRule').innerHTML='<span class="err">Momentum failed: '+esc(m.error)+'</span>';return}
+ $('mRule').textContent=m.rule;$('mAsof').textContent='Prices to '+dfmt(m.asof)+(m.provisional?' (provisional)':'');
+ const ix=m.index;$('mReg').hidden=!!m.risk_on;if(!m.risk_on)$('mReg').textContent=`Nifty 50 ${ix?f2(ix.close)+' is below its 200-day average '+f2(ix.sma200):'is below its 200-day average'}: the rule holds cash until it recovers.`;
+ const b=m.book||{},held=new Set((b.holdings||[]).map(h=>h.sym));
+ $('mK').innerHTML=b.start?[[inr(b.value),'paper value'],[pc(b.ret_pct,2),'since '+dfmt(b.start),cls(b.ret_pct)],[(b.holdings||[]).length,'holdings'],[inr(b.cash),'cash'],[dfmt(b.last_rebalance),'last rebalance']].map(([v,k,c])=>`<div><b class="${c||''}">${v}</b><span>${k}</span></div>`).join(''):'<div><b>–</b><span>The paper book opens after the first full session (after 15:30)</span></div>';
+ $('tcMom').textContent=(b.holdings||[]).length||'';
+ $('mHold').innerHTML=(b.holdings||[]).length?b.holdings.map(h=>`<tr ${row(h.sym)}><td><b>${esc(h.sym)}</b><br><span class="mu">${esc(h.name)}</span></td><td class="n">${f2(h.qty)}</td><td class="n">${f2(h.avg)}</td><td class="n">${f2(h.last)}</td><td class="n">${h.value==null?'–':inr(h.value)}</td><td class="n ${cls(h.pnl)}">${h.pnl==null?'–':inr(h.pnl)}</td><td class="n ${cls(h.ret_pct)}">${pc(h.ret_pct)}</td></tr>`).join(''):'<tr><td colspan="7" class="empty">No holdings'+(b.start?' (cash)':' yet')+'.</td></tr>';
+ $('mRank').innerHTML=(m.ranking||[]).map((r,i)=>`<tr ${row(r.sym)}><td class="n">${i+1}</td><td><b>${esc(r.sym)}</b><br><span class="mu">${esc(r.name)}</span></td><td class="n ${cls(r.mom_pct)}">${pc(r.mom_pct)}</td><td class="n">${f2(r.last)}</td><td>${held.has(r.sym)?'yes':'<span class="mu">no</span>'}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">Needs a year of history.</td></tr>';
+ const bt=m.backtest||{},bb=bt.bench||{};
+ $('mB').innerHTML=bt.cagr_pct==null?'<div><b>–</b><span>Needs more than a year of history</span></div>':[[pc(bt.cagr_pct),'a year (Nifty '+pc(bb.cagr_pct)+')',cls(bt.cagr_pct)],[pc(bt.maxdd_pct,0),'worst drop (Nifty '+pc(bb.maxdd_pct,0)+')','dn'],[bt.sharpe.toFixed(2),'Sharpe (Nifty '+(bb.sharpe==null?'–':bb.sharpe.toFixed(2))+')'],[pc(bt.total_pct,0),'total since '+dfmt(bt.from),cls(bt.total_pct)]].map(([v,k,c])=>`<div><b class="${c||''}">${v}</b><span>${k}</span></div>`).join('');
+ const sv=$('mCh'),W=sv.clientWidth||800,H=220,P=34;const A=bt.curve||[],B=bb.curve||[];
+ if(A.length>1){const all=A.concat(B).map(x=>x[1]),lo=Math.min(...all),hi=Math.max(...all),t0=+new Date(A[0][0]),t1=+new Date(A[A.length-1][0]);
+  const X=d=>P+(+new Date(d)-t0)/(t1-t0||1)*(W-P-8),Y=v=>8+(hi-v)/(hi-lo||1)*(H-28);const pl=(a,c)=>`<polyline fill="none" stroke="${c}" stroke-width="2" points="${a.map(x=>X(x[0]).toFixed(1)+','+Y(x[1]).toFixed(1)).join(' ')}"/>`;
+  sv.setAttribute('viewBox',`0 0 ${W} ${H}`);sv.innerHTML=`<line x1="${P}" x2="${W-8}" y1="${Y(1)}" y2="${Y(1)}" stroke="var(--rule)"/><text x="2" y="${Y(1)+4}">1.0</text><text x="2" y="${Y(hi)+10}">${hi.toFixed(1)}</text><text x="${P}" y="${H-4}">${dfmt(A[0][0])}</text><text x="${W-8}" y="${H-4}" text-anchor="end">${dfmt(A[A.length-1][0])}</text>`+(B.length>1?pl(B,'var(--mu)'):'')+pl(A,'var(--g)')}else sv.innerHTML='';
+ $('mReb').innerHTML=(b.rebalances||[]).map(r=>`<tr><td class="nw">${dfmt(r.date)}</td><td>${esc(r.note)}</td><td>${esc((r.bought||[]).join(', '))||'–'}</td><td>${esc((r.sold||[]).join(', '))||'–'}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">None yet.</td></tr>'}
 function row(sym){return `class="pick" data-s="${esc(sym)}" tabindex="0"${sym===SEL?' aria-selected="true"':''}`}
 function render(){
  const a=S.setups&&S.setups.All||{};
  $('st').textContent=S.status||'';
- $('sub').textContent=S.universe?`${S.scanned} stocks from ${S.universe}, daily candles to ${dfmt(S.asof)}${S.provisional?' (today provisional until the close)':''}. Backtest from ${dfmt(S.from)}. Updated ${S.updated||''}.`:'Nifty 500 stocks on daily candles: breakouts and uptrend pullbacks, each tested against the same rules over the past two years.';
+ $('sub').textContent=S.universe?`${S.scanned} stocks from ${S.universe}, daily candles to ${dfmt(S.asof)}${S.provisional?' (today provisional until the close)':''}. Backtest from ${dfmt(S.from)}. Updated ${S.updated||''}.`:'Nifty 500 stocks on daily candles: breakouts, uptrend pullbacks, new 52-week highs and Minervini trend breakouts, each tested against the same rules over the past four years, plus a 12-1 momentum paper portfolio.';
  const k=[[S.scanned??'–','stocks scanned'],[(S.signals||[]).length,'setups today'],[(S.active||[]).length,'open swing trades'],[a.n??'–','past trades tested'],[a.n?a.win_pct.toFixed(0)+'%':'–','won'],[a.pf?a.pf.toFixed(2):'–','profit factor'],[a.n?pc(a.avg_ret,2):'–','average per trade']];
  $('kpis').innerHTML=k.map(([v,l])=>`<div class="kpi"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
  const sg=S.signals||[];
@@ -373,7 +407,7 @@ $('jsGo').addEventListener('click',()=>build('js'));
 $('nl').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey))build('nl')});
 let LANG=null;
 async function loadB(i){if(!LANG)LANG=await (await fetch('/api/swing/strategy/language')).json();const b={...LANG.builtins[i]};delete b.builtin;b.name=b.name+' copy';$('js').value=JSON.stringify(b,null,1)}
-$('jsB1').addEventListener('click',()=>loadB(0));$('jsB2').addEventListener('click',()=>loadB(1));
+$('jsB1').addEventListener('click',()=>loadB(0));$('jsB2').addEventListener('click',()=>loadB(1));$('jsB3').addEventListener('click',()=>loadB(2));$('jsB4').addEventListener('click',()=>loadB(3));
 $('rSave').addEventListener('click',async()=>{try{await post('/api/swing/strategy/save',{spec:R.spec,text:RTEXT});$('rSS').textContent='Saved. It runs in every scan from now on; the Setups and Past trades tabs update after the next scan (a minute or so).';setTimeout(load,20000)}catch(e){$('rSS').className='note err';$('rSS').textContent=e.message}});
 function saved(){
  const a=S.saved||[];

@@ -25,6 +25,7 @@ from urllib.parse import quote
 
 import requests
 
+import momentum as mom
 import strategy as st
 from engine import IST
 
@@ -36,7 +37,8 @@ N500_URLS = ["https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv
              "https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv"]
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36",
       "Accept": "text/csv,*/*"}
-YEARS = 3                  # history fetched; the first ~200 sessions only warm up the 200-day average
+YEARS = 5                  # history fetched; the first ~250 sessions only warm up the 200-day average and 52-week ranges
+NIFTY = "NSE_INDEX|Nifty 50"
 WARM = 200
 START = 60                 # sessions of history before the first backtest trade, for the indicators to settle
 
@@ -86,6 +88,13 @@ def pd_index(b):
     return pd.to_datetime([r[0] for r in b])
 
 
+def pd_series(b):
+    if not b:
+        return None
+    import pandas as pd
+    return pd.Series([r[4] for r in b], index=pd.to_datetime([r[0] for r in b])).sort_index()
+
+
 def col(frame, sym, idx):
     v = frame[sym].reindex(idx).tolist()
     return [None if x != x else round(x, 4) for x in v]
@@ -115,6 +124,8 @@ class Scanner:
         self.panel: st.Panel | None = None
         self.run_lock = threading.Lock()          # one vectorbt run at a time (the panel's indicator cache is shared)
         self.saved_path = data / "strategies.json"
+        self.idx_bars: list[list] = []
+        self.book = mom.Book(data / "momentum.json")
 
     def start(self, rest, fallback):
         """Called on every (daily) login with a fresh REST client. fallback() lists stocks to use without the Nifty 200 list."""
@@ -179,6 +190,12 @@ class Scanner:
             except Exception as e:
                 log.warning("daily candles for %s failed: %s", u["sym"], e)
             time.sleep(0.25)
+        try:
+            j = self.rest.get(f"/v3/historical-candle/{quote(NIFTY, safe='')}/days/1/{to}/{frm}")
+            rows = [[ts[:10], float(o), float(h), float(l), float(c), float(v or 0)] for ts, o, h, l, c, v, *_ in j.get("data", {}).get("candles", [])]
+            self.idx_bars = rows[::-1]
+        except Exception as e:
+            log.warning("Nifty 50 daily candles failed: %s", e)
         self.bars = bars
         self.hist_date = now.date()
         self.last_full = time.time()
@@ -190,6 +207,8 @@ class Scanner:
         if now.weekday() >= 5 or now.hour * 60 + now.minute < 9 * 60 + 15:
             return
         keys = {u["key"]: u["sym"] for u in self.universe if u["sym"] in self.bars}
+        if self.idx_bars:
+            keys[NIFTY] = "^NIFTY"
         today = now.date().isoformat()
         ks = list(keys)
         for i in range(0, len(ks), 450):
@@ -205,7 +224,7 @@ class Scanner:
                     continue
                 row = [today, float(o["open"]), float(max(o.get("high") or 0, q["last_price"])), float(min(o.get("low") or q["last_price"], q["last_price"])),
                        float(q["last_price"]), float(q.get("volume") or 0)]
-                b = self.bars[sym]
+                b = self.idx_bars if sym == "^NIFTY" else self.bars[sym]
                 if b[-1][0] == today:
                     b[-1] = row
                 elif b[-1][0] < today:
@@ -304,6 +323,7 @@ class Scanner:
         active.sort(key=lambda a: a["entry_date"], reverse=True)
         trades.sort(key=lambda t: t["exit_date"], reverse=True)
         setups["All"] = st.stats(trades)
+        momentum = self._momentum(panel, now)
         last = max((b[-1][0] for b in self.bars.values()), default="")
         live = now.weekday() < 5 and last == now.date().isoformat() and now.hour * 60 + now.minute < 15 * 60 + 30
         self.status = f"Scanned {len(self.bars)} stocks at {now:%H:%M} ({len(strats)} strategies in {secs:.1f}s)" + (f"; failed: {'; '.join(errors)}" if errors else "")
@@ -311,8 +331,39 @@ class Scanner:
             self.trades, self.charts = trades, charts
             self.result = {"status": self.status, "universe": self.src, "scanned": len(self.bars), "asof": last, "provisional": live,
                            "updated": now.strftime("%Y-%m-%d %H:%M"), "from": start.strftime("%Y-%m-%d"), "signals": signals, "active": active,
-                           "setups": setups, "ntrades": len(trades), "engine": f"vectorbt, {secs:.1f}s for {len(strats)} strategies",
+                           "setups": setups, "ntrades": len(trades), "engine": f"vectorbt, {secs:.1f}s for {len(strats)} strategies", "momentum": momentum,
                            "saved": [{"name": x["name"], "summary": x.get("summary", ""), "text": x.get("text", ""), "description": st.describe(x)} for x in self.saved()]}
+
+    def _momentum(self, panel: st.Panel, now: dt.datetime) -> dict:
+        """12-1 momentum: backtest on the loaded history, today's ranking, and the forward paper book (trades after a full session)."""
+        try:
+            close = panel.f["close"]
+            idx = pd_series(self.idx_bars)
+            reg = mom.regime(idx, close.index)
+            last = len(close) - 1
+            asof = close.index[last].strftime("%Y-%m-%d")
+            prices = {k: float(v) for k, v in close.ffill().iloc[last].items() if v == v}
+            names = {u["sym"]: u.get("name", u["sym"]) for u in self.universe}
+            rank = mom.ranking(close, last)
+            risk_on = bool(reg.iloc[last])
+            live = now.weekday() < 5 and asof == now.date().isoformat() and now.hour * 60 + now.minute < 15 * 60 + 30
+            if asof == now.date().isoformat() and not live and self.book.due(asof) and len(close) > 260:
+                self.book.rebalance(asof, prices, [s for s, _ in rank], risk_on,
+                                    f"Top {mom.TOP} by 12-1 momentum" if risk_on else "Nifty 50 below its 200-day average: all cash")
+            elif self.book.s and not live:
+                self.book.mark(asof, prices)
+                self.book.save()
+            view = self.book.view(prices)
+            for r in view.get("holdings", []):
+                r["name"] = names.get(r["sym"], r["sym"])
+            ix = idx.dropna() if idx is not None else None
+            return {"rule": mom.RULE, "asof": asof, "risk_on": risk_on, "provisional": live,
+                    "index": {"close": float(ix.iloc[-1]), "sma200": float(ix.rolling(200).mean().iloc[-1])} if ix is not None and len(ix) >= 200 else None,
+                    "ranking": [{"sym": s, "name": names.get(s, s), "mom_pct": v * 100, "last": prices.get(s)} for s, v in rank],
+                    "backtest": mom.backtest(close, idx), "book": view, "top": mom.TOP, "cost_pct": mom.COST_PCT}
+        except Exception as e:
+            log.exception("momentum")
+            return {"error": str(e)}
 
     def _save_signals(self, now: dt.datetime):
         """After the close, keep the day's final setups and open trades in the log database, once per day."""
