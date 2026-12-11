@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: start, stop, egress-ip (allocate a static outbound IP if there is none, then show it), egress-status, order-probe (place and cancel an unfillable test order), real-diag (read-only, today's paper vs real trades) backtest (read-only setup study on recent 1-minute candles) or in-diag (read-only, every NSE stocks screen trade)
+        description: start, stop, egress-ip (allocate a static outbound IP if there is none, then show it), egress-status, order-probe (place and cancel an unfillable test order), real-diag (read-only, today's paper vs real trades) backtest (read-only setup study on recent 1-minute candles) in-diag (read-only, every NSE stocks screen trade) or in-backtest (read-only, fixes for the NSE stocks screen on recent candles)
         default: egress-status
       symbol:
         description: underlying for order-probe (NIFTY, BANKNIFTY, SENSEX or an F&O stock)
@@ -40,7 +40,7 @@ jobs:
             '45 10 * * 1-5'|'15 21 * * *') A=stop;;
             *) A="${{ inputs.action }}";;
           esac
-          case "$A" in start|stop|egress-ip|egress-status|order-probe|real-diag|backtest|in-diag) ;; *) echo "::error::Unknown action: $A"; exit 1;; esac
+          case "$A" in start|stop|egress-ip|egress-status|order-probe|real-diag|backtest|in-diag|in-backtest) ;; *) echo "::error::Unknown action: $A"; exit 1;; esac
           echo "ACTION=$A" >> "$GITHUB_ENV"
           echo "Action: $A"
 
@@ -95,7 +95,7 @@ jobs:
           fi
 
       - uses: actions/checkout@v4
-        if: env.ACTION == 'order-probe' || env.ACTION == 'real-diag' || env.ACTION == 'backtest' || env.ACTION == 'in-diag'
+        if: env.ACTION == 'order-probe' || env.ACTION == 'real-diag' || env.ACTION == 'backtest' || env.ACTION == 'in-diag' || env.ACTION == 'in-backtest'
 
       - name: Order probe (unfillable 0.05 limit buy, cancelled at once)
         if: env.ACTION == 'order-probe'
@@ -130,3 +130,11 @@ jobs:
           [ -n "$id" ] || { echo "::error::The app is not running."; exit 1; }
           B=$(gzip -9c live/indiag.py | base64 -w0)
           flyctl machine exec "$id" "sh -c 'echo $B | base64 -d | gunzip > /tmp/indiag.py && runuser -u app -- python /tmp/indiag.py'" --app "$APP" --timeout 120
+
+      - name: NSE stocks fixes on recent candles (read-only)
+        if: env.ACTION == 'in-backtest'
+        run: |
+          id=$(flyctl machines list --app "$APP" --json | jq -r '[.[] | select(.state=="started")][0].id // empty')
+          [ -n "$id" ] || { echo "::error::The app is not running."; exit 1; }
+          B=$(tar -czf - -C live bt.py stbt.py | base64 -w0)
+          flyctl machine exec "$id" "sh -c 'mkdir -p /tmp/stbt && echo $B | base64 -d | tar -xzf - -C /tmp/stbt && runuser -u app -- env PYTHONPATH=/tmp/stbt:/app/live nice -n 15 python /tmp/stbt/stbt.py'" --app "$APP" --timeout 600
