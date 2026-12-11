@@ -58,7 +58,7 @@ def load_in():
         rows = get(u["key"], "days", 1, dt.date(2015, 1, 1), dt.date(2020, 12, 31)) + get(u["key"], "days", 1, dt.date(2021, 1, 1), today)
         time.sleep(0.2)
         if rows:
-            daily[u["sym"]] = frame(rows)
+            daily[u["sym"]] = day_frame(frame(rows))
         if i < 100 and not os.getenv("NOHOURLY"):
             hr = []
             a = dt.date(2024, 1, 1)
@@ -69,7 +69,7 @@ def load_in():
                 time.sleep(0.15)
             if hr:
                 hourly[u["sym"]] = frame(hr)
-    idx = frame(get("NSE_INDEX|Nifty 50", "days", 1, dt.date(2015, 1, 1), dt.date(2020, 12, 31)) + get("NSE_INDEX|Nifty 50", "days", 1, dt.date(2021, 1, 1), today))
+    idx = day_frame(frame(get("NSE_INDEX|Nifty 50", "days", 1, dt.date(2015, 1, 1), dt.date(2020, 12, 31)) + get("NSE_INDEX|Nifty 50", "days", 1, dt.date(2021, 1, 1), today)))
     return daily, hourly, idx, "Nifty 50"
 
 
@@ -77,6 +77,13 @@ def frame(rows) -> pd.DataFrame:
     df = pd.DataFrame([r[:6] for r in rows], columns=["t", "o", "h", "l", "c", "v"])
     df["t"] = pd.to_datetime(df["t"]).dt.tz_localize(None) if pd.to_datetime(df["t"]).dt.tz is None else pd.to_datetime(df["t"]).dt.tz_convert("Asia/Kolkata").dt.tz_localize(None)
     return df.drop_duplicates("t").sort_values("t").set_index("t").astype(float)
+
+
+def day_frame(df: pd.DataFrame) -> pd.DataFrame:
+    """Daily candles keyed by date alone (Upstox stamps some sessions 09:15 instead of midnight)."""
+    df = df.copy()
+    df.index = df.index.normalize()
+    return df[~df.index.duplicated(keep="last")]
 
 
 def load_us():
@@ -294,7 +301,7 @@ def rebalance_portfolio(W, idx_c, kind):
         score = slope_r2(c, 90)
         gap = (c.pct_change().abs().rolling(90).max() < 0.15)
         ok = (c > s100) & gap
-        days = c.index.to_series().dt.dayofweek == 2          # Wednesdays
+        days = c.index.to_series().dt.day_of_week == 2          # Wednesdays
         top = 20
     elif kind == "mom12":
         score = c.shift(21) / c.shift(252) - 1
@@ -304,7 +311,7 @@ def rebalance_portfolio(W, idx_c, kind):
     else:                                                    # weekly reversal: last week's biggest losers in an uptrend
         score = -(c / c.shift(5) - 1)
         ok = c > s200
-        days = c.index.to_series().dt.dayofweek == 4          # Fridays
+        days = c.index.to_series().dt.day_of_week == 4          # Fridays
         top = 10
     C = c.to_numpy()
     cash, hold, eq = 1.0, {}, np.zeros(len(c))
