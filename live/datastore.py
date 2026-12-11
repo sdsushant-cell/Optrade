@@ -1,8 +1,9 @@
 """Price history kept on the data volume, so studies and screens need not ask Upstox or Yahoo again.
 
-Layout: DATA_DIR/history/<market>/<interval>/<SYMBOL>.csv.gz, with columns time,open,high,low,close,volume
-(market nse or us; interval day, 60m or 15m; times are exchange-local: IST for NSE, New York for US; day rows carry the date).
-An index.json beside them lists rows, first and last time and size per file.
+Kept in SQLite, DATA_DIR/history.db (WAL): table symbols (id, market nse|us, sym, name, Upstox key), table candles
+(sid, iv 0=day 1=60m 2=15m, t = minutes since 1970 of the exchange-local clock: IST for NSE, New York for US; o/h/l/c as integers
+of 1/10000; v), table coverage (rows and first/last candle per stock and interval) and a readable view candles_v:
+  SELECT time, open, high, low, close, volume FROM candles_v WHERE market='nse' AND sym='RELIANCE' AND interval='day';
 
 NSE (Upstox v3 historical candles; prices are not adjusted for splits or bonuses):
   day  from 2000, one decade per request, newest first until a request comes back empty
@@ -17,11 +18,11 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
-import gzip
 import io
 import json
 import logging
 import shutil
+import sqlite3
 import threading
 import time
 from pathlib import Path
@@ -42,45 +43,35 @@ class Busy(RuntimeError):
     pass
 
 
-def read_rows(path: Path) -> list[list]:
-    if not path.exists():
-        return []
-    with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
-        r = csv.reader(f)
-        next(r, None)
-        return [[t, float(o), float(h), float(l), float(c), float(v)] for t, o, h, l, c, v in r]
+IV_ID = {"day": 0, "60m": 1, "15m": 2}
+SCALE = 10000                                  # prices are kept as integers of 1/10000: exact for NSE ticks, ample for US
+EPOCH = dt.datetime(1970, 1, 1)
 
 
-def write_rows(path: Path, rows: list[list]):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    with gzip.open(tmp, "wt", encoding="utf-8", newline="", compresslevel=6) as f:
-        w = csv.writer(f)
-        w.writerow(["time", "open", "high", "low", "close", "volume"])
-        for t, o, h, l, c, v in rows:
-            w.writerow([t, _n(o), _n(h), _n(l), _n(c), int(v or 0)])
-    tmp.replace(path)
+def t_int(t: str) -> int:
+    """'2026-12-11' or '2026-12-11 09:15' (exchange-local wall clock) -> minutes since 1970-01-01 00:00 of that clock."""
+    d = dt.datetime.strptime(t[:16], "%Y-%m-%d %H:%M") if len(t) > 10 else dt.datetime.strptime(t[:10], "%Y-%m-%d")
+    return int((d - EPOCH).total_seconds() // 60)
+
+
+def t_str(m: int, iv: str) -> str:
+    d = EPOCH + dt.timedelta(minutes=m)
+    return d.strftime("%Y-%m-%d") if iv == "day" else d.strftime("%Y-%m-%d %H:%M")
 
 
 def _n(x):
     return f"{x:.4f}".rstrip("0").rstrip(".") if isinstance(x, float) else x
 
 
-def merge(old: list[list], new: list[list]) -> list[list]:
-    d = {r[0]: r for r in old}
-    d.update({r[0]: r for r in new})
-    return [d[k] for k in sorted(d)]
-
-
 def hours_from_15m(rows: list[list]) -> list[list]:
     """60-minute candles from 15-minute ones, each hour starting at 09:15 IST (09:15-10:14, ..., 15:15-15:29)."""
     out, cur, key = [], None, None
     for t, o, h, l, c, v in rows:
-        d, hm = t[:10], t[11:16]
-        mins = int(hm[:2]) * 60 + int(hm[3:5]) - 555
+        mins = int(t[11:13]) * 60 + int(t[14:16]) - 555
         if mins < 0:
             continue
-        k = f"{d} {(555 + mins // 60 * 60) // 60:02d}:{(555 + mins // 60 * 60) % 60:02d}"
+        start = 555 + mins // 60 * 60
+        k = f"{t[:10]} {start // 60:02d}:{start % 60:02d}"
         if k != key:
             if cur:
                 out.append(cur)
@@ -92,62 +83,127 @@ def hours_from_15m(rows: list[list]) -> list[list]:
     return out
 
 
+SCHEMA = """
+PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS symbols(id INTEGER PRIMARY KEY, market TEXT NOT NULL, sym TEXT NOT NULL, name TEXT, key TEXT, UNIQUE(market, sym));
+CREATE TABLE IF NOT EXISTS candles(sid INTEGER NOT NULL, iv INTEGER NOT NULL, t INTEGER NOT NULL,
+    o INTEGER NOT NULL, h INTEGER NOT NULL, l INTEGER NOT NULL, c INTEGER NOT NULL, v INTEGER NOT NULL,
+    PRIMARY KEY(sid, iv, t)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS coverage(sid INTEGER NOT NULL, iv INTEGER NOT NULL, rows INTEGER, t0 INTEGER, t1 INTEGER, updated TEXT,
+    PRIMARY KEY(sid, iv));
+CREATE VIEW IF NOT EXISTS candles_v AS
+  SELECT s.market, s.sym, CASE c.iv WHEN 0 THEN 'day' WHEN 1 THEN '60m' ELSE '15m' END AS interval,
+         CASE c.iv WHEN 0 THEN date(c.t * 60, 'unixepoch') ELSE strftime('%Y-%m-%d %H:%M', c.t * 60, 'unixepoch') END AS time,
+         c.o / 10000.0 AS open, c.h / 10000.0 AS high, c.l / 10000.0 AS low, c.c / 10000.0 AS close, c.v AS volume
+  FROM candles c JOIN symbols s ON s.id = c.sid;
+"""
+
+
 class Store:
+    """Candles in SQLite (DATA_DIR/history.db): symbols, candles (integer minutes and prices x 10000), coverage per stock and
+    interval, and a readable view candles_v (market, sym, interval, time, open, high, low, close, volume)."""
+
     def __init__(self, data: Path):
-        self.root = data / "history"
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.lock = threading.Lock()
-        self.ipath = self.root / "index.json"
-        try:
-            self.index = json.loads(self.ipath.read_text()) if self.ipath.exists() else {}
-        except ValueError:
-            self.index = {}
+        self.root = data
+        self.path = data / "history.db"
+        self.lock = threading.RLock()
+        self.db = sqlite3.connect(self.path, check_same_thread=False, timeout=30)
+        self.db.executescript(SCHEMA)
+        self.db.execute("PRAGMA synchronous=NORMAL")
+        self.sids: dict[tuple, int] = {}
 
-    def path(self, market: str, interval: str, sym: str) -> Path:
-        safe = "".join(ch if ch.isalnum() or ch in "-_.&^" else "_" for ch in sym)
-        return self.root / market / interval / f"{safe}.csv.gz"
+    def sid(self, market: str, sym: str, name: str | None = None, key: str | None = None, create: bool = True) -> int | None:
+        k = (market, sym)
+        if k in self.sids:
+            return self.sids[k]
+        with self.lock:
+            r = self.db.execute("SELECT id FROM symbols WHERE market=? AND sym=?", k).fetchone()
+            if not r:
+                if not create:
+                    return None
+                self.db.execute("INSERT INTO symbols(market, sym, name, key) VALUES(?,?,?,?)", (market, sym, name, key))
+                self.db.commit()
+                r = self.db.execute("SELECT id FROM symbols WHERE market=? AND sym=?", k).fetchone()
+            self.sids[k] = r[0]
+            return r[0]
 
-    def rows(self, market: str, interval: str, sym: str) -> list[list]:
-        return read_rows(self.path(market, interval, sym))
+    def rows(self, market: str, interval: str, sym: str, since: str | None = None, until: str | None = None) -> list[list]:
+        """[[time, open, high, low, close, volume], ...] oldest first; time 'YYYY-MM-DD' (day) or 'YYYY-MM-DD HH:MM'."""
+        sid = self.sid(market, sym, create=False)
+        if sid is None:
+            return []
+        q, a = "SELECT t, o, h, l, c, v FROM candles WHERE sid=? AND iv=?", [sid, IV_ID[interval]]
+        if since:
+            q += " AND t>=?"
+            a.append(t_int(since))
+        if until:
+            q += " AND t<=?"
+            a.append(t_int(until))
+        with self.lock:
+            cur = self.db.execute(q + " ORDER BY t", a).fetchall()
+        return [[t_str(t, interval), o / SCALE, h / SCALE, l / SCALE, c / SCALE, v] for t, o, h, l, c, v in cur]
 
-    def put(self, market: str, interval: str, sym: str, rows: list[list]):
-        if not rows:
+    def _cov(self, market: str, interval: str, sym: str):
+        sid = self.sid(market, sym, create=False)
+        if sid is None:
+            return None
+        with self.lock:
+            return self.db.execute("SELECT rows, t0, t1 FROM coverage WHERE sid=? AND iv=?", (sid, IV_ID[interval])).fetchone()
+
+    def last(self, market: str, interval: str, sym: str) -> str | None:
+        r = self._cov(market, interval, sym)
+        return t_str(r[2], interval) if r and r[2] is not None else None
+
+    def count(self, market: str, interval: str, sym: str) -> int:
+        r = self._cov(market, interval, sym)
+        return r[0] if r else 0
+
+    def put(self, market: str, interval: str, sym: str, rows: list[list], replace: bool = False, name: str | None = None, key: str | None = None):
+        """Insert or overwrite candles; replace=True first drops this stock's candles of this interval."""
+        if not rows and not replace:
             return
         if shutil.disk_usage(self.root).free < MIN_FREE:
             raise Busy("The data volume is almost full; stopped")
-        p = self.path(market, interval, sym)
-        write_rows(p, rows)
+        sid, iv = self.sid(market, sym, name, key), IV_ID[interval]
+        data = [(sid, iv, t_int(t), round(o * SCALE), round(h * SCALE), round(l * SCALE), round(c * SCALE), int(v or 0))
+                for t, o, h, l, c, v in rows]
         with self.lock:
-            self.index.setdefault(market, {}).setdefault(interval, {})[sym] = {
-                "rows": len(rows), "from": rows[0][0], "to": rows[-1][0], "bytes": p.stat().st_size,
-                "updated": dt.datetime.now().strftime("%Y-%m-%d %H:%M")}
+            if replace:
+                self.db.execute("DELETE FROM candles WHERE sid=? AND iv=?", (sid, iv))
+            self.db.executemany("INSERT OR REPLACE INTO candles VALUES(?,?,?,?,?,?,?,?)", data)
+            n, t0, t1 = self.db.execute("SELECT count(*), min(t), max(t) FROM candles WHERE sid=? AND iv=?", (sid, iv)).fetchone()
+            self.db.execute("INSERT OR REPLACE INTO coverage VALUES(?,?,?,?,?,?)", (sid, iv, n, t0, t1, dt.datetime.now().strftime("%Y-%m-%d %H:%M")))
+            self.db.commit()
 
     def save_index(self):
         with self.lock:
-            tmp = self.ipath.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self.index))
-            tmp.replace(self.ipath)
+            self.db.execute("PRAGMA wal_checkpoint(PASSIVE)")
 
     def coverage(self) -> list[dict]:
-        out = []
         with self.lock:
-            for m, by in self.index.items():
-                for iv, files in by.items():
-                    if not files:
-                        continue
-                    v = list(files.values())
-                    out.append({"market": m, "interval": iv, "files": len(v), "rows": sum(x["rows"] for x in v),
-                                "from": min(x["from"] for x in v), "to": max(x["to"] for x in v), "bytes": sum(x["bytes"] for x in v)})
-        return sorted(out, key=lambda x: (x["market"], ["day", "60m", "15m"].index(x["interval"]) if x["interval"] in ("day", "60m", "15m") else 9))
+            cur = self.db.execute("SELECT s.market, c.iv, count(*), sum(c.rows), min(c.t0), max(c.t1) FROM coverage c JOIN symbols s ON s.id=c.sid "
+                                  "WHERE c.rows > 0 GROUP BY s.market, c.iv ORDER BY s.market, c.iv").fetchall()
+        names = {v: k for k, v in IV_ID.items()}
+        return [{"market": m, "interval": names[iv], "files": n, "rows": r, "from": t_str(a, names[iv]), "to": t_str(b, names[iv])}
+                for m, iv, n, r, a, b in cur]
 
     def files(self, market: str, interval: str) -> list[dict]:
         with self.lock:
-            return [{"sym": k, **v} for k, v in sorted((self.index.get(market) or {}).get(interval, {}).items())]
+            cur = self.db.execute("SELECT s.sym, c.rows, c.t0, c.t1, c.updated FROM coverage c JOIN symbols s ON s.id=c.sid "
+                                  "WHERE s.market=? AND c.iv=? AND c.rows > 0 ORDER BY s.sym", (market, IV_ID[interval])).fetchall()
+        return [{"sym": s, "rows": r, "from": t_str(a, interval), "to": t_str(b, interval), "updated": u} for s, r, a, b, u in cur]
 
     def disk(self) -> dict:
         u = shutil.disk_usage(self.root)
-        used = sum(f.stat().st_size for f in self.root.rglob("*.csv.gz"))
-        return {"total": u.total, "free": u.free, "history": used}
+        size = sum(p.stat().st_size for p in (self.path, Path(str(self.path) + "-wal")) if p.exists())
+        return {"total": u.total, "free": u.free, "history": size}
+
+    def snapshot(self, dest: Path):
+        """A consistent copy of the whole database (SQLite online backup), for download."""
+        out = sqlite3.connect(dest)
+        with self.lock:
+            self.db.backup(out)
+        out.close()
 
 
 class Downloader:
@@ -155,7 +211,7 @@ class Downloader:
 
     def __init__(self, store: Store, data: Path):
         self.store = store
-        self.jpath = store.root / "job.json"
+        self.jpath = store.root / "history_job.json"
         self.rest = None
         self.busy = lambda: False                 # True while another part of the app is loading history from Upstox
         self.nse_universes: dict = {}             # name -> callable returning [{sym, key, name}]
@@ -232,7 +288,8 @@ class Downloader:
 
     def status(self) -> dict:
         j = {k: v for k, v in self.job.items() if k != "syms"}
-        j["total"] = len(self.job.get("syms") or [])
+        j["total"] = len(self.job.get("syms") or []) * len(self.job.get("intervals") or [])
+        j["stocks"] = len(self.job.get("syms") or [])
         return {"job": j, "coverage": self.store.coverage(), "disk": self.store.disk(), "upstox": bool(self.rest),
                 "universes": list(self.nse_universes), "intervals": INTERVALS}
 
@@ -246,27 +303,23 @@ class Downloader:
                 j.setdefault("i", 0)
                 self._save_job()
             syms = j["syms"]
-            while j["i"] < len(syms):
+            ivs = [i for i in ("day", "15m", "60m") if i in j["intervals"]]     # every stock's daily candles first, then 15m
+            steps = [(iv, u) for iv in ivs for u in syms]
+            while j["i"] < len(steps):
                 if self.stop_flag.is_set():
                     return
-                u = syms[j["i"]]
-                j["current"] = u["sym"]
-                for iv in j["intervals"]:
-                    if self.stop_flag.is_set():
-                        return
-                    try:
-                        n = self._one(j["market"], iv, u)
-                        j["rows"] += n
-                    except PermissionError:
-                        raise
-                    except Busy:
-                        raise
-                    except Exception as e:
-                        log.warning("history %s %s %s: %s", j["market"], u["sym"], iv, e)
-                        j["errors"] = (j["errors"] + [f"{u['sym']} {iv}: {str(e)[:160]}"])[-50:]
+                iv, u = steps[j["i"]]
+                j["current"] = f"{u['sym']} ({INTERVALS[iv].lower()})"
+                try:
+                    j["rows"] += self._one(j["market"], iv, u)
+                except (PermissionError, Busy):
+                    raise
+                except Exception as e:
+                    log.warning("history %s %s %s: %s", j["market"], u["sym"], iv, e)
+                    j["errors"] = (j["errors"] + [f"{u['sym']} {iv}: {str(e)[:160]}"])[-50:]
                 j["i"] += 1
                 rate = (j["i"] - done0) / max(time.time() - t0, 1)
-                j["eta_min"] = round((len(syms) - j["i"]) / rate / 60) if rate > 0 else None
+                j["eta_min"] = round((len(steps) - j["i"]) / rate / 60) if rate > 0 else None
                 if j["i"] % 10 == 0:
                     self.store.save_index()
                     self._save_job()
@@ -289,25 +342,28 @@ class Downloader:
             self._save_job()
 
     def _one(self, market: str, iv: str, u: dict) -> int:
-        old = self.store.rows(market, iv, u["sym"])
+        st, sym = self.store, u["sym"]
+        before = st.count(market, iv, sym)
         if market == "nse":
             if iv == "60m":
-                base = self.store.rows("nse", "15m", u["sym"])
-                if not base:
-                    base = merge([], self._nse_15m(u, []))
-                    self.store.put("nse", "15m", u["sym"], base)
-                rows = hours_from_15m(base)
-                self.store.put("nse", "60m", u["sym"], rows)
-                return max(0, len(rows) - len(old))
-            new = self._nse_day(u, old) if iv == "day" else self._nse_15m(u, old)
-            rows = merge(old, new)
+                if not st.last("nse", "15m", sym):
+                    st.put("nse", "15m", sym, self._nse_15m(u, None), name=u.get("name"), key=u.get("key"))
+                self._hours(sym)
+            else:
+                last = st.last(market, iv, sym)
+                new = self._nse_day(u, last) if iv == "day" else self._nse_15m(u, last)
+                st.put(market, iv, sym, new, name=u.get("name"), key=u.get("key"))
+                if iv == "15m":
+                    self._hours(sym)                 # keep the hourly candles in step, no extra requests
         else:
-            new, replace = self._us(u, iv, old)
-            rows = new if replace else merge(old, new)
-        self.store.put(market, iv, u["sym"], rows)
-        if market == "nse" and iv == "15m" and "60m" not in self.job.get("intervals", []):
-            self.store.put("nse", "60m", u["sym"], hours_from_15m(rows))     # keep the hourly file in step for free
-        return max(0, len(rows) - len(old))
+            new, replace = self._us(u, iv)
+            st.put(market, iv, sym, new, replace=replace, name=u.get("name"))
+        return max(0, st.count(market, iv, sym) - before)
+
+    def _hours(self, sym: str):
+        last = self.store.last("nse", "60m", sym)
+        base = self.store.rows("nse", "15m", sym, since=last[:10] if last else None)
+        self.store.put("nse", "60m", sym, hours_from_15m(base))
 
     # ---------- Upstox ----------
     def _get(self, path: str) -> list:
@@ -338,10 +394,10 @@ class Downloader:
                 self.stop_flag.wait(5 * (attempt + 1))
         raise RuntimeError("Upstox did not answer after several tries")
 
-    def _nse_day(self, u: dict, old: list[list]) -> list[list]:
+    def _nse_day(self, u: dict, last: str | None) -> list[list]:
         key = quote(u["key"], safe="")
         today = dt.date.today()
-        start = dt.date.fromisoformat(old[-1][0][:10]) if old else NSE_DAY_FROM
+        start = dt.date.fromisoformat(last[:10]) if last else NSE_DAY_FROM
         out, to = [], today
         while to >= start:
             frm = max(start, dt.date(to.year - 10, to.month, min(to.day, 28)) + dt.timedelta(days=1))
@@ -352,10 +408,10 @@ class Downloader:
             to = frm - dt.timedelta(days=1)
         return sorted(out)
 
-    def _nse_15m(self, u: dict, old: list[list]) -> list[list]:
+    def _nse_15m(self, u: dict, last: str | None) -> list[list]:
         key = quote(u["key"], safe="")
         today = dt.date.today()
-        start = dt.date.fromisoformat(old[-1][0][:10]) if old else NSE_15M_FROM
+        start = dt.date.fromisoformat(last[:10]) if last else NSE_15M_FROM
         out, to, empty = [], today, 0
         while to >= start:
             frm = max(start, to - dt.timedelta(days=27))       # Upstox serves at most a month of 15-minute candles per request
@@ -373,20 +429,24 @@ class Downloader:
         return sorted(out)
 
     # ---------- Yahoo ----------
-    def _us(self, u: dict, iv: str, old: list[list]) -> list[list]:
+    def _us(self, u: dict, iv: str) -> tuple[list[list], bool]:
         from usfeed import Refused, Yahoo
         if not hasattr(self, "yahoo"):
             self.yahoo = Yahoo()
+        last = self.store.last("us", iv, u["sym"])
         rng = {"day": "max", "60m": "730d", "15m": "60d"}[iv]
-        if old and iv == "day":
-            rng = "1y" if old[-1][0] >= (dt.date.today() - dt.timedelta(days=300)).isoformat() else "max"
-        elif old and iv == "60m":
-            rng = "60d" if old[-1][0] >= (dt.date.today() - dt.timedelta(days=50)).isoformat() else "730d"
+        if last and iv == "day":
+            rng = "1y" if last >= (dt.date.today() - dt.timedelta(days=300)).isoformat() else "max"
+        elif last and iv == "60m":
+            rng = "60d" if last >= (dt.date.today() - dt.timedelta(days=50)).isoformat() else "730d"
+        old = self.store.rows("us", "day", u["sym"], since=(dt.date.today() - dt.timedelta(days=60)).isoformat()) if last and iv == "day" else []
         time.sleep(1.5)                              # gentle: Yahoo throttles quickly
         try:
             r = self.yahoo.chart(u["sym"], rng, {"day": "1d", "60m": "60m", "15m": "15m"}[iv])
         except Refused as e:
             raise Busy(f"{e}; try again later") from e
+        if iv == "day" and rng == "max":
+            return self._us_from(r, ny=__import__("zoneinfo").ZoneInfo("America/New_York")), bool(last)   # full history: replace
         self.job["requests"] = self.job.get("requests", 0) + 1
         ts = r.get("timestamp") or []
         q = ((r.get("indicators") or {}).get("quote") or [{}])[0]

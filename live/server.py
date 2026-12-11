@@ -665,50 +665,66 @@ def data_csv(market: str = "nse", interval: str = "day", sym: str = ""):
         _hist_args(market, interval)
     except ValueError as e:
         return JSONResponse({"error": str(e)}, 400)
-    p = HIST.path(market, interval, sym)
-    if not sym or not p.exists():
-        return JSONResponse({"error": "no such file"}, 404)
-    return FileResponse(p, media_type="application/gzip", filename=f"{market}_{interval}_{p.name}")
+    rows = HIST.rows(market, interval, sym) if sym else []
+    if not rows:
+        return JSONResponse({"error": "no such stock"}, 404)
+    safe = re.sub(r"[^A-Za-z0-9&_.-]", "_", sym)
+    return Response(datastore.csv_text(rows), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{market}_{interval}_{safe}.csv"'})
+
+
+class _Pipe(io.RawIOBase):
+    """A write-only sink that hands back what was written, so a zip can be streamed while it is built."""
+
+    def __init__(self):
+        self.buf = bytearray()
+
+    def writable(self):
+        return True
+
+    def write(self, b):
+        self.buf += b
+        return len(b)
+
+    def take(self):
+        out = bytes(self.buf)
+        self.buf.clear()
+        return out
 
 
 @api.get("/api/data/zip")
 def data_zip(market: str = "nse", interval: str = "day"):
-    """Every file of one market and interval in a zip, streamed (the .csv.gz files are stored as they are)."""
+    """One CSV per stock for a market and interval, zipped and streamed straight from the database."""
     try:
         _hist_args(market, interval)
     except ValueError as e:
         return JSONResponse({"error": str(e)}, 400)
-    folder = HIST.root / market / interval
-    files = sorted(folder.glob("*.csv.gz")) if folder.exists() else []
-    if not files:
+    syms = [f["sym"] for f in HIST.files(market, interval)]
+    if not syms:
         return JSONResponse({"error": "nothing downloaded yet"}, 404)
 
-    class Pipe(io.RawIOBase):
-        def __init__(self):
-            self.buf = bytearray()
-
-        def writable(self):
-            return True
-
-        def write(self, b):
-            self.buf += b
-            return len(b)
-
-        def take(self):
-            out = bytes(self.buf)
-            self.buf.clear()
-            return out
-
     def gen():
-        pipe = Pipe()
-        with zipfile.ZipFile(pipe, "w", zipfile.ZIP_STORED) as z:
+        pipe = _Pipe()
+        with zipfile.ZipFile(pipe, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as z:
             z.writestr("README.txt", datastore.__doc__)
-            for f in files:
-                z.write(f, f"{market}_{interval}/{f.name}")
+            for s in syms:
+                z.writestr(f"{market}_{interval}/{re.sub(r'[^A-Za-z0-9&_.-]', '_', s)}.csv", datastore.csv_text(HIST.rows(market, interval, s)))
                 yield pipe.take()
         yield pipe.take()
     return StreamingResponse(gen(), media_type="application/zip",
                              headers={"Content-Disposition": f'attachment; filename="optrade_{market}_{interval}.zip"'})
+
+
+@api.get("/api/data/history.db")
+def data_db():
+    """A consistent copy of the whole history database (SQLite), for local study."""
+    tmp = DATA / "history_snapshot.db"
+    tmp.unlink(missing_ok=True)
+    d = HIST.disk()
+    if d["free"] < d["history"] * 1.2 + datastore.MIN_FREE:
+        return JSONResponse({"error": "Not enough free space on the volume to copy the database; download a zip per interval instead"}, 507)
+    HIST.snapshot(tmp)
+    return FileResponse(tmp, media_type="application/vnd.sqlite3", filename="optrade_history.db")
 
 
 @api.post("/api/swing/rescan")
