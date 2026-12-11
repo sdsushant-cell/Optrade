@@ -82,7 +82,7 @@ def frame(rows) -> pd.DataFrame:
 def adjust_splits(df: pd.DataFrame) -> pd.DataFrame:
     """Back-adjust splits and bonus issues: an overnight move beyond 35% (outside NSE's 20% price bands) is taken as a
     corporate action, and every earlier price is scaled by close-before / open-after."""
-    df = df.copy()
+    df = df.astype(float)
     c, o = df["c"].to_numpy(), df["o"].to_numpy()
     for i in range(1, len(df)):
         if not (c[i - 1] > 0 and o[i] > 0):
