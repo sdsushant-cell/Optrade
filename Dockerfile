@@ -3,7 +3,7 @@ ENV PYTHONUNBUFFERED=1 HOST=0.0.0.0 PORT=8000 DATA_DIR=/data TZ=Asia/Kolkata NUM
 WORKDIR /app
 COPY live/requirements.txt live/requirements.txt
 RUN pip install --no-cache-dir -r live/requirements.txt
-COPY index.html swing.html us.html ./
+COPY *.html ./
 COPY live/*.py live/entrypoint.sh live/
 RUN useradd -r -u 10001 app && mkdir -p /data && chown app /data && chmod +x live/entrypoint.sh
 EXPOSE 8000
