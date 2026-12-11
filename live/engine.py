@@ -24,16 +24,37 @@ SQUARE_OFF = 360       # 15:15
 STALE_S = 10           # an option quote older than this is not traded on
 
 DEFAULTS = {"budget": 25000, "sl": 10.0, "tgt": 16.0, "trig": 8.0, "gap": 5.0, "tbars": 8, "maxt": 30, "maxopen": 3,
-            "dll": 15000, "maxspread": 2.0, "vwapf": True, "rsif": True}
+            "dll": 15000, "maxspread": 2.0, "vwapf": True, "rsif": True,
+            "roomf": True, "room": 1.5, "pivotf": True, "cutoff": ""}
+# roomf/room: skip a CE whose next resistance (or a PE whose next support) is closer than `room` ATRs.
+# pivotf: second setup, pivot breakout on 5-minute candles; paper only, real orders never copy it.
+# cutoff: "HH:MM" after which no new entry is taken ("" = none before the 15:00 limit).
+PIVOT_TSTOP = 30       # minutes a pivot trade may sit under +1% before its time stop
 SETTINGS_VERSION = 2
-FEATURES = ["dir", "time", "minute", "spot", "e9", "e21", "ema_gap_pct", "vwap", "vwap_src", "vwap_dist_pct", "rsi", "candles",
-            "strike", "opt", "opt_ltp", "bid", "ask", "spread_pct", "delta", "iv", "quote_age_s"]
-TRADE_COLS = (["n", "date", "sym", "kind", "tin", "tout", "k", "type", "expiry", "key", "lots", "qty", "entry", "exit", "pts", "ret_pct", "chg", "net",
+FEATURES = ["setup", "dir", "time", "minute", "spot", "e9", "e21", "ema_gap_pct", "vwap", "vwap_src", "vwap_dist_pct", "rsi", "candles",
+            "atr", "room_atr", "room_lvl", "strike", "opt", "opt_ltp", "bid", "ask", "spread_pct", "delta", "iv", "quote_age_s"]
+TRADE_COLS = (["n", "date", "setup", "sym", "kind", "tin", "tout", "k", "type", "expiry", "key", "lots", "qty", "entry", "exit", "pts", "ret_pct", "chg", "net",
                "mins_held", "bars", "mfe_pct", "mae_pct", "peak", "trough", "trail", "exit_code", "spot_in", "spot_out"]
               + [f"f_{k}" for k in FEATURES] + ["settings", "why", "out"])
-SIGNAL_COLS = (["date", "sym", "kind", "lot", "expiry", "decision", "code", "reason"] + FEATURES
+SIGNAL_COLS = (["date", "setup", "sym", "kind", "lot", "expiry", "decision", "code", "reason"] + FEATURES
                + ["px0", "px5", "px10", "px15", "max15", "min15", "ret5_pct", "ret10_pct", "ret15_pct", "best15_pct", "worst15_pct", "settings"])
 TRACK_MIN = 15         # how long the option is followed after every signal, taken or skipped   # v1 used points and lots for Nifty only
+
+
+def cutoff_min(v: str) -> int | None:
+    """Minutes after 09:15 for an "HH:MM" entry cut-off, or None if it is not a valid time in the session."""
+    try:
+        h, m = (int(x) for x in str(v).split(":"))
+    except ValueError:
+        return None
+    x = h * 60 + m - (9 * 60 + 15)
+    return x if 0 < x <= LAST_ENTRY else None
+
+
+def pivots(ph: float, pl: float, pc: float) -> dict:
+    """Classic floor pivots from the previous session, plus its high and low."""
+    p = (ph + pl + pc) / 3
+    return {"P": p, "R1": 2 * p - pl, "S1": 2 * p - ph, "R2": p + ph - pl, "S2": p - ph + pl, "PDH": ph, "PDL": pl}
 
 
 def minute_of(t: dt.datetime) -> int:
@@ -176,6 +197,10 @@ class Portfolio:
             for k, v in s.items():
                 if k in DEFAULTS:
                     d = DEFAULTS[k]
+                    if k == "cutoff":
+                        v = str(v or "").strip()
+                        if v and not cutoff_min(v):
+                            continue
                     self.P[k] = bool(v) if isinstance(d, bool) else type(d)(v)
             if "disabled" in s:
                 was = self.disabled
@@ -186,9 +211,13 @@ class Portfolio:
                               + (". Open positions are still managed to their exit." if off else ".") if on or off else "Trading list unchanged.")
                     return self.settings_blob()
             P = self.P
+            room_txt = f"on, {P['room']:g} ATR" if P["roomf"] else "off"
             self.note("ALL", f"Settings changed: budget {inr(P['budget'])} a trade, stop {P['sl']}%, target {P['tgt']}%, trail at +{P['trig']}% with a {P['gap']}% gap, "
                              f"time stop {P['tbars']} min, max {P['maxopen']} open, cap {P['maxt']} trades, loss limit {inr(P['dll'])}, max spread {P['maxspread']}%, "
-                             f"VWAP filter {'on' if P['vwapf'] else 'off'}, RSI filter {'on' if P['rsif'] else 'off'}"
+                             f"VWAP filter {'on' if P['vwapf'] else 'off'}, RSI filter {'on' if P['rsif'] else 'off'}, "
+                             f"room filter {room_txt}, "
+                             f"pivot breakout setup (paper only) {'on' if P['pivotf'] else 'off'}, "
+                             f"entry cut-off {P['cutoff'] or 'none (15:00)'}"
                              + (f", trading off for {', '.join(sorted(self.disabled))}" if self.disabled else "") + ".")
             return self.settings_blob()
 
@@ -216,6 +245,25 @@ class Engine:
         self.ls = 0.0
         self.vwsrc = "futures VWAP" if kind == "index" else "VWAP"
         self.tracking: list[dict] = []          # signals whose option premium is followed for TRACK_MIN minutes
+        self.levels: dict[str, float] = {}      # previous session's floor pivots, high and low
+        self.c5: list[dict] = []                # 5-minute candles for the pivot breakout setup
+
+    def set_levels(self, ph: float, pl: float, pc: float):
+        if ph and pl and pc:
+            self.levels = pivots(ph, pl, pc)
+
+    def room(self, x: float, up: bool, atr: float, bars: list[dict]) -> tuple[float, str, float | None]:
+        """Clear space from price x to the next resistance (up) or support, in ATRs: previous-day pivots and high/low,
+        today's high/low and the swing high/low of the last 30 bars (bars excludes the signal bar)."""
+        cands = list(self.levels.items())
+        if bars:
+            cands += [("day high", max(b["h"] for b in bars)), ("day low", min(b["l"] for b in bars)),
+                      ("swing high", max(b["h"] for b in bars[-30:])), ("swing low", min(b["l"] for b in bars[-30:]))]
+        ahead = [(v, k) for k, v in cands if (v > x if up else v < x)]
+        if not ahead or not atr:
+            return 99.0, "", None
+        v, k = min(ahead) if up else max(ahead)
+        return abs(v - x) / atr, k, v
 
     def note(self, msg, kind="info", bold="", now=None, data=None):
         self.pf.note(self.sym, msg, kind, bold, now, data)
@@ -247,7 +295,7 @@ class Engine:
 
     def _signal(self, f: dict, key, decision: str, code: str, reason: str, now: dt.datetime):
         """Log one EMA cross with the market at that moment, then follow its option for TRACK_MIN minutes."""
-        if self.pf.real:
+        if self.pf.real and f.get("setup", "ema") == "ema":
             self.pf.real.on_signal(self.sym, decision, code, reason, now, f.get("dir"), self.kind)
         r = {"date": self.pf.date.isoformat(), "sym": self.sym, "kind": self.kind, "lot": self.lot, "expiry": self.expiry,
              "decision": decision, "code": code, "reason": reason, **f, "settings": json.dumps(self.pf.settings_blob(), separators=(",", ":")),
@@ -329,9 +377,26 @@ class Engine:
         self.ag = (self.ag * 13 + max(ch, 0)) / 14
         self.al = (self.al * 13 + max(-ch, 0)) / 14
         c["rsi"] = 100 - 100 / (1 + self.ag / (self.al or 1e-9))
+        tr = max(c["h"] - c["l"], abs(c["h"] - p["c"]), abs(c["l"] - p["c"])) if p else c["h"] - c["l"]
+        c["atr"] = (p["atr"] * 13 + tr) / 14 if p and p.get("atr") else tr
         self.candles.append(c)
         if signal:
             self._signals(dt.datetime.now(IST))
+        if c["m"] % 5 == 4:
+            self._push5(c, signal)
+
+    def _push5(self, last: dict, signal: bool):
+        """Close a 5-minute candle from the 1-minute ones that make it up."""
+        g = [x for x in self.candles[-5:] if x["m"] // 5 == last["m"] // 5]
+        p = self.c5[-1] if self.c5 else None
+        b = {"m": g[0]["m"], "o": g[0]["o"], "h": max(x["h"] for x in g), "l": min(x["l"] for x in g), "c": last["c"], "vw": last["vw"]}
+        b["e9"] = b["c"] * 0.2 + p["e9"] * 0.8 if p else b["c"]
+        b["e21"] = b["c"] * 2 / 22 + p["e21"] * 20 / 22 if p else b["c"]
+        tr = max(b["h"] - b["l"], abs(b["h"] - p["c"]), abs(b["l"] - p["c"])) if p else b["h"] - b["l"]
+        b["atr"] = (p["atr"] * 13 + tr) / 14 if p else tr
+        self.c5.append(b)
+        if signal:
+            self._pivot_signals(dt.datetime.now(IST))
 
     def _vwap_now(self, close: float) -> float:
         if self.kind == "stock" and self.eq_atp:
@@ -411,6 +476,11 @@ class Engine:
         if self.pos:
             q = self.pos
             q["bars"] += 1
+            if q.get("setup") == "pivot":         # managed on 5-minute candles; only its time stop counts minutes here
+                bid = self._bid(q)
+                if q["bars"] >= PIVOT_TSTOP and bid is not None and (bid - q["entry"]) / q["entry"] < 0.01:
+                    self._exit(f"Time stop: held {q['bars']} min for only {(bid - q['entry']) / q['entry'] * 100:+.1f}%, theta is costing more than the move is paying", now)
+                return
             if (q["type"] == "CE" and dn) or (q["type"] == "PE" and up):
                 return self._exit(f"Opposite signal: EMA9 {c['e9']:,.2f} crossed {'below' if dn else 'above'} EMA21 {c['e21']:,.2f}, so the trend behind the {q['type']} has flipped", now)
             bid = self._bid(q)
@@ -425,6 +495,8 @@ class Engine:
         if len(a) < 22:
             return self.note(head + "indicators still warming up", "skip", now=now, data={"code": "warmup"})
         f, fkey = self._features(c, up, now)
+        rm = self.room(c["c"], up, c["atr"], a[:-1])
+        f.update({"setup": "ema", "atr": c["atr"], "room_atr": rm[0] if rm[2] is not None else None, "room_lvl": rm[1] or None})
 
         def rej(r, code):
             self.note(head + r, "skip", now=now, data={"code": code, **f})
@@ -432,6 +504,9 @@ class Engine:
 
         if c["m"] + 1 >= LAST_ENTRY:
             return rej("after 15:00, too late in the session for a new scalp", "late")
+        co = cutoff_min(P["cutoff"]) if P["cutoff"] else None
+        if co is not None and c["m"] + 1 >= co:
+            return rej(f"after the {P['cutoff']} entry cut-off set in Settings", "cutoff")
         if self.cool > 0:
             return rej(f"cooling off {self.cool} more min after the last exit", "cooldown")
         why_not = self.pf.gate(self.sym)
@@ -444,6 +519,67 @@ class Engine:
             late = r > 72 if up else r < 28
             return rej(f"RSI {r:.0f} is outside the {'50–72' if up else '28–50'} band ({'stretched, late to chase' if late else 'not enough momentum'})",
                        "rsi_high" if late else "rsi_low")
+        if P["roomf"] and rm[2] is not None and rm[0] < P["room"]:
+            return rej(f"the next {'resistance' if up else 'support'} ({rm[1]} {rm[2]:,.2f}) is only {abs(rm[2] - c['c']):,.2f} away, {rm[0]:.1f} ATR, "
+                       f"under the {P['room']:g} ATR of room asked for", "room")
+        why = (f"EMA9 {c['e9']:,.2f} crossed {'above' if up else 'below'} EMA21 {c['e21']:,.2f}; price {c['c']:,.2f} is {abs(c['c'] - c['vw']):,.2f} "
+               f"{'above' if up else 'below'} {self.vwsrc} {c['vw']:,.2f}; RSI {c['rsi']:.0f} confirms momentum"
+               + (f"; next {'resistance' if up else 'support'} {rm[1]} {rm[2]:,.2f} is {rm[0]:.1f} ATR away" if rm[2] is not None else "") + ". ")
+        self._try_enter(up, c, f, fkey, rej, why, "ema", now)
+
+    def _pivot_signals(self, now: dt.datetime):
+        """Second setup: a 5-minute close breaks through a pivot level with the trend (price on the VWAP side, 5-min EMA 9 over 21).
+        Paper only: real orders never copy it. Its trades exit on the same premium stop, target and trail, on an opposite
+        5-minute EMA cross, or after PIVOT_TSTOP minutes under +1%."""
+        P, b5 = self.pf.P, self.c5
+        if len(b5) < 2:
+            return
+        b, pb = b5[-1], b5[-2]
+        if self.pos:
+            q = self.pos
+            if q.get("setup") == "pivot":
+                if (q["type"] == "CE" and pb["e9"] >= pb["e21"] and b["e9"] < b["e21"]) or (q["type"] == "PE" and pb["e9"] <= pb["e21"] and b["e9"] > b["e21"]):
+                    self._exit(f"Opposite signal: 5-min EMA9 {b['e9']:,.2f} crossed {'below' if q['type'] == 'CE' else 'above'} EMA21 {b['e21']:,.2f}, the breakout has failed", now)
+            return
+        if not P["pivotf"] or not self.levels or len(b5) < 22 or not self.candles:
+            return
+        hit = None
+        for name, v in self.levels.items():
+            if pb["c"] <= v < b["c"] and b["c"] > b["vw"] and b["e9"] > b["e21"]:
+                hit = (True, name, v)
+            elif pb["c"] >= v > b["c"] and b["c"] < b["vw"] and b["e9"] < b["e21"]:
+                hit = (False, name, v)
+        if not hit:
+            return
+        up, lname, lv = hit
+        c = self.candles[-1]
+        head = f"Pivot breakout ({'bullish' if up else 'bearish'}): 5-min close {b['c']:,.2f} broke {'above' if up else 'below'} {lname} {lv:,.2f}. Skipped: "
+        f, fkey = self._features(c, up, now)
+        rm = self.room(b["c"], up, b["atr"], b5[:-1])
+        f.update({"setup": "pivot", "atr": b["atr"], "room_atr": rm[0] if rm[2] is not None else None, "room_lvl": rm[1] or None,
+                  "e9": b["e9"], "e21": b["e21"], "ema_gap_pct": (b["e9"] - b["e21"]) / b["c"] * 100})
+
+        def rej(r, code):
+            self.note(head + r, "skip", now=now, data={"code": code, **f})
+            self._signal(f, fkey, "skip", code, r, now)
+
+        if c["m"] + 1 >= LAST_ENTRY:
+            return rej("after 15:00, too late in the session for a new trade", "late")
+        if self.cool > 0:
+            return rej(f"cooling off {self.cool} more min after the last exit", "cooldown")
+        why_not = self.pf.gate(self.sym)
+        if why_not:
+            return rej(why_not, self.pf.gate_code(self.sym))
+        if P["roomf"] and rm[2] is not None and rm[0] < P["room"]:
+            return rej(f"the next {'resistance' if up else 'support'} ({rm[1]} {rm[2]:,.2f}) is only {rm[0]:.1f} ATR (5-min) away, "
+                       f"under the {P['room']:g} ATR of room asked for", "room")
+        why = (f"Pivot breakout (paper only): the 5-min candle closed at {b['c']:,.2f}, {'above' if up else 'below'} {lname} {lv:,.2f}, "
+               f"with price {'above' if up else 'below'} {self.vwsrc} {b['vw']:,.2f} and 5-min EMA9 {b['e9']:,.2f} {'over' if up else 'under'} EMA21 {b['e21']:,.2f}"
+               + (f"; next {'resistance' if up else 'support'} {rm[1]} {rm[2]:,.2f} is {rm[0]:.1f} ATR away" if rm[2] is not None else "") + ". ")
+        self._try_enter(up, c, f, fkey, rej, why, "pivot", now)
+
+    def _try_enter(self, up, c, f, fkey, rej, why, setup, now):
+        P = self.pf.P
         typ = "CE" if up else "PE"
         k = self.atm()
         key = self.chain.get((k, typ))
@@ -459,14 +595,13 @@ class Engine:
         lots = int(P["budget"] // (fill * self.lot))
         if lots < 1:
             return rej(f"one lot of the {k:g} {typ} costs {inr(fill * self.lot)} ({self.lot} × {fill:.2f}), above the {inr(P['budget'])} budget per trade", "budget")
-        self._enter(typ, k, key, q, c, fill, lots, now, f)
+        self._enter(typ, k, key, q, c, fill, lots, now, f, why, setup)
         self._signal(f, fkey, "taken", "taken", "entered", now)
 
-    def _enter(self, typ, k, key, q, c, fill, lots, now, f=None):
+    def _enter(self, typ, k, key, q, c, fill, lots, now, f=None, why="", setup="ema"):
         P = self.pf.P
         qty = lots * self.lot
         st, tg = r05(fill * (1 - P["sl"] / 100)), r05(fill * (1 + P["tgt"] / 100))
-        side = "above" if typ == "CE" else "below"
         facts = []
         if q.get("bid"):
             facts.append(f"bid {q['bid']:.2f}")
@@ -474,18 +609,17 @@ class Engine:
             facts.append(f"delta {q['delta']:.2f}")
         if q.get("iv"):
             facts.append(f"IV {q['iv']:.1f}%")
-        why = (f"EMA9 {c['e9']:,.2f} crossed {side} EMA21 {c['e21']:,.2f}; price {c['c']:,.2f} is {abs(c['c'] - c['vw']):,.2f} {side} {self.vwsrc} {c['vw']:,.2f}; "
-               f"RSI {c['rsi']:.0f} confirms momentum. Bought {lots} lot{'s' if lots > 1 else ''} of the ATM {k:g} {typ} ({self.expiry}) at the live {'ask' if q.get('ask') else 'LTP'} {fill:.2f}"
+        why = (why + f"Bought {lots} lot{'s' if lots > 1 else ''} of the ATM {k:g} {typ} ({self.expiry}) at the live {'ask' if q.get('ask') else 'LTP'} {fill:.2f}"
                + (f" ({', '.join(facts)})" if facts else "") + f", {inr(fill * qty)} of premium. "
                f"Stop {P['sl']}% at {st:.2f}, target {P['tgt']}% at {tg:.2f}, {P['tgt'] / P['sl']:.1f}R.")
         self.pos = {"sym": self.sym, "type": typ, "k": k, "key": key, "lots": lots, "qty": qty, "entry": fill, "stop": st, "tgt": tg,
                     "peak": fill, "trail": False, "bars": 0, "ei": len(self.candles) - 1, "es": c["c"], "tin": hms(now),
                     "d": q.get("delta") or 0, "ltp": fill, "why": why, "trough": fill, "t0": now,
-                    "f": f or {}, "settings": self.pf.settings_blob()}
+                    "f": f or {}, "settings": self.pf.settings_blob(), "setup": setup}
         self.ls = st
-        self.note(why, "buy", f"BUY {qty} {self.sym} {k:g} {typ} @ {fill:.2f}.", now,
+        self.note(why, "buy", f"BUY {qty} {self.sym} {k:g} {typ} @ {fill:.2f}." + (" [pivot, paper only]" if setup == "pivot" else ""), now,
                   {"code": "entry", "lots": lots, "qty": qty, "fill": fill, "stop": st, "target": tg, **(f or {})})
-        if self.pf.real:
+        if self.pf.real and setup == "ema":
             self.pf.real.on_entry(self, self.pos, now)
 
     def _bid(self, p) -> float | None:
@@ -537,7 +671,7 @@ class Engine:
         code = next((c for w, c in (("Target", "target"), ("Trailing stop", "trail_stop"), ("Stop loss", "stop"), ("Time stop", "time_stop"),
                                     ("Opposite", "opposite"), ("Square-off", "square_off"), ("Market closed", "close")) if reason.startswith(w)), "other")
         peak, trough = max(p["peak"], px), min(p.get("trough", px), px)
-        t = {"sym": self.sym, "type": p["type"], "k": p["k"], "key": p["key"], "expiry": self.expiry, "lots": p["lots"], "qty": p["qty"],
+        t = {"sym": self.sym, "setup": p.get("setup", "ema"), "type": p["type"], "k": p["k"], "key": p["key"], "expiry": self.expiry, "lots": p["lots"], "qty": p["qty"],
              "entry": p["entry"], "exit": px, "pts": pts, "chg": chg, "net": pts * p["qty"] - chg, "tin": p["tin"], "tout": hms(now),
              "ei": p["ei"], "es": p["es"], "xi": len(self.candles), "xs": self.spot, "why": p["why"], "out": reason,
              "date": self.pf.date.isoformat(), "kind": self.kind, "ret_pct": pts / p["entry"] * 100,

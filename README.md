@@ -60,6 +60,14 @@ On `/swing`, **Build a strategy in plain English** reads your description with a
 - **Charges** are estimated for an intraday (MIS) order: brokerage 0.03% or ₹20 an order (lower), STT 0.025% on the sell, NSE transaction 0.00297%, SEBI fee, stamp duty 0.003% on the buy, 18% GST.
 - **Logs**: in the log database (book `in`); *All NSE logs (zip)* on the page exports `trades.csv`, `signals.csv`, `decisions.jsonl` per day. Set `NSE_ENABLED=0` to turn it off.
 
+## Setups and filters (options)
+
+- **EMA 9/21 cross** (the main setup, copied by real orders): VWAP and RSI filters as before.
+- **Room filter** (Settings, on by default, paper and real). It skips a CE when the next resistance above is closer than *Room needed* ATRs (1.5 by default), and a PE when the next support below is that close. Levels are the previous session's floor pivots (P, R1, R2, S1, S2), its high and low, today's high and low so far, and the last 30-bar swing high and low.
+- **Pivot breakout** (Settings, on by default, **paper only**). A 5-minute candle closes through a pivot level with price on the right side of VWAP and the 5-minute EMA 9 above (or below) the 21. It is active from about 11:05, after 22 five-minute candles, and has the same room filter. Its trades use the same premium stop, target and trail, exit on an opposite 5-minute EMA cross, and have a 30-minute time stop. Trades and signals carry `setup` = `ema` or `pivot`, and the trade blotter shows totals per setup.
+- **Entry cut-off** (Settings, empty by default): no new EMA entries after this time.
+- The `backtest` action of the fly-power workflow (`live/bt.py`) replays recent 1-minute candles on the Fly machine and compares setups. It is read-only and places no orders.
+
 ## Running costs on Fly.io
 
 The app runs only around market hours: `.github/workflows/fly-power.yml` starts the machine at 08:15 IST and stops it at 16:15 IST, starts it again at 18:15 IST for the US session and stops it at 02:45 IST, Monday to Friday (about 80 of 168 hours a week). Opening the dashboard at any other time wakes it; the next scheduled stop puts it back to sleep. Trades and logs are in the database on the volume, so nothing is lost when it stops. Run the workflow by hand with `start` or `stop` to override. Scheduled workflows only run from the default branch, so this file must be on `main`.

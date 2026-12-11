@@ -87,7 +87,7 @@ h3{font-size:18px;font-weight:700}
 .why{font-size:13px;color:var(--mu);margin:10px 0 0}
 form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin-top:10px}
 label{font-size:13px;color:var(--mu);display:grid;gap:4px}
-input[type=number]{font:16px Inter,sans-serif;width:100%;min-height:40px;padding:6px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+input[type=number],input[type=time]{font:16px Inter,sans-serif;width:100%;min-height:40px;padding:6px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
 label.ck{display:flex;align-items:center;gap:8px;color:var(--ink);font-size:14px;min-height:40px}
 input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
 .note{font-size:13px;color:var(--mu);margin:8px 0 0}
@@ -230,6 +230,7 @@ ol.log{max-height:calc(100svh - 170px)}
  <div class="panel"><h3>Equity curve</h3><p class="note" id="eqN" style="margin-top:2px"></p><div class="efig"><svg id="eq" role="img" aria-label="Cumulative net P&L by trade"></svg></div></div>
 <div style="margin-top:16px">
  <div class="sec"><h2 id="blT">Trade blotter</h2><span><span class="mu" id="cpS" aria-live="polite"></span> <span id="dl" hidden><a href="/api/trades.csv" download="trades-today.csv">Today's trades CSV</a> · <a href="/api/logs.zip" title="Every day's trades.csv, signals.csv and decisions.jsonl" download>All logs (zip)</a> · <a href="/api/optrade.db" title="The whole log database (SQLite): every screen, every day" download>Database</a> </span><button type="button" id="cp">Copy as CSV</button></span></div>
+ <p class="note" id="bySetup"></p>
  <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>In</th><th>Out</th><th>Contract</th><th class="n">Qty</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Pts</th><th class="n">Charges</th><th class="n">Net P&amp;L</th><th>Why in, why out</th></tr></thead><tbody id="bl"></tbody></table></div>
 </div>
 </section>
@@ -276,8 +277,13 @@ ol.log{max-height:calc(100svh - 170px)}
     <label>Max bid-ask spread, %<input type="number" id="maxspread" min="0.1" max="20" step="0.1"></label>
     <label class="ck"><input type="checkbox" id="vwapf">VWAP filter</label>
     <label class="ck"><input type="checkbox" id="rsif">RSI filter</label>
+    <label class="ck"><input type="checkbox" id="roomf">Room filter (paper and real)</label>
+    <label>Room needed, ATR<input type="number" id="room" min="0.5" max="5" step="0.1"></label>
+    <label class="ck"><input type="checkbox" id="pivotf">Pivot breakout setup (5-min, paper only)</label>
+    <label>No new EMA entries after<input type="time" id="cutoff" min="09:30" max="15:00" step="60"></label>
    </form>
    <p class="note">Lots are sized to fit the budget at the entry price. Changes apply from the next entry and are remembered.</p>
+   <p class="note"><b>Room filter:</b> skips a CE when the next resistance is too close above, and a PE when the next support is too close below. Levels are yesterday's pivots (P, R1, R2, S1, S2), yesterday's high and low, today's high and low so far, and the last 30-minute swing. <b>Pivot breakout:</b> a second setup that buys when a 5-minute candle closes through a pivot level with the trend. It only trades on paper, from about 11:05, so it can be compared with the EMA setup. <b>Entry cut-off:</b> leave empty for the usual 15:00 limit. It applies to the EMA setup only.</p>
   </div>
 <details class="about"><summary>About the data, fills and charges</summary><p id="foot">Simulated Nifty feed and paper fills only: no live market data, no broker connection, no real orders. Options priced with Black-Scholes (IV about 12.5%, 2 sessions to weekly expiry), fills at mid ±0.10, lot size 65. Charges estimated: ₹20 a leg brokerage, STT 0.1% on sell, exchange 0.035%, SEBI fee, stamp duty, 18% GST. Not investment advice.</p></details>
 </section>
@@ -303,7 +309,7 @@ ol.log{max-height:calc(100svh - 170px)}
 {
 const $=id=>document.getElementById(id);
 const LOT=65,STEP=50,TPM=12,DAY=375,RATE=0.065,DTE=2,SPD=[1000,200,50];
-const DEF={budget:25000,maxopen:1,sl:10,tgt:16,trig:8,gap:5,tbars:8,maxt:12,dll:15000,maxspread:2,vwapf:true,rsif:true};
+const DEF={budget:25000,maxopen:1,sl:10,tgt:16,trig:8,gap:5,tbars:8,maxt:12,dll:15000,maxspread:2,vwapf:true,rsif:true,roomf:true,room:1.5,pivotf:true,cutoff:''};
 let SEL='';
 let LIVE=false,lws=null,pinSent=false;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -421,8 +427,10 @@ function readCard(){const a=S.candles,c=a[a.length-1];
  const g=c.e9-c.e21,v=S.spot-c.vw,bias=g>0&&v>0?'Bullish, CE side armed':g<0&&v<0?'Bearish, PE side armed':'Mixed, no clean setup';
  $('read').innerHTML=`<h3>Market read</h3><dl class="rows"><dt>Bias</dt><dd><b class="${g>0&&v>0?'up':g<0&&v<0?'dn':''}">${bias}</b></dd><dt>EMA9 − EMA21</dt><dd class="${cls(g)}">${sgn(g)}</dd><dt>Price − ${LIVE&&S.vwsrc&&S.vwsrc.startsWith('session')?'session avg':'VWAP'}</dt><dd class="${cls(v)}">${sgn(v)}</dd><dt>RSI 14</dt><dd>${c.rsi.toFixed(1)}</dd><dt>ATM IV</dt><dd>${S.iv==null?'–':LIVE?S.iv.toFixed(1):(S.iv*100).toFixed(1)}%</dd><dt>Next candle in</dt><dd>${LIVE?S.nextIn:(TPM-S.k)*5}s</dd>${LIVE&&S.lot?`<dt>Lot, expiry</dt><dd>${S.lot}, ${esc(S.expiry)}</dd>`:''}</dl>`}
 function blotter(){const tr=S.trades.slice().reverse();
+ const by=s=>{const a=S.trades.filter(t=>(t.setup||'ema')===s);return a.length?`${a.length} trade${a.length>1?'s':''}, ${inr(a.reduce((x,t)=>x+t.net,0))} net, ${Math.round(100*a.filter(t=>t.net>0).length/a.length)}% won`:'no trades yet'};
+ if($('bySetup'))$('bySetup').textContent=S.trades.some(t=>t.setup==='pivot')||P.pivotf?`By setup: EMA cross ${by('ema')} · Pivot breakout (paper only) ${by('pivot')}`:'';
  $('blT').textContent=`Trade blotter, ${S.trades.length} closed`;$('tcTr').textContent=S.trades.length||'';
- $('bl').innerHTML=tr.length?tr.map(t=>`<tr><td data-l="#">${t.n}</td><td data-l="In">${t.tin}</td><td data-l="Out">${t.tout}</td><td data-l="Contract"><span class="sym">${esc(symOf(t))}</span> <span class="tag ${t.type==='CE'?'up':'dn'}">${fk(t.k)} ${t.type}</span></td><td class="n" data-l="Qty">${t.qty}</td><td class="n" data-l="Entry">${f2(t.entry)}</td><td class="n" data-l="Exit">${f2(t.exit)}</td><td class="n ${cls(t.pts)}" data-l="Pts">${sgn(t.pts)}</td><td class="n" data-l="Charges">${inr(t.chg)}</td><td class="n ${cls(t.net)}" data-l="Net P&L"><b>${inr(t.net)}</b></td><td class="w" data-l="Why in, why out"><b>In:</b> ${esc(t.why)}<br><b>Out:</b> ${esc(t.out)}.</td></tr>`).join(''):`<tr><td colspan="11" class="mu">No closed trades yet. The first entry needs 21 minutes of data and a confirmed cross.</td></tr>`}
+ $('bl').innerHTML=tr.length?tr.map(t=>`<tr><td data-l="#">${t.n}</td><td data-l="In">${t.tin}</td><td data-l="Out">${t.tout}</td><td data-l="Contract"><span class="sym">${esc(symOf(t))}</span> <span class="tag ${t.type==='CE'?'up':'dn'}">${fk(t.k)} ${t.type}</span>${t.setup==='pivot'?' <span class="mu">pivot, paper only</span>':''}</td><td class="n" data-l="Qty">${t.qty}</td><td class="n" data-l="Entry">${f2(t.entry)}</td><td class="n" data-l="Exit">${f2(t.exit)}</td><td class="n ${cls(t.pts)}" data-l="Pts">${sgn(t.pts)}</td><td class="n" data-l="Charges">${inr(t.chg)}</td><td class="n ${cls(t.net)}" data-l="Net P&L"><b>${inr(t.net)}</b></td><td class="w" data-l="Why in, why out"><b>In:</b> ${esc(t.why)}<br><b>Out:</b> ${esc(t.out)}.</td></tr>`).join(''):`<tr><td colspan="11" class="mu">No closed trades yet. The first entry needs 21 minutes of data and a confirmed cross.</td></tr>`}
 function logList(){const only=$('lfSel').checked,sk=$('lfSkip').checked,cur=S.sel||'NIFTY';
  $('log').innerHTML=S.log.filter(e=>(!only||!e.s||e.s===cur||e.s==='ALL')&&(sk||e.c!=='skip')).slice(0,250).map(e=>`<li class="k-${e.c}"><time>${esc(e.t)}</time><span>${e.s&&e.s!=='ALL'?`<span class="sym">${esc(e.s)}</span> `:''}${e.b?`<b>${esc(e.b)}</b> `:''}${esc(e.m)}</span></li>`).join('')||'<li><span></span><span class="mu">Nothing to show with these filters.</span></li>'}
 ['lfSel','lfSkip'].forEach(id=>$(id).addEventListener('change',()=>{dL=true;req()}));
@@ -489,9 +497,10 @@ function paint(){pend=false;realUI();kpis();posCard();readCard();drawChart();wat
 const req=()=>{if(!pend){pend=true;requestAnimationFrame(paint)}};
 
 /* ---------- controls ---------- */
-const ids=['budget','maxopen','sl','tgt','trig','gap','tbars','maxt','dll','maxspread'];
+const ids=['budget','maxopen','sl','tgt','trig','gap','tbars','maxt','dll','maxspread','room'];
 ids.forEach(k=>{$(k).value=P[k];$(k).addEventListener('change',e=>{const v=+e.target.value;if(v>0){P[k]=v;save()}else e.target.value=P[k]})});
-['vwapf','rsif'].forEach(k=>{$(k).checked=P[k];$(k).addEventListener('change',e=>{P[k]=e.target.checked;save()})});
+['vwapf','rsif','roomf','pivotf'].forEach(k=>{$(k).checked=P[k];$(k).addEventListener('change',e=>{P[k]=e.target.checked;save()})});
+$('cutoff').value=P.cutoff||'';$('cutoff').addEventListener('change',e=>{P.cutoff=e.target.value||'';save()});
 function save(){if(LIVE){fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(P)}).catch(()=>{});return}try{localStorage.setItem('nsc-set2',JSON.stringify(P))}catch(e){}log(`Settings changed: budget ${inr(P.budget)}, stop ${P.sl}%, target ${P.tgt}%, trail at +${P.trig}% with a ${P.gap}% gap, time stop ${P.tbars} min, cap ${P.maxt} trades, loss limit ${inr(P.dll)}, VWAP filter ${P.vwapf?'on':'off'}, RSI filter ${P.rsif?'on':'off'}.`,'info');req()}
 $('run').addEventListener('click',()=>{if(S.ended)return;if(LIVE){if(S.run!==false&&!confirm('Switch paper trading OFF?\n\nNo new entries on this screen until you switch it back on (kept across restarts). Open positions still exit normally.'+(S.real&&S.real.on?'\n\nReal orders copy paper entries, so no real orders will be sent either.':'')))return;fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({run:!S.run})}).then(()=>{S.run=!S.run;paint()}).catch(()=>{});return}S.run=!S.run;log(S.run?'Resumed.':'Paused by user.','info');req()});
 $('reset').addEventListener('click',()=>{newDay();dT=dL=true;req()});
@@ -518,7 +527,7 @@ function goLive(){LIVE=true;$('dl').hidden=false;$('swL').hidden=false;$('usL').
   lws.onmessage=ev=>{let d;try{d=JSON.parse(ev.data)}catch(e){return}
    const nt=d.trades.length!==(S?.trades?.length??-1),nl=(d.log[0]?.t+d.log[0]?.m)!==(S?.log?.[0]?.t+S?.log?.[0]?.m);
    const ns=d.sel!==S?.sel;S=d;if(nt||ns)dT=true;if(nl||ns)dL=true;
-   if(!synced&&d.settings&&d.settings.budget){synced=true;Object.assign(P,d.settings);ids.forEach(k=>{$(k).value=P[k]});['vwapf','rsif'].forEach(k=>{$(k).checked=P[k]})}
+   if(!synced&&d.settings&&d.settings.budget){synced=true;Object.assign(P,d.settings);ids.forEach(k=>{$(k).value=P[k]});['vwapf','rsif','roomf','pivotf'].forEach(k=>{$(k).checked=P[k]});$('cutoff').value=P.cutoff||''}
    req()};
   lws.onclose=ev=>{if(ev.code===4401){location.href='/login';return}if(S){S.status='Disconnected from the local server, retrying';req()}setTimeout(open,2000)}};
  open()}

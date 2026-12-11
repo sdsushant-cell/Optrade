@@ -251,6 +251,12 @@ class App:
                     vol = {c[0]: c[1:] for c in to_minute_candles(rest.intraday(u.fut_key), upto)}
             except Exception as ex:
                 log.warning("history for %s failed: %s", sym, ex)
+            try:
+                pd_ = rest.prev_day(u.spot_key)
+                if pd_:
+                    e.set_levels(*pd_)
+            except Exception as ex:
+                log.warning("previous-day levels for %s failed: %s", sym, ex)
             e.warmup(idx, vol)
             pf.engines[sym] = e
             keymap[u.spot_key] = (e, "spot")
@@ -262,7 +268,10 @@ class App:
         idx_names = ", ".join(unds[x].name for x in chosen if unds[x].kind == "index")
         pf.note("ALL", f"Connected to Upstox. Paper trading {len(chosen)} underlyings: {idx_names} and the top {len(top)} F&O stocks by {basis}. "
                        "Each uses its nearest expiry and its own lot size. Rules: buy the ATM CE on a bullish EMA 9/21 cross and the ATM PE on a bearish one, "
-                       "only when price agrees with VWAP and RSI shows momentum. Fills are simulated at the live bid and ask"
+                       "only when price agrees with VWAP and RSI shows momentum"
+                       + (f" and there is at least {pf.P['room']:g} ATR of room to the next resistance or support" if pf.P["roomf"] else "")
+                       + (". Second setup, paper only: pivot breakout on 5-minute candles" if pf.P["pivotf"] else "")
+                       + (f". No new EMA entries after {pf.P['cutoff']}" if pf.P["cutoff"] else "") + ". Fills are simulated at the live bid and ask"
                        + ("; real orders are ON for Nifty and stock options (1 lot, see the Real orders tab)." if REAL.on else "; real orders are off, so no order is sent to the broker."))
         self.keymap, self.opt_subs, self.sub_atm = keymap, {}, {}
         self.pf = pf

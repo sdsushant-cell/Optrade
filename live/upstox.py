@@ -125,6 +125,17 @@ class Rest:
         return list(reversed(j.get("data", {}).get("candles", [])))
 
 
+    def prev_day(self, key: str) -> tuple[float, float, float] | None:
+        """(high, low, close) of the last full session before today, for pivot levels."""
+        today = dt.datetime.now(IST).date()
+        to, frm = today - dt.timedelta(days=1), today - dt.timedelta(days=12)
+        j = self.get(f"/v3/historical-candle/{quote(key, safe='')}/days/1/{to.isoformat()}/{frm.isoformat()}")
+        for ts, o, h, l, c, *_ in j.get("data", {}).get("candles", []):          # newest first
+            if dt.datetime.fromisoformat(ts).astimezone(IST).date() < today:
+                return float(h), float(l), float(c)
+        return None
+
+
 # ---------- history ----------
 def to_minute_candles(raw: list[list], upto: int) -> list[tuple]:
     out = []
