@@ -105,11 +105,11 @@ class INApp:
     # ---------- universe ----------
     def _rank(self, rest, fallback) -> list[dict]:
         today = dt.datetime.now(IST).date()
-        for i in range(600):                         # the swing scanner loads the Nifty 200 history; wait up to 10 min
+        for i in range(1200):                        # the swing scanner loads the Nifty 500 history; wait up to 20 min
             if self.scan.hist_date == today and self.scan.bars:
                 break
             if i % 15 == 0:
-                self.set_status(f"Waiting for the Nifty 200 daily history from the swing scanner ({self.scan.status})")
+                self.set_status(f"Waiting for the Nifty 500 daily history from the swing scanner ({self.scan.status})")
             time.sleep(1)
         bars, uni = self.scan.bars, {u["sym"]: u for u in self.scan.universe}
         if not bars:
@@ -134,14 +134,8 @@ class INApp:
             rng = sum((r[2] - r[3]) / r[4] for r in last if r[4]) / len(last) * 100
             rows.append({"sym": sym, "name": uni[sym].get("name", sym), "key": uni[sym]["key"], "beta": _beta(b, idx) if idx else None,
                          "dollar_vol": turnover, "range_pct": round(rng, 2)})
-        liquid = sorted(rows, key=lambda r: -r["dollar_vol"])[:max(self.n, int(self.n * 1.5))]
-        if idx:
-            pick = sorted(liquid, key=lambda r: -(r["beta"] if r["beta"] is not None else -9))[:self.n]
-            self.basis = (f"the {len(pick)} highest-beta (to the Nifty 50, 60 sessions) of the {len(liquid)} Nifty 200 stocks "
-                          "with the most 20-day turnover")
-        else:
-            pick = liquid[:self.n]
-            self.basis = f"the {len(pick)} Nifty 200 stocks with the most 20-day turnover (Nifty 50 history unavailable, no beta)"
+        pick = sorted(rows, key=lambda r: -r["dollar_vol"])[:self.n]
+        self.basis = f"the {len(pick)} stocks with the most 20-day turnover in {getattr(self.scan, 'src', '') or 'the swing scanner list'}"
         for r in pick:
             if r["beta"] is not None:
                 r["beta"] = round(r["beta"], 2)
@@ -173,7 +167,7 @@ class INApp:
                     if prev:
                         last = prev[-1]["d"]
                         bars = [b for b in prev if b["d"] == last]
-                    time.sleep(0.12)
+                    time.sleep(0.2)
                     bars += _minute_rows(rest.intraday(r["key"]))
                 except Exception as ex:
                     log.warning("NSE history %s: %s", r["sym"], ex)
@@ -181,7 +175,7 @@ class INApp:
                 e.warmup(bars, {"chartPreviousClose": prev_close})
                 pf.engines[r["sym"]] = e
                 keys[r["key"]] = e
-                time.sleep(0.12)
+                time.sleep(0.2)                       # 500 stocks, two requests each: stay inside Upstox's per-minute limits
             if gen != self.gen:
                 return
             pf.note("ALL", f"Paper trading {len(rows)} NSE stocks intraday: {self.basis}. Rules: on a bullish EMA 9/21 cross go long, on a bearish one "

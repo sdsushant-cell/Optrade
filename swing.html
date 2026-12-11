@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Swing Scanner, Nifty 200</title>
+<title>Swing Scanner, Nifty 500</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <style>
@@ -128,7 +128,7 @@ details.about p{margin:6px 0 0;max-width:80em}
  </div>
  <h1 class="vh">Swing scanner</h1>
  <div class="kpis" id="kpis"></div>
- <p class="sub" id="sub" title="Click to show all">Nifty 200 stocks on daily candles: breakouts and uptrend pullbacks, each tested against the same rules over the past two years.</p>
+ <p class="sub" id="sub" title="Click to show all">Nifty 500 stocks on daily candles: breakouts and uptrend pullbacks, each tested against the same rules over the past two years.</p>
 </header>
 <div class="tabs" role="tablist" aria-label="Sections"><button type="button" role="tab" id="tb-setups" data-tab="setups" aria-controls="tab-setups" aria-selected="true">Setups<span class="cnt" id="tcSig"></span></button><button type="button" role="tab" id="tb-chart" data-tab="chart" aria-controls="tab-chart" aria-selected="false">Chart</button><button type="button" role="tab" id="tb-open" data-tab="open" aria-controls="tab-open" aria-selected="false">Open trades<span class="cnt" id="tcAct"></span></button><button type="button" role="tab" id="tb-past" data-tab="past" aria-controls="tab-past" aria-selected="false">Past trades</button><button type="button" role="tab" id="tb-build" data-tab="build" aria-controls="tab-build" aria-selected="false">Strategy builder</button></div>
 <div id="tab-setups" role="tabpanel" aria-labelledby="tb-setups" tabindex="-1">
@@ -252,7 +252,7 @@ function row(sym){return `class="pick" data-s="${esc(sym)}" tabindex="0"${sym===
 function render(){
  const a=S.setups&&S.setups.All||{};
  $('st').textContent=S.status||'';
- $('sub').textContent=S.universe?`${S.scanned} stocks from ${S.universe}, daily candles to ${dfmt(S.asof)}${S.provisional?' (today provisional until the close)':''}. Backtest from ${dfmt(S.from)}. Updated ${S.updated||''}.`:'Nifty 200 stocks on daily candles: breakouts and uptrend pullbacks, each tested against the same rules over the past two years.';
+ $('sub').textContent=S.universe?`${S.scanned} stocks from ${S.universe}, daily candles to ${dfmt(S.asof)}${S.provisional?' (today provisional until the close)':''}. Backtest from ${dfmt(S.from)}. Updated ${S.updated||''}.`:'Nifty 500 stocks on daily candles: breakouts and uptrend pullbacks, each tested against the same rules over the past two years.';
  const k=[[S.scanned??'–','stocks scanned'],[(S.signals||[]).length,'setups today'],[(S.active||[]).length,'open swing trades'],[a.n??'–','past trades tested'],[a.n?a.win_pct.toFixed(0)+'%':'–','won'],[a.pf?a.pf.toFixed(2):'–','profit factor'],[a.n?pc(a.avg_ret,2):'–','average per trade']];
  $('kpis').innerHTML=k.map(([v,l])=>`<div class="kpi"><b>${esc(v)}</b><span>${l}</span></div>`).join('');
  const sg=S.signals||[];

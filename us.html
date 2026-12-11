@@ -242,9 +242,9 @@ ol.log{max-height:calc(100svh - 170px)}
 const $=id=>document.getElementById(id);
 const IN=/\/in\/?$/.test(location.pathname);
 const M=IN?{api:'/api/in',ws:'/ws-in',title:'NSE stock scalper',cur:'₹',loc:'en-IN',base:555,tz:'IST',other:['/us','US stocks'],store:'in-sel',feed:'Upstox',session:'09:15–15:30 IST',
-  vol:'Turnover',wl:"Today's universe: the highest-beta of the most traded Nifty 200 stocks. Click a row to chart it; untick Trade to stop new entries on it.",
+  vol:'Turnover',wl:"Today's universe: the 500 most traded Nifty 500 stocks. Click a row to chart it; untick Trade to stop new entries on it.",
   size:'Shares are sized to fit the budget at the entry price (whole shares). Intraday only: everything is squared off by 15:15. Changes apply from the next entry and are remembered.',
-  foot:'Live prices, bid/ask and the exchange VWAP from the Upstox feed. Paper fills only, no order is ever sent to the broker. Long entries fill at the ask and short entries at the bid, otherwise at the last price ± 2 bps; exits the same way in reverse. Charges estimated for an intraday (MIS) order: brokerage 0.03% or ₹20 an order (lower), STT 0.025% on the sell, NSE transaction 0.00297%, SEBI fee, stamp duty 0.003% on the buy, 18% GST. Session 09:15–15:30 IST; last entry 15:00, squared off at 15:15. Universe re-ranked every morning from the Nifty 200: of the 150 stocks with the most 20-day turnover, the 100 with the highest 60-session beta to the Nifty 50. Every trade, signal and decision is saved per day. Not investment advice.'}
+  foot:'Live prices, bid/ask and the exchange VWAP from the Upstox feed. Paper fills only, no order is ever sent to the broker. Long entries fill at the ask and short entries at the bid, otherwise at the last price ± 2 bps; exits the same way in reverse. Charges estimated for an intraday (MIS) order: brokerage 0.03% or ₹20 an order (lower), STT 0.025% on the sell, NSE transaction 0.00297%, SEBI fee, stamp duty 0.003% on the buy, 18% GST. Session 09:15–15:30 IST; last entry 15:00, squared off at 15:15. Universe re-ranked every morning from the Nifty 500: the 500 stocks with the most 20-day turnover. Every trade, signal and decision is saved per day. Not investment advice.'}
  :{api:'/api/us',ws:'/ws-us',title:'US stock scalper',cur:'$',loc:'en-US',base:570,tz:'ET',other:['/in','NSE stocks'],store:'us-sel',feed:'Yahoo Finance',session:'09:30–16:00 New York time',vol:'$ volume'};
 document.title=M.title.replace(/\b\w/g,c=>c.toUpperCase());$('h1').textContent=M.title;$(IN?'inL':'usL').setAttribute('aria-current','page');
 document.querySelectorAll('.cur').forEach(e=>e.textContent=M.cur);$('volH').textContent=M.vol;$('csvL').href=M.api+'/trades.csv';$('zipL').href=M.api+'/logs.zip';
@@ -296,7 +296,7 @@ $('wl').addEventListener('click',e=>{const t=e.target.closest('input[data-t]');i
 $('pick').addEventListener('change',e=>choose(e.target.value));
 function nice(r){const raw=r/5,e=10**Math.floor(Math.log10(raw));return [1,2,2.5,5,10].map(m=>m*e).find(s=>s>=raw)}
 function drawChart(){const s=$('ch'),W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
- const all=S.cur?(S.candles||[]).concat([S.cur]):(S.candles||[]).slice();if(!all.length){s.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle">${S.booting?(IN?'Ranking the Nifty 200 and loading candles':'Loading the US universe'):'Waiting for the session to open'}</text>`;return}
+ const all=S.cur?(S.candles||[]).concat([S.cur]):(S.candles||[]).slice();if(!all.length){s.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle">${S.booting?(IN?'Ranking the Nifty 500 and loading candles (a few minutes)':'Loading the US universe'):'Waiting for the session to open'}</text>`;return}
  const n=Math.max(20,Math.min(120,Math.floor((W-70)/8))),st=Math.max(0,all.length-n),vis=all.slice(st);
  const L=6,Rm=W<520?56:66,T=12,B=26,pw=W-L-Rm,ph=H-T-B,sw=pw/n;
  let hi=-Infinity,lo=Infinity;vis.forEach(c=>{hi=Math.max(hi,c.h);lo=Math.min(lo,c.l);[c.vw,c.e9,c.e21].forEach(v=>{if(v){hi=Math.max(hi,v);lo=Math.min(lo,v)}})});

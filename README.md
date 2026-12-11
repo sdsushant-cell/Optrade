@@ -35,7 +35,7 @@ Each day in the zip holds:
 
 ## Swing scanner
 
-`/swing` (linked from the dashboard header) scans the Nifty 200 (NSE's published list, cached on the volume; the 200 most liquid F&O stocks if it cannot be downloaded) on daily Upstox candles for two long-only setups, breakouts and uptrend pullbacks, and replays the same rules over about two years to list every past trade with its result. Today's candle is built from live quotes and refreshed every 5 minutes in market hours; after the close the day's setups and open swing trades are saved to the log database (exported as `swing_signals.csv` in the options logs zip). Rules are in `live/swing.py`.
+`/swing` (linked from the dashboard header) scans the Nifty 500 (NSE's published list, cached on the volume; the Nifty 200, then the most liquid F&O stocks, if it cannot be downloaded) on daily Upstox candles for two long-only setups, breakouts and uptrend pullbacks, and replays the same rules over about two years to list every past trade with its result. Today's candle is built from live quotes and refreshed every 5 minutes in market hours; after the close the day's setups and open swing trades are saved to the log database (exported as `swing_signals.csv` in the options logs zip). Rules are in `live/swing.py`.
 
 ### Custom strategies in plain English
 
@@ -55,7 +55,7 @@ On `/swing`, **Build a strategy in plain English** reads your description with a
 
 `/in` runs the same stock engine as `/us` (`live/usengine.py`, with the NSE market profile in `live/inengine.py`) on Indian stocks, intraday, long and short. Session 09:15–15:30 IST, last entry 15:00, square-off 15:15, ₹0.05 ticks.
 
-- **Universe**, re-ranked on every daily Upstox login from the swing scanner's Nifty 200 daily history: of the 150 stocks with the most 20-day turnover, the `NSE_STOCKS` (default 100) with the highest 60-session beta to the Nifty 50.
+- **Universe**, re-ranked on every daily Upstox login from the swing scanner's Nifty 500 daily history: the `NSE_STOCKS` (default 500) with the most 20-day turnover. Loading 500 stocks takes a few minutes after the login.
 - **Data**: the options scalper's Upstox feed (full mode): last price, bid/ask, the exchange VWAP and day volume. The previous session's 1-minute candles seed EMA/RSI; today's candles so far are loaded at start.
 - **Charges** are estimated for an intraday (MIS) order: brokerage 0.03% or ₹20 an order (lower), STT 0.025% on the sell, NSE transaction 0.00297%, SEBI fee, stamp duty 0.003% on the buy, 18% GST.
 - **Logs**: in the log database (book `in`); *All NSE logs (zip)* on the page exports `trades.csv`, `signals.csv`, `decisions.jsonl` per day. Set `NSE_ENABLED=0` to turn it off.

@@ -357,7 +357,7 @@ A = App()
 SCAN = Scanner(DATA, LOGDIR)
 REAL = RealTrader(DATA, DB)            # real Upstox orders mirroring the Nifty options paper trades; off until switched on
 US = USApp(DATA, int(os.getenv("US_STOCKS", "100")))
-IN = INApp(DATA, SCAN, int(os.getenv("NSE_STOCKS", "100")))
+IN = INApp(DATA, SCAN, int(os.getenv("NSE_STOCKS", "500")))
 
 
 @asynccontextmanager

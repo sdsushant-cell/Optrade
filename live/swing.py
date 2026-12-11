@@ -1,4 +1,4 @@
-"""Swing scanner for the Nifty 200: daily-candle setups today, and the same rules replayed over the past.
+"""Swing scanner for the Nifty 500: daily-candle setups today, and the same rules replayed over the past.
 
 Rules (long only, cash stocks; India does not allow overnight short positions in the cash market):
   Breakout  close above the highest high of the previous 55 sessions, on at least 1.5x the 20-day average volume,
@@ -32,6 +32,8 @@ log = logging.getLogger("swing")
 
 N200_URLS = ["https://www.niftyindices.com/IndexConstituent/ind_nifty200list.csv",
              "https://nsearchives.nseindia.com/content/indices/ind_nifty200list.csv"]
+N500_URLS = ["https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv",
+             "https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv"]
 UA = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36",
       "Accept": "text/csv,*/*"}
 YEARS = 3                  # history fetched; the first ~200 sessions only warm up the 200-day average
@@ -42,21 +44,30 @@ START = 60                 # sessions of history before the first backtest trade
 # ---------- universe ----------
 def nifty200(cache: Path) -> tuple[list[dict], str] | None:
     """[{sym, name, isin, industry}] from NSE's published Nifty 200 list, else the last saved copy."""
-    for url in N200_URLS:
+    return nifty_list(cache, N200_URLS, "Nifty 200", 150)
+
+
+def nifty500(cache: Path) -> tuple[list[dict], str] | None:
+    """The Nifty 500 list, else the last saved copy."""
+    return nifty_list(cache, N500_URLS, "Nifty 500", 400)
+
+
+def nifty_list(cache: Path, urls: list[str], label: str, least: int) -> tuple[list[dict], str] | None:
+    for url in urls:
         try:
             r = requests.get(url, headers=UA, timeout=20)
             r.raise_for_status()
             rows = _parse_n200(r.text)
-            if len(rows) >= 150:
+            if len(rows) >= least:
                 cache.write_text(r.text, encoding="utf-8")
-                return rows, f"NSE's Nifty 200 list ({len(rows)} stocks)"
+                return rows, f"NSE's {label} list ({len(rows)} stocks)"
         except Exception as e:
-            log.warning("Nifty 200 list from %s failed: %s", url, e)
+            log.warning("%s list from %s failed: %s", label, url, e)
     if cache.exists():
         rows = _parse_n200(cache.read_text(encoding="utf-8"))
         if rows:
             when = dt.datetime.fromtimestamp(cache.stat().st_mtime, IST).date().isoformat()
-            return rows, f"Nifty 200 list saved on {when} ({len(rows)} stocks)"
+            return rows, f"{label} list saved on {when} ({len(rows)} stocks)"
     return None
 
 
@@ -84,7 +95,8 @@ def col(frame, sym, idx):
 class Scanner:
     def __init__(self, data: Path, logdir: Path):
         self.data, self.logdir = data, logdir
-        self.cache = data / "nifty200.csv"
+        self.cache = data / "nifty500.csv"
+        self.cache200 = data / "nifty200.csv"
         self.lock = threading.Lock()
         self.rest = None
         self.fallback = list
@@ -147,13 +159,13 @@ class Scanner:
         self.result = {**self.result, "status": s}
 
     def _load_history(self, now: dt.datetime):
-        self._set("Loading the Nifty 200 list")
-        got = nifty200(self.cache)
+        self._set("Loading the Nifty 500 list")
+        got = nifty500(self.cache) or nifty200(self.cache200)
         if got:
             self.universe, self.src = got
         else:
             self.universe = self.fallback()
-            self.src = f"the {len(self.universe)} most liquid F&O stocks (the Nifty 200 list could not be downloaded)"
+            self.src = f"the {len(self.universe)} most liquid F&O stocks (the Nifty 500 list could not be downloaded)"
         to, frm = now.date().isoformat(), (now.date() - dt.timedelta(days=365 * YEARS + 10)).isoformat()
         bars = {}
         for i, u in enumerate(self.universe):
