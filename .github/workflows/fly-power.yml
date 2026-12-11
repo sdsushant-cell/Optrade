@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: start, stop, egress-ip (allocate a static outbound IP if there is none, then show it), egress-status, order-probe (place and cancel an unfillable test order), real-diag (read-only, today's paper vs real trades) backtest (read-only setup study on recent 1-minute candles) in-diag (read-only, every NSE stocks screen trade) or in-backtest (read-only, fixes for the NSE stocks screen on recent candles)
+        description: start, stop, egress-ip (allocate a static outbound IP if there is none, then show it), egress-status, order-probe (place and cancel an unfillable test order), real-diag (read-only, today's paper vs real trades) backtest (read-only setup study on recent 1-minute candles) in-diag (read-only, every NSE stocks screen trade) in-backtest (read-only, fixes for the NSE stocks screen on recent candles) or htf-backtest (read-only, 15/30/60-minute setups for NSE stocks)
         default: egress-status
       symbol:
         description: underlying for order-probe (NIFTY, BANKNIFTY, SENSEX or an F&O stock)
@@ -40,7 +40,7 @@ jobs:
             '45 10 * * 1-5'|'15 21 * * *') A=stop;;
             *) A="${{ inputs.action }}";;
           esac
-          case "$A" in start|stop|egress-ip|egress-status|order-probe|real-diag|backtest|in-diag|in-backtest) ;; *) echo "::error::Unknown action: $A"; exit 1;; esac
+          case "$A" in start|stop|egress-ip|egress-status|order-probe|real-diag|backtest|in-diag|in-backtest|htf-backtest) ;; *) echo "::error::Unknown action: $A"; exit 1;; esac
           echo "ACTION=$A" >> "$GITHUB_ENV"
           echo "Action: $A"
 
@@ -95,7 +95,7 @@ jobs:
           fi
 
       - uses: actions/checkout@v4
-        if: env.ACTION == 'order-probe' || env.ACTION == 'real-diag' || env.ACTION == 'backtest' || env.ACTION == 'in-diag' || env.ACTION == 'in-backtest'
+        if: env.ACTION == 'order-probe' || env.ACTION == 'real-diag' || env.ACTION == 'backtest' || env.ACTION == 'in-diag' || env.ACTION == 'in-backtest' || env.ACTION == 'htf-backtest'
 
       - name: Order probe (unfillable 0.05 limit buy, cancelled at once)
         if: env.ACTION == 'order-probe'
@@ -132,16 +132,17 @@ jobs:
           flyctl machine exec "$id" "sh -c 'echo $B | base64 -d | gunzip > /tmp/indiag.py && runuser -u app -- python /tmp/indiag.py'" --app "$APP" --timeout 120
 
       - name: NSE stocks fixes on recent candles (read-only)
-        if: env.ACTION == 'in-backtest'
+        if: env.ACTION == 'in-backtest' || env.ACTION == 'htf-backtest'
         run: |
           id=$(flyctl machines list --app "$APP" --json | jq -r '[.[] | select(.state=="started")][0].id // empty')
           [ -n "$id" ] || { echo "::error::The app is not running."; exit 1; }
-          B=$(tar -czf - -C live bt.py stbt.py | base64 -w0)
+          S=$([ "$ACTION" = htf-backtest ] && echo htf.py || echo stbt.py)
+          B=$(tar -czf - -C live bt.py stbt.py htf.py | base64 -w0)
           # runs in the background on the machine (an exec call is cut off after about a minute), then the output is collected
-          flyctl machine exec "$id" "sh -c 'mkdir -p /tmp/stbt && echo $B | base64 -d | tar -xzf - -C /tmp/stbt && rm -f /tmp/stbt/out.txt && (runuser -u app -- env PYTHONPATH=/tmp/stbt:/app/live nice -n 15 python /tmp/stbt/stbt.py > /tmp/stbt/out.txt 2>&1; echo DONE >> /tmp/stbt/out.txt) > /dev/null 2>&1 &'" --app "$APP" --timeout 60
-          for i in $(seq 1 60); do
+          flyctl machine exec "$id" "sh -c 'mkdir -p /tmp/stbt && echo $B | base64 -d | tar -xzf - -C /tmp/stbt && rm -f /tmp/stbt/out.txt && (runuser -u app -- env PYTHONPATH=/tmp/stbt:/app/live nice -n 15 python /tmp/stbt/$S > /tmp/stbt/out.txt 2>&1; echo DONE >> /tmp/stbt/out.txt) > /dev/null 2>&1 &'" --app "$APP" --timeout 60
+          for i in $(seq 1 100); do
             sleep 15
             out=$(flyctl machine exec "$id" "cat /tmp/stbt/out.txt" --app "$APP" --timeout 60 2>/dev/null || true)
             if echo "$out" | grep -q '^DONE'; then echo "$out"; exit 0; fi
           done
-          echo "::error::no result after 15 minutes"; echo "$out"; exit 1
+          echo "::error::no result after 25 minutes"; echo "$out"; exit 1
