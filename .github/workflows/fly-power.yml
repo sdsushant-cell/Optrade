@@ -121,4 +121,4 @@ jobs:
           id=$(flyctl machines list --app "$APP" --json | jq -r '[.[] | select(.state=="started")][0].id // empty')
           [ -n "$id" ] || { echo "::error::The app is not running."; exit 1; }
           B=$(gzip -9c live/bt.py | base64 -w0)
-          flyctl machine exec "$id" "sh -c 'echo $B | base64 -d | gunzip > /tmp/bt.py && runuser -u app -- env PYTHONPATH=/app/live nice -n 15 python /tmp/bt.py'" --app "$APP" --timeout 1200
+          flyctl machine exec "$id" "sh -c 'echo $B | base64 -d | gunzip > /tmp/bt.py && runuser -u app -- env PYTHONPATH=/app/live nice -n 15 python /tmp/bt.py'" --app "$APP" --timeout 600
