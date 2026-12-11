@@ -23,7 +23,10 @@ from universe import load_universe
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 STOCKS = ["HDFCBANK", "ICICIBANK", "RELIANCE", "SBIN", "INFY", "TCS", "AXISBANK", "KOTAKBANK", "LT", "BHARTIARTL", "ITC",
           "BAJFINANCE", "M&M", "MARUTI", "SUNPHARMA", "TITAN", "HINDUNILVR", "TATASTEEL", "ETERNAL", "ADANIENT"]
-STOP, TGT, TRIG, GAP, COST = 1.2, 2.0, 1.0, 0.7, 0.1
+STOP, TGT, TRIG, GAP, COST, TBARS = 1.2, 2.0, 1.0, 0.7, 0.1, 8
+# (candle minutes, stop ATR, target ATR, trail trigger ATR, trail gap ATR, time-stop bars)
+CONFIGS = [(1, 1.2, 2.0, 1.0, 0.7, 8), (1, 2.0, 4.0, 2.0, 1.2, 15), (3, 1.2, 2.0, 1.0, 0.7, 5), (3, 1.5, 3.0, 1.5, 1.0, 8),
+           (5, 1.2, 2.0, 1.0, 0.7, 4), (5, 1.5, 3.0, 1.5, 1.0, 6)]
 LAST_ENTRY, SQUARE = 345, 360          # minutes after 09:15
 ROOM = 1.5                              # ATRs of clear space to the next level that the room filter asks for
 
@@ -69,7 +72,7 @@ def day_frame(d: pd.DataFrame, prev: tuple | None) -> pd.DataFrame:
     g = pd.Series(np.maximum(ch, 0)).ewm(alpha=1 / 14, adjust=False).mean()
     ls = pd.Series(np.maximum(-ch, 0)).ewm(alpha=1 / 14, adjust=False).mean()
     d["rsi"] = (100 - 100 / (1 + g / ls.replace(0, 1e-9))).to_numpy()
-    tr = np.maximum(h - l, np.abs(h - np.roll(c, 1)), np.abs(l - np.roll(c, 1)))
+    tr = np.maximum.reduce([h - l, np.abs(h - np.roll(c, 1)), np.abs(l - np.roll(c, 1))])
     tr[0] = h[0] - l[0]
     d["atr"] = pd.Series(tr).ewm(alpha=1 / 14, adjust=False).mean().to_numpy()
     d["hh30"] = pd.Series(h).rolling(30, min_periods=5).max().shift(1).to_numpy()   # recent swing high, before this bar
@@ -248,7 +251,7 @@ def simulate(d, i, side) -> tuple[float, str, int]:
         best = max(best, h) if side > 0 else min(best, l)
         if side * (best - e) >= TRIG * a:
             stop = max(stop, best - GAP * a) if side > 0 else min(stop, best + GAP * a)
-        if j - i >= 8 and side * (c - e) < 0.3 * a and side * (best - e) < TRIG * a:
+        if j - i >= TBARS and side * (c - e) < 0.3 * a and side * (best - e) < TRIG * a:
             return side * (c - e) / (STOP * a) - COST, "time", j
         x = crossed(d, j, "e9", "e21")
         if x == -side:
@@ -259,38 +262,30 @@ def simulate(d, i, side) -> tuple[float, str, int]:
     return side * (c - e) / (STOP * a) - COST, "data end", n - 1
 
 
-def main() -> int:
-    days = int(os.getenv("BT_DAYS", "28"))
-    token = cached_token()
-    if not token:
-        print("NO TOKEN: log in with Upstox on the dashboard today, then run this again.")
-        return 2
-    rest = Rest(token)
-    t0 = time.time()
-    unds = load_universe()
-    names = ["NIFTY", "BANKNIFTY"] + [s for s in STOCKS if s in unds]
-    print(f"universe loaded in {time.time() - t0:.0f}s; studying {len(names)} underlyings over {days} calendar days")
-    res = defaultdict(list)       # (setup, variant) -> [(R, reason, sym, kind, time)]
-    focus = []
-    ndays = set()
-    for sym in names:
-        u = unds[sym]
-        key = u.fut_key if u.kind == "index" else u.spot_key       # index futures carry the volume for VWAP
-        df = fetch(rest, key, days)
-        time.sleep(0.3)
-        if df.empty:
-            continue
+def resample(g: pd.DataFrame, tf: int) -> pd.DataFrame:
+    if tf == 1:
+        return g
+    return g.resample(f"{tf}min", origin="start_day", offset="15min", label="left").agg(
+        {"o": "first", "h": "max", "l": "min", "c": "last", "v": "sum"}).dropna()
+
+
+def run(data, tf, focus_on=False):
+    res = defaultdict(list)
+    focus, ndays = [], set()
+    warm = max(22, 60 // tf)
+    for sym, kind, df in data:
         prev = None
+        last = max(df.index.date)
         for day, g in df.groupby(df.index.date):
             g = g.between_time("09:15", "15:29")
             if len(g) < 60:
                 continue
             ndays.add(day)
-            d = day_frame(g, prev)
+            d = day_frame(resample(g, tf), prev)
             prev = (g["h"].max(), g["l"].min(), g["c"].iat[-1])
             busy = {}
-            for i in range(22, len(d)):
-                if d["m"].iat[i] + 1 >= LAST_ENTRY or not d["atr"].iat[i] > 0:
+            for i in range(min(warm, 22), len(d)):
+                if d["m"].iat[i] + tf >= LAST_ENTRY or not d["atr"].iat[i] > 0:
                     continue
                 for name, fn in SETUPS.items():
                     side = fn(d, i)
@@ -301,48 +296,63 @@ def main() -> int:
                         if variant == "room" and rm < ROOM:
                             continue
                         k = (name, variant)
-                        if busy.get(k, -1) >= i:       # one position at a time per setup and underlying
+                        if busy.get(k, -1) >= i:
                             continue
                         r, why, j = simulate(d, i, side)
-                        busy[k] = j                    # the next signal waits for this trade to close
-                        res[k].append((r, why, sym, u.kind, d.index[i], side))
-                    if sym in ("NIFTY", "HDFCBANK") and day >= max(df.index.date) - dt.timedelta(days=1) and name.startswith("A"):
+                        busy[k] = j
+                        res[k].append((r, why, sym, kind, d.index[i], side))
+                    if focus_on and sym in ("NIFTY", "HDFCBANK") and day >= last - dt.timedelta(days=1) and name.startswith("A"):
                         lvl, lname = (res_above if side > 0 else sup_below)(d, i, d["c"].iat[i])
                         r, why, _ = simulate(d, i, side)
                         focus.append(f"{sym} {d.index[i]:%d-%b %H:%M} {'CE' if side > 0 else 'PE'} at {d['c'].iat[i]:,.2f}; next "
                                      f"{'resistance' if side > 0 else 'support'} {lname} {lvl:,.2f} is {rm:.1f} ATR away -> "
                                      f"{r:+.2f}R ({why}){'  [room filter would SKIP]' if rm < ROOM else ''}")
-    nd = max(len(ndays), 1)
-    print(f"{nd} sessions, exits: stop {STOP} ATR, target {TGT} ATR, trail at +{TRIG} ATR gap {GAP}, 8-min time stop; cost {COST}R a trade\n")
-    print(f"{'setup':40s} {'filter':6s} {'trades':>6s} {'/day':>5s} {'win%':>5s} {'avgR':>6s} {'totR':>7s} {'PF':>5s}  {'index avgR':>10s} {'stock avgR':>10s}")
+    return res, max(len(ndays), 1), focus
+
+
+def report(res, nd):
+    print(f"{'setup':38s} {'filter':6s} {'trades':>6s} {'/day':>5s} {'win%':>5s} {'avgR':>6s} {'PF':>5s} {'index':>6s} {'stock':>6s} {'<10:30':>6s}")
     for name in SETUPS:
         for variant in ("all", "room"):
             t = res[(name, variant)]
             if not t:
-                print(f"{name:40s} {variant:6s} {0:6d}")
                 continue
             r = np.array([x[0] for x in t])
             pf = r[r > 0].sum() / max(-r[r < 0].sum(), 1e-9)
             ix = [x[0] for x in t if x[3] == "index"]
             st = [x[0] for x in t if x[3] == "stock"]
-            print(f"{name:40s} {variant:6s} {len(r):6d} {len(r) / nd:5.1f} {100 * (r > 0).mean():5.1f} {r.mean():+6.3f} {r.sum():+7.1f} {pf:5.2f}  "
-                  f"{(np.mean(ix) if ix else 0):+10.3f} {(np.mean(st) if st else 0):+10.3f}")
-    print("\nexit reasons (room-filtered):")
-    for name in SETUPS:
-        t = res[(name, "room")]
-        cnt = defaultdict(int)
-        for x in t:
-            cnt[x[1]] += 1
-        print(f"  {name:40s} " + ", ".join(f"{k} {v}" for k, v in sorted(cnt.items(), key=lambda kv: -kv[1])))
-    print("\nby time of day (room-filtered avg R):")
-    for name in SETUPS:
-        t = res[(name, "room")]
-        b = defaultdict(list)
-        for x in t:
-            h = x[4].hour
-            b["09:15-10:30" if (h, x[4].minute) < (10, 30) else "10:30-13:30" if h < 13 or (h == 13 and x[4].minute < 30) else "13:30-15:00"].append(x[0])
-        print(f"  {name:40s} " + "  ".join(f"{k}: {np.mean(v):+.2f} ({len(v)})" for k, v in sorted(b.items())))
-    print("\ncurrent setup on Nifty and HDFC Bank, last few sessions:")
+            early = [x[0] for x in t if (x[4].hour, x[4].minute) < (10, 30)]
+            m = lambda a: np.mean(a) if a else 0
+            print(f"{name:38s} {variant:6s} {len(r):6d} {len(r) / nd:5.1f} {100 * (r > 0).mean():5.1f} {r.mean():+6.3f} {pf:5.2f} "
+                  f"{m(ix):+6.3f} {m(st):+6.3f} {m(early):+6.3f}")
+
+
+def main() -> int:
+    global STOP, TGT, TRIG, GAP, TBARS
+    days = int(os.getenv("BT_DAYS", "28"))
+    token = cached_token()
+    if not token:
+        print("NO TOKEN: log in with Upstox on the dashboard today, then run this again.")
+        return 2
+    rest = Rest(token)
+    unds = load_universe()
+    names = ["NIFTY", "BANKNIFTY"] + [s for s in STOCKS if s in unds]
+    data = []
+    for sym in names:
+        u = unds[sym]
+        df = fetch(rest, u.fut_key if u.kind == "index" else u.spot_key, days)   # index futures carry the volume for VWAP
+        time.sleep(0.3)
+        if not df.empty:
+            data.append((sym, u.kind, df))
+    print(f"{len(data)} underlyings over {days} calendar days; R = stop distance; {COST}R cost taken off every trade\n")
+    focus = []
+    for n, (tf, STOP, TGT, TRIG, GAP, TBARS) in enumerate(CONFIGS):
+        res, nd, f = run(data, tf, focus_on=(n == 0))
+        focus = focus or f
+        print(f"=== {tf}-min candles, stop {STOP} ATR, target {TGT} ATR, trail at +{TRIG} gap {GAP}, time stop {TBARS} bars ({nd} sessions)")
+        report(res, nd)
+        print()
+    print("current setup on Nifty and HDFC Bank, last two sessions (1-min, first config):")
     for f in focus:
         print("  " + f)
     return 0
