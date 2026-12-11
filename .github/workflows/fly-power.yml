@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: start, stop, egress-ip (allocate a static outbound IP if there is none, then show it), egress-status, order-probe (place and cancel an unfillable test order), or real-diag (read-only, today's paper vs real trades)
+        description: start, stop, egress-ip (allocate a static outbound IP if there is none, then show it), egress-status, order-probe (place and cancel an unfillable test order), real-diag (read-only, today's paper vs real trades) or backtest (read-only setup study on recent 1-minute candles)
         default: egress-status
       symbol:
         description: underlying for order-probe (NIFTY, BANKNIFTY, SENSEX or an F&O stock)
@@ -40,7 +40,7 @@ jobs:
             '45 10 * * 1-5'|'15 21 * * *') A=stop;;
             *) A="${{ inputs.action }}";;
           esac
-          case "$A" in start|stop|egress-ip|egress-status|order-probe|real-diag) ;; *) echo "::error::Unknown action: $A"; exit 1;; esac
+          case "$A" in start|stop|egress-ip|egress-status|order-probe|real-diag|backtest) ;; *) echo "::error::Unknown action: $A"; exit 1;; esac
           echo "ACTION=$A" >> "$GITHUB_ENV"
           echo "Action: $A"
 
@@ -95,7 +95,7 @@ jobs:
           fi
 
       - uses: actions/checkout@v4
-        if: env.ACTION == 'order-probe' || env.ACTION == 'real-diag'
+        if: env.ACTION == 'order-probe' || env.ACTION == 'real-diag' || env.ACTION == 'backtest'
 
       - name: Order probe (unfillable 0.05 limit buy, cancelled at once)
         if: env.ACTION == 'order-probe'
@@ -115,3 +115,10 @@ jobs:
           B=$(base64 -w0 live/diag.py)
           flyctl machine exec "$id" "sh -c 'echo $B | base64 -d > /tmp/diag.py && runuser -u app -- python /tmp/diag.py'" --app "$APP" --timeout 120
 
+      - name: Setup study (read-only backtest on recent candles)
+        if: env.ACTION == 'backtest'
+        run: |
+          id=$(flyctl machines list --app "$APP" --json | jq -r '[.[] | select(.state=="started")][0].id // empty')
+          [ -n "$id" ] || { echo "::error::The app is not running."; exit 1; }
+          B=$(gzip -9c live/bt.py | base64 -w0)
+          flyctl machine exec "$id" "sh -c 'echo $B | base64 -d | gunzip > /tmp/bt.py && runuser -u app -- env PYTHONPATH=/app/live nice -n 15 python /tmp/bt.py'" --app "$APP" --timeout 1200
