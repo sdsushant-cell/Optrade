@@ -11,6 +11,12 @@ DATA = Path(os.getenv("DATA_DIR", "/data"))
 BOOK = os.getenv("BOOK", "in")
 db = sqlite3.connect(f"file:{DATA / 'optrade.db'}?mode=ro", uri=True)
 T = [json.loads(d) for (d,) in db.execute("SELECT data FROM trades WHERE book=? ORDER BY date, n", (BOOK,))]
+for t in T:
+    if isinstance(t.get("settings"), str):
+        try:
+            t["settings"] = json.loads(t["settings"])
+        except ValueError:
+            t["settings"] = {}
 for name in (f"settings_{BOOK}.json",):
     p = DATA / name
     print(f"{name}: {p.read_text() if p.exists() else '(none)'}")
@@ -86,3 +92,15 @@ print("\n== last 25 trades")
 for t in T[-25:]:
     print(f"  {t['date']} {t['tin']}-{t['tout']} {t['sym']:12s} {t['side']:5s} {t['qty']:>6} @ {t['entry']:.2f} -> {t['exit']:.2f}  "
           f"{t['ret_pct']:+.2f}%  net {t['net']:8.0f}  chg {t['chg']:5.0f}  mfe {t.get('mfe_pct') or 0:+.2f}% | {t.get('out', '')[:70]}")
+
+print("\n== first and last entry each day, and why entries stopped")
+for d in sorted({t["date"] for t in T}):
+    ts = [t for t in T if t["date"] == d]
+    print(f"  {d}: {len(ts)} trades, first {ts[0]['tin']}, last {ts[-1]['tin']}")
+    for t_, msg in db.execute("SELECT t, msg FROM decisions WHERE book=? AND date=? AND (msg LIKE '%cap%' OR msg LIKE '%loss limit%' OR msg LIKE '%switched%' "
+                              "OR msg LIKE 'Session%' OR msg LIKE '%Paused%') AND kind != 'skip' ORDER BY id LIMIT 6", (BOOK, d)):
+        print(f"     {t_} {msg[:200]}")
+    codes = defaultdict(int)
+    for (c,) in db.execute("SELECT json_extract(data,'$.data.code') FROM decisions WHERE book=? AND date=? AND kind='skip'", (BOOK, d)):
+        codes[c] += 1
+    print("     skips:", dict(sorted(codes.items(), key=lambda kv: -kv[1])))
