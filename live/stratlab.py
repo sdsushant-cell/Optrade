@@ -402,6 +402,9 @@ def main() -> int:
     t0 = time.time()
     daily, hourly, idx, iname = load_in() if MARKET == "in" else load_us()
     print(f"market {MARKET}: {len(daily)} stocks daily, {len(hourly)} hourly, loaded in {time.time() - t0:.0f}s")
+    if not daily:
+        print("no daily data loaded: nothing to test")
+        return 1
     Wd = {f: wide(daily, f) for f in "ohlcv"}
     Wd = {f: x.loc[x.index >= x.index[0]] for f, x in Wd.items()}
     ic = idx["c"].reindex(Wd["c"].index).ffill() if idx is not None else None
