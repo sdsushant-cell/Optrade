@@ -45,7 +45,7 @@ On `/swing`, **Build a strategy in plain English** reads your description with a
 
 `/us` paper-trades US stocks intraday with the same rules as the options scalper, on the stock itself: a bullish EMA 9/21 cross on 1-minute candles goes long, a bearish one goes short (switch shorts off in the settings), only when price agrees with VWAP and RSI shows momentum. Stops, target and trail are % of the stock price; size comes from a dollar budget per trade, in whole shares or, with *Fractional shares* on, the full budget to 0.0001 of a share on longs (shorts stay whole shares). Session 09:30–16:00 New York time, last entry 15:30, square-off 15:50.
 
-- **Universe**, re-ranked every New York morning: about 70 liquid, usually high-beta names; those with a 60-session beta to SPY of 1.2 or more, the `US_STOCKS` (default 30) with the most 20-day dollar volume.
+- **Universe**, re-ranked every New York morning: about 200 large, heavily traded US stocks (S&P 100, Nasdaq 100 and other high-volume names); the `US_STOCKS` (default 100) with the most 20-day dollar volume.
 - **Data**: Yahoo Finance, no account or key (`live/usfeed.py`). Live prices come from Yahoo's price stream; if it goes quiet, 1-minute bars are polled. These endpoints are unofficial and can change or rate-limit without notice.
 - **Fills**: at the streamed bid/ask when fresh, otherwise last price ± 2 bps. Fees: SEC fee and FINRA TAF on the sell leg, commission-free broker assumed.
 - **Logs**: in the log database (book `us`); *All US logs (zip)* exports `trades.csv`, `signals.csv` (price 5/10/15 minutes after every cross, taken or skipped) and `decisions.jsonl` per day.

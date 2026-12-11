@@ -16,7 +16,7 @@ import threading
 import time
 from pathlib import Path
 
-from usfeed import ET, Refused, Stream, Yahoo, market_state, rank
+from usfeed import UNIVERSE, ET, Refused, Stream, Yahoo, market_state, rank
 
 log = logging.getLogger("us")
 DAY_MIN = 390          # 09:30 to 16:00
@@ -653,8 +653,8 @@ class USApp:
         self.history = refused < 2
         fixed = any(r.get("fixed") for r in rows)
         pf.note("ALL", f"Paper trading {len(rows)} US stocks, "
-                       + ("a fixed list of liquid high-beta names (Yahoo refused the daily data used for ranking)" if fixed else
-                          "the most liquid of a high-beta list (beta to SPY ≥ 1.2 over 60 sessions, ranked by 20-day dollar volume)")
+                       + ("a fixed list of liquid names (Yahoo refused the daily data used for ranking)" if fixed else
+                          f"the {len(rows)} with the most 20-day dollar volume out of {len(UNIVERSE)} large, heavily traded US stocks")
                        + f": {', '.join(r['sym'] for r in rows)}. "
                        + ("" if self.history else "Yahoo also refused recent 1-minute history, so indicators warm up from live prices (about 21 minutes). ")
                        + "Rules: on a bullish EMA 9/21 cross go long, on a bearish one go short, "

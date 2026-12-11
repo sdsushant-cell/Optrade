@@ -148,7 +148,7 @@ def _beta(stock: list[tuple], spy: dict, n: int = 60) -> float | None:
 
 
 def rank(y: Yahoo, n: int, cache_path, status=lambda s: None) -> list[dict]:
-    """The day's universe: of the candidates with beta >= 1.2 (fewer: the highest betas), the n with the most dollar volume."""
+    """The day's universe: the n stocks of the broad liquid list (UNIVERSE) with the most 20-day dollar volume."""
     today = dt.datetime.now(ET).date().isoformat()
     try:
         c = json.loads(cache_path.read_text())
@@ -161,10 +161,11 @@ def rank(y: Yahoo, n: int, cache_path, status=lambda s: None) -> list[dict]:
     except Exception as e:
         log.warning("US ranking unavailable: %s", e)
         status(f"Yahoo refused the daily data ({e}); using the fixed list of liquid high-beta stocks")
-        return [{"sym": s_, "name": CANDIDATES[s_], "beta": None, "dollar_vol": None, "range_pct": None, "fixed": True} for s_ in FALLBACK[:n]]
+        fb = FALLBACK + [x for x in UNIVERSE if x not in FALLBACK]
+        return [{"sym": s_, "name": UNIVERSE[s_], "beta": None, "dollar_vol": None, "range_pct": None, "fixed": True} for s_ in fb[:n]]
     rows = []
-    for i, (sym, name) in enumerate(CANDIDATES.items()):
-        status(f"Ranking US stocks by beta and liquidity ({i + 1}/{len(CANDIDATES)}: {sym})")
+    for i, (sym, name) in enumerate(UNIVERSE.items()):
+        status(f"Ranking US stocks by liquidity ({i + 1}/{len(UNIVERSE)}: {sym})")
         try:
             d = y.daily(sym)
         except Exception as e:
@@ -176,12 +177,9 @@ def rank(y: Yahoo, n: int, cache_path, status=lambda s: None) -> list[dict]:
         last = d[-20:]
         dv = sum(c * v for _, c, v, *_ in last) / len(last)
         atr = sum((h - l) / c for _, c, _, h, l in last if h and l and c) / len(last) * 100
-        if b is not None:
-            rows.append({"sym": sym, "name": name, "beta": round(b, 2), "dollar_vol": dv, "range_pct": round(atr, 2), "close": d[-1][1]})
-    hi = [r for r in rows if r["beta"] >= 1.2]
-    if len(hi) < n:
-        hi = sorted(rows, key=lambda r: -r["beta"])[:max(n, len(hi))]
-    pick = sorted(hi, key=lambda r: -r["dollar_vol"])[:n]
+        if b is not None or len(d) >= 40:
+            rows.append({"sym": sym, "name": name, "beta": round(b, 2) if b is not None else None, "dollar_vol": dv, "range_pct": round(atr, 2), "close": d[-1][1]})
+    pick = sorted(rows, key=lambda r: -r["dollar_vol"])[:n]
     try:
         cache_path.write_text(json.dumps({"date": today, "rows": pick}))
     except OSError:
