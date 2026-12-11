@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: start, stop, egress-ip (allocate a static outbound IP if there is none, then show it), egress-status, order-probe (place and cancel an unfillable test order), real-diag (read-only, today's paper vs real trades) backtest (read-only setup study on recent 1-minute candles) in-diag (read-only, every NSE stocks screen trade) in-backtest (read-only, fixes for the NSE stocks screen on recent candles) htf-backtest (read-only, 15/30/60-minute setups for NSE stocks) or strat-lab (read-only, published swing and hourly strategies; market in or us)
+        description: start, stop, egress-ip (allocate a static outbound IP if there is none, then show it), egress-status, order-probe (place and cancel an unfillable test order), real-diag (read-only, today's paper vs real trades) backtest (read-only setup study on recent 1-minute candles) in-diag (read-only, every NSE stocks screen trade) in-backtest (read-only, fixes for the NSE stocks screen on recent candles) htf-backtest (read-only, 15/30/60-minute setups for NSE stocks) strat-lab (read-only, published swing and hourly strategies; market in or us) or lab (run the read-only script live/<symbol>.py)
         default: egress-status
       symbol:
         description: underlying for order-probe (NIFTY, BANKNIFTY, SENSEX or an F&O stock)
@@ -43,7 +43,7 @@ jobs:
             '45 10 * * 1-5'|'15 21 * * *') A=stop;;
             *) A="${{ inputs.action }}";;
           esac
-          case "$A" in start|stop|egress-ip|egress-status|order-probe|real-diag|backtest|in-diag|in-backtest|htf-backtest|strat-lab) ;; *) echo "::error::Unknown action: $A"; exit 1;; esac
+          case "$A" in start|stop|egress-ip|egress-status|order-probe|real-diag|backtest|in-diag|in-backtest|htf-backtest|strat-lab|lab) ;; *) echo "::error::Unknown action: $A"; exit 1;; esac
           echo "ACTION=$A" >> "$GITHUB_ENV"
           echo "Action: $A"
 
@@ -98,7 +98,7 @@ jobs:
           fi
 
       - uses: actions/checkout@v4
-        if: env.ACTION == 'order-probe' || env.ACTION == 'real-diag' || env.ACTION == 'backtest' || env.ACTION == 'in-diag' || env.ACTION == 'in-backtest' || env.ACTION == 'htf-backtest' || env.ACTION == 'strat-lab'
+        if: env.ACTION == 'order-probe' || env.ACTION == 'real-diag' || env.ACTION == 'backtest' || env.ACTION == 'in-diag' || env.ACTION == 'in-backtest' || env.ACTION == 'htf-backtest' || env.ACTION == 'strat-lab' || env.ACTION == 'lab'
 
       - name: Order probe (unfillable 0.05 limit buy, cancelled at once)
         if: env.ACTION == 'order-probe'
@@ -135,11 +135,11 @@ jobs:
           flyctl machine exec "$id" "sh -c 'echo $B | base64 -d | gunzip > /tmp/indiag.py && runuser -u app -- python /tmp/indiag.py'" --app "$APP" --timeout 120
 
       - name: NSE stocks fixes on recent candles (read-only)
-        if: env.ACTION == 'in-backtest' || env.ACTION == 'htf-backtest' || env.ACTION == 'strat-lab'
+        if: env.ACTION == 'in-backtest' || env.ACTION == 'htf-backtest' || env.ACTION == 'strat-lab' || env.ACTION == 'lab'
         run: |
           id=$(flyctl machines list --app "$APP" --json | jq -r '[.[] | select(.state=="started")][0].id // empty')
           [ -n "$id" ] || { echo "::error::The app is not running."; exit 1; }
-          case "$ACTION" in htf-backtest) S=htf.py; F="htf.py";; strat-lab) S=stratlab.py; F="stratlab.py usfeed.py";; *) S=stbt.py; F="bt.py stbt.py";; esac
+          case "$ACTION" in htf-backtest) S=htf.py; F="htf.py";; strat-lab) S=stratlab.py; F="stratlab.py usfeed.py";; lab) S=$(echo "${{ inputs.symbol }}" | tr -cd 'a-z0-9_').py; F="$S"; [ -f "live/$S" ] || { echo "::error::no live/$S"; exit 1; };; *) S=stbt.py; F="bt.py stbt.py";; esac
           MK=$(echo "${{ inputs.market }}" | tr -cd 'a-z'); MK=${MK:-in}
           B=$(tar -czf - -C live $F | base64 -w0)
           echo "payload ${#B} bytes"
