@@ -388,6 +388,11 @@ def report_strats(W, S, per_year, bench, label):
         print(f"{name:36s} {len(tr):7d} {len(tr) / max(s['yrs'], 0.1):6.0f} {100 * (tr > 0).mean():5.1f} {tr.mean():+8.3f} {pf:5.2f} | "
               f"{s['cagr'] * 100:+5.1f}% {s['dd'] * 100:+5.0f}% {s['sharpe']:6.2f} {s1.get('cagr', 0) * 100:+12.1f}% {s2.get('cagr', 0) * 100:+12.1f}%   [{st['src']}]")
         out.append((s["cagr"], name, s))
+    ew = (W["c"].pct_change(fill_method=None).mean(axis=1).fillna(0) + 1).cumprod()
+    e = stats(ew, per_year)
+    if e and per_year == 252:
+        print(f"{'equal-weight hold of the same stocks':36s} {'':7s} {'':6s} {'':5s} {'':8s} {'':5s} | {e['cagr'] * 100:+5.1f}% {e['dd'] * 100:+5.0f}% {e['sharpe']:6.2f}"
+              "   (same survivorship bias as the strategies: the fair yardstick)")
     if b:
         print(f"{'buy and hold the index':36s} {'':7s} {'':6s} {'':5s} {'':8s} {'':5s} | {b['cagr'] * 100:+5.1f}% {b['dd'] * 100:+5.0f}% {b['sharpe']:6.2f}")
     return out
