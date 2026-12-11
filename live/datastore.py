@@ -283,6 +283,8 @@ class Downloader:
             return
         self.stop_flag.clear()
         self.job["state"] = "running"
+        if self.job.get("note", "").startswith(("Queued", "Will resume", "Upstox token expired")):
+            self.job["note"] = ""
         self.thread = threading.Thread(target=self._run, daemon=True, name="history")
         self.thread.start()
 
