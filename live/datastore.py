@@ -34,6 +34,7 @@ log = logging.getLogger("datastore")
 
 INTERVALS = {"day": "Daily", "60m": "1 hour", "15m": "15 minutes"}
 MARKETS = {"nse": "NSE", "us": "US"}
+NSE_INDEX_SYMS = {"NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY"}
 NSE_15M_FROM = dt.date(2022, 1, 1)
 NSE_DAY_FROM = dt.date(2000, 1, 1)
 MIN_FREE = 200 * 1024 * 1024          # stop writing when the volume has less than this free
@@ -67,6 +68,101 @@ def clean(rows: list[list]) -> list[list]:
         h, l = max(h, o, c), min(l, o, c)                  # a feed glitch where open/close sits outside the range
         out[t] = [t, o, h, l, c, max(v, 0)]
     return [out[k] for k in sorted(out)]
+
+
+# ---------- splits and bonus issues ----------
+def ratio_label(r: float) -> str:
+    """Shares before -> after: 2 -> '1→2' (a 1:1 bonus or a 2-for-1 split), 1.5 -> '2→3' (a 1:2 bonus), 10 -> '1→10'."""
+    from fractions import Fraction
+    f = Fraction(r).limit_denominator(20)
+    return f"{f.denominator}→{f.numerator}"
+
+
+def adjust_rows(rows: list[list], acts: list[tuple]) -> list[list]:
+    """Divide prices before each ex-date by the ratio (cumulative), multiply volumes; acts newest first."""
+    out, k, f = [], 0, 1.0
+    for r in reversed(rows):
+        while k < len(acts) and r[0][:10] < acts[k][0]:
+            f *= acts[k][1]
+            k += 1
+        out.append(r if f == 1.0 else [r[0], r[1] / f, r[2] / f, r[3] / f, r[4] / f, r[5] * f])
+    out.reverse()
+    return out
+
+
+# common split and bonus ratios (shares after / before): bonus 1:4, 1:3, 1:2, 2:3, 1:1, 3:2? (2.5), 2:1 ... splits 2, 5, 10
+RATIOS = [1.1, 1.2, 1.25, 4 / 3, 1.5, 5 / 3, 2, 2.5, 3, 4, 5, 6, 8, 10, 20, 25, 50]
+
+
+def gaps(rows: list[list]) -> list[tuple]:
+    """(date, previous close / open) for each daily candle."""
+    return [(b[0][:10], a[4] / b[1]) for a, b in zip(rows, rows[1:]) if b[1] > 0]
+
+
+def confirm(rows: list[list], d: str, ratio: float, tol: float = 0.12) -> tuple[str, float] | None:
+    """The trading day near d (within 4 sessions) whose overnight gap matches the ratio, if any."""
+    g = gaps(rows)
+    idx = next((i for i, (x, _) in enumerate(g) if x >= d), None)
+    if idx is None:
+        return None
+    best = None
+    for i in range(max(0, idx - 4), min(len(g), idx + 5)):
+        x, v = g[i]
+        err = abs(v / ratio - 1)
+        if err < tol and (best is None or err < best[2]):
+            best = (x, v, err)
+    return (best[0], best[1]) if best else None
+
+
+def detect(rows: list[list]) -> list[dict]:
+    """Split-sized overnight drops in prices that the price itself does not undo: a gap of 1.45x or more (a fall of at least
+    31%) within 3% of a usual ratio, with the close staying near the new level and no bounce back over the next 5 days."""
+    out = []
+    for i in range(1, len(rows)):
+        pc, o, c = rows[i - 1][4], rows[i][1], rows[i][4]
+        if o <= 0 or pc / o < 1.45:
+            continue
+        g = pc / o
+        r = min(RATIOS, key=lambda x: abs(g / x - 1))
+        if abs(g / r - 1) > 0.03 or abs(pc / c / r - 1) > 0.2:
+            continue
+        nxt = [x[4] for x in rows[i + 1:i + 6]]
+        if nxt and max(nxt) > pc / r * 1.35:
+            continue
+        out.append({"date": rows[i][0][:10], "ratio": r, "gap": round(g, 4), "source": "detected", "status": "applied",
+                    "note": f"price gap {g:.3f}x on the day, matching {ratio_label(r)}"})
+    return out
+
+
+def resolve(rows: list[list], yahoo: list[dict] | None, old: list[dict]) -> list[dict]:
+    """This stock's events: Yahoo's (applied only where our own prices show the gap, moved to the gap's day), plus clear
+    gaps Yahoo does not list. yahoo=None keeps the Yahoo events already stored."""
+    ys = yahoo if yahoo is not None else [{"date": e["date"], "ratio": e["ratio"], "orig": e.get("note")} for e in old if e["source"] == "yahoo"]
+    first, last = (rows[0][0][:10], rows[-1][0][:10]) if rows else ("9999", "0000")
+    out = []
+    for e in ys:
+        d, r = e["date"], float(e["ratio"])
+        if r <= 0 or abs(r - 1) < 1e-6:
+            continue
+        hit = confirm(rows, d, r)
+        if hit:
+            out.append({"date": hit[0], "ratio": r, "gap": round(hit[1], 4), "source": "yahoo", "status": "applied",
+                        "note": f"Yahoo lists {ratio_label(r)} on {d}" + (f"; the price gap is on {hit[0]}" if hit[0] != d else "") + f"; gap {hit[1]:.3f}x"})
+        else:
+            why = "before this stock's price history" if d <= first else "after the latest candle" if d > last else "the prices show no matching gap"
+            out.append({"date": d, "ratio": r, "gap": None, "source": "yahoo", "status": "unconfirmed",
+                        "note": f"Yahoo lists {ratio_label(r)} on {d}; not applied: {why}"})
+    near = {dt.date.fromisoformat(e["date"]) for e in out}
+    for e in detect(rows):
+        x = dt.date.fromisoformat(e["date"])
+        if any(abs((x - y).days) <= 7 for y in near):
+            continue
+        out.append(e)
+    seen = {}
+    for e in out:                               # one event per date
+        if e["date"] not in seen or seen[e["date"]]["status"] != "applied":
+            seen[e["date"]] = e
+    return sorted(seen.values(), key=lambda e: e["date"])
 
 
 class Busy(RuntimeError):
@@ -121,6 +217,8 @@ CREATE TABLE IF NOT EXISTS candles(sid INTEGER NOT NULL, iv INTEGER NOT NULL, t 
     PRIMARY KEY(sid, iv, t)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS coverage(sid INTEGER NOT NULL, iv INTEGER NOT NULL, rows INTEGER, t0 INTEGER, t1 INTEGER, updated TEXT,
     PRIMARY KEY(sid, iv));
+CREATE TABLE IF NOT EXISTS actions(sid INTEGER NOT NULL, d TEXT NOT NULL, ratio REAL NOT NULL, source TEXT NOT NULL,
+    status TEXT NOT NULL, gap REAL, note TEXT, user TEXT, found TEXT, PRIMARY KEY(sid, d));
 CREATE VIEW IF NOT EXISTS candles_v AS
   SELECT s.market, s.sym, CASE c.iv WHEN 0 THEN 'day' WHEN 1 THEN '60m' ELSE '15m' END AS interval,
          CASE c.iv WHEN 0 THEN date(c.t * 60, 'unixepoch') ELSE strftime('%Y-%m-%d %H:%M', c.t * 60, 'unixepoch') END AS time,
@@ -141,6 +239,8 @@ class Store:
         self.db.executescript(SCHEMA)
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.sids: dict[tuple, int] = {}
+        self.acts: dict[int, list] = {}          # sid -> [(date, ratio)] applied, newest first (cache)
+        self.version = 0                         # bumped whenever split/bonus adjustments change
 
     def sid(self, market: str, sym: str, name: str | None = None, key: str | None = None, create: bool = True) -> int | None:
         k = (market, sym)
@@ -157,8 +257,19 @@ class Store:
             self.sids[k] = r[0]
             return r[0]
 
-    def rows(self, market: str, interval: str, sym: str, since: str | None = None, until: str | None = None) -> list[list]:
-        """[[time, open, high, low, close, volume], ...] oldest first; time 'YYYY-MM-DD' (day) or 'YYYY-MM-DD HH:MM'."""
+    def rows(self, market: str, interval: str, sym: str, since: str | None = None, until: str | None = None,
+             adjust: bool = False) -> list[list]:
+        """[[time, open, high, low, close, volume], ...] oldest first; time 'YYYY-MM-DD' (day) or 'YYYY-MM-DD HH:MM'.
+        adjust=True: NSE prices before each applied split/bonus divided by its ratio (volumes multiplied), so the whole
+        history is in today's share terms. The stored candles are never changed."""
+        out = self._rows(market, interval, sym, since, until)
+        if adjust and market == "nse" and out:
+            acts = self.applied(market, sym)
+            if acts:
+                out = adjust_rows(out, acts)
+        return out
+
+    def _rows(self, market: str, interval: str, sym: str, since: str | None = None, until: str | None = None) -> list[list]:
         sid = self.sid(market, sym, create=False)
         if sid is None:
             return []
@@ -172,6 +283,66 @@ class Store:
         with self.lock:
             cur = self.db.execute(q + " ORDER BY t", a).fetchall()
         return [[t_str(t, interval), o / SCALE, h / SCALE, l / SCALE, c / SCALE, v] for t, o, h, l, c, v in cur]
+
+    # ---------- splits and bonus issues ----------
+    def applied(self, market: str, sym: str) -> list[tuple]:
+        """[(ex-date, ratio)] in force for this stock, newest first."""
+        sid = self.sid(market, sym, create=False)
+        if sid is None:
+            return []
+        if sid not in self.acts:
+            with self.lock:
+                cur = self.db.execute("SELECT d, ratio FROM actions WHERE sid=? AND (user='apply' OR (user IS NULL AND status='applied')) "
+                                      "ORDER BY d DESC", (sid,)).fetchall()
+            self.acts[sid] = [(d, r) for d, r in cur]
+        return self.acts[sid]
+
+    def actions(self, market: str = "nse", sym: str | None = None) -> list[dict]:
+        q = ("SELECT s.sym, s.name, a.d, a.ratio, a.source, a.status, a.gap, a.note, a.user, a.found FROM actions a JOIN symbols s ON s.id=a.sid "
+             "WHERE s.market=?")
+        args = [market]
+        if sym:
+            q += " AND s.sym=?"
+            args.append(sym)
+        with self.lock:
+            cur = self.db.execute(q + " ORDER BY a.d DESC", args).fetchall()
+        out = []
+        for sy, nm, d, r, src, stt, gap, note, user, found in cur:
+            on = user == "apply" or (user is None and stt == "applied")
+            out.append({"sym": sy, "name": nm, "date": d, "ratio": r, "label": ratio_label(r), "source": src, "status": stt, "gap": gap,
+                        "note": note, "user": user, "applied": on, "found": found})
+        return out
+
+    def set_actions(self, market: str, sym: str, events: list[dict]):
+        """Replace this stock's found events (keeping any choice the user made for the same date)."""
+        sid = self.sid(market, sym, create=False)
+        if sid is None:
+            return
+        with self.lock:
+            users = dict(self.db.execute("SELECT d, user FROM actions WHERE sid=? AND user IS NOT NULL", (sid,)).fetchall())
+            before = self.db.execute("SELECT d, ratio, status FROM actions WHERE sid=? ORDER BY d", (sid,)).fetchall()
+            self.db.execute("DELETE FROM actions WHERE sid=?", (sid,))
+            now = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+            self.db.executemany("INSERT OR REPLACE INTO actions VALUES(?,?,?,?,?,?,?,?,?)",
+                                [(sid, e["date"], float(e["ratio"]), e["source"], e["status"], e.get("gap"), e.get("note"), users.pop(e["date"], None),
+                                  e.get("found") or now) for e in events])
+            after = self.db.execute("SELECT d, ratio, status FROM actions WHERE sid=? ORDER BY d", (sid,)).fetchall()
+            self.db.commit()
+        self.acts.pop(sid, None)
+        if before != after:
+            self.version += 1
+
+    def choose_action(self, market: str, sym: str, d: str, choice: str | None) -> bool:
+        """The user's override for one event: 'apply', 'ignore' or None (back to automatic)."""
+        sid = self.sid(market, sym, create=False)
+        if sid is None or choice not in ("apply", "ignore", None):
+            return False
+        with self.lock:
+            n = self.db.execute("UPDATE actions SET user=? WHERE sid=? AND d=?", (choice, sid, d)).rowcount
+            self.db.commit()
+        self.acts.pop(sid, None)
+        self.version += 1
+        return n > 0
 
     def _cov(self, market: str, interval: str, sym: str):
         sid = self.sid(market, sym, create=False)
@@ -266,6 +437,15 @@ class Downloader:
             self.cfg.update(json.loads(self.spath.read_text()) if self.spath.exists() else {})
         except ValueError:
             pass
+        self.apath = store.root / "actions_job.json"
+        try:
+            self.ajob = json.loads(self.apath.read_text()) if self.apath.exists() else {}
+        except ValueError:
+            self.ajob = {}
+        if self.ajob.get("state") == "running":
+            self.ajob["state"] = "paused"
+        self.athread = None
+        self.astop = threading.Event()
         self.job = self._load_job()
         if self.job.get("state") == "running":
             self.job["state"] = "waiting"
@@ -311,6 +491,10 @@ class Downloader:
             time.sleep(60)
 
     def tick(self, now: dt.datetime):
+        self._tick_downloads(now)
+        self._tick_actions(now)
+
+    def _tick_downloads(self, now: dt.datetime):
         """On weekdays after the set time (IST), bring NSE (then US) up to date once: daily, 15-minute and 1-hour candles.
         Waits while another download runs; the update itself only fetches what is missing, so it is quick once the history exists."""
         c = self.cfg
@@ -326,6 +510,123 @@ class Downloader:
                 return                                          # needs today's Upstox login
             self.start(market, "nifty500", ["day", "60m", "15m"], kind="eod")
             return
+
+    # ---------- splits and bonus issues ----------
+    ACT_EVERY_DAYS = 7
+
+    def _tick_actions(self, now: dt.datetime):
+        """Once a week (any evening after 19:00 IST), or to finish a sweep Yahoo paused, look up every stock's splits."""
+        a = self.ajob
+        if now.strftime("%H:%M") < "19:00" or (self.athread and self.athread.is_alive()) or (self.thread and self.thread.is_alive()):
+            return
+        today = now.date().isoformat()
+        if a.get("last_try") == today:
+            return
+        full = a.get("last_full")
+        if a.get("state") in ("paused", "stopped") and a.get("syms") or not full or \
+                (now.date() - dt.date.fromisoformat(full)).days >= self.ACT_EVERY_DAYS:
+            self.actions_start(resume=a.get("state") in ("paused", "stopped") and bool(a.get("syms")), kind="auto")
+
+    def nse_stocks(self) -> list[str]:
+        with self.store.lock:
+            cur = self.store.db.execute("SELECT s.sym FROM coverage c JOIN symbols s ON s.id=c.sid WHERE s.market='nse' AND c.iv=0 AND c.rows>0 "
+                                        "ORDER BY s.sym").fetchall()
+        return [r[0] for r in cur if r[0] not in NSE_INDEX_SYMS]
+
+    def actions_start(self, resume: bool = False, kind: str = "manual") -> dict:
+        if self.athread and self.athread.is_alive():
+            raise Busy("The split and bonus lookup is already running")
+        if not resume or not self.ajob.get("syms"):
+            syms = self.nse_stocks()
+            if not syms:
+                raise Busy("No NSE daily candles in the database yet")
+            keep = {k: self.ajob.get(k) for k in ("last_full",)}
+            self.ajob = {**keep, "syms": syms, "i": 0, "found": 0, "errors": []}
+        self.ajob.update({"state": "running", "kind": kind, "started": dt.datetime.now(IST).strftime("%Y-%m-%d %H:%M"), "note": "",
+                          "last_try": dt.datetime.now(IST).date().isoformat()})
+        self._save_ajob()
+        self.astop.clear()
+        self.athread = threading.Thread(target=self._actions_run, daemon=True, name="actions")
+        self.athread.start()
+        return self.actions_status()
+
+    def actions_stop(self):
+        self.astop.set()
+        if self.ajob.get("state") == "running":
+            self.ajob["state"] = "stopped"
+            self.ajob["note"] = "Stopped by you; Start continues where it left off"
+            self._save_ajob()
+
+    def _save_ajob(self):
+        tmp = self.apath.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.ajob))
+        tmp.replace(self.apath)
+
+    def actions_status(self) -> dict:
+        j = {k: v for k, v in self.ajob.items() if k != "syms"}
+        j["total"] = len(self.ajob.get("syms") or [])
+        a = self.store.actions("nse")
+        j["events"] = len(a)
+        j["applied"] = sum(1 for e in a if e["applied"])
+        j["stocks"] = len({e["sym"] for e in a if e["applied"]})
+        return j
+
+    def _actions_run(self):
+        from usfeed import Refused, Yahoo
+        j = self.ajob
+        y = getattr(self, "yahoo", None) or Yahoo()
+        self.yahoo = y
+        try:
+            syms = j["syms"]
+            while j["i"] < len(syms):
+                if self.astop.is_set():
+                    return
+                sym = syms[j["i"]]
+                j["current"] = sym
+                try:
+                    ys = y.splits(quote(sym, safe="&-") + ".NS")
+                except Refused as e:
+                    j["state"] = "paused"
+                    j["note"] = f"{e}; continues on the next evening (meanwhile the prices were checked for split-sized gaps)"
+                    for rest in syms[j["i"]:]:          # still catch clear splits from the prices alone
+                        if self.astop.is_set():
+                            break
+                        try:
+                            self.refresh_actions(rest)
+                        except Exception:
+                            log.exception("split check %s", rest)
+                    return
+                except Exception as e:
+                    ys = None                          # unknown to Yahoo or a hiccup: keep what is stored, still scan the prices
+                    j["errors"] = (j.get("errors", []) + [f"{sym}: {str(e)[:120]}"])[-30:]
+                self.refresh_actions(sym, ys)
+                j["i"] += 1
+                if j["i"] % 20 == 0:
+                    self._save_ajob()
+                self.astop.wait(1.5)                   # gentle with Yahoo
+            j["state"] = "done"
+            j["last_full"] = dt.datetime.now(IST).date().isoformat()
+            j["note"] = f"Finished {dt.datetime.now(IST):%Y-%m-%d %H:%M}"
+            j["current"] = ""
+            j["syms"] = []
+        except Exception as e:
+            log.exception("actions job")
+            j["state"] = "failed"
+            j["note"] = str(e)[:300]
+        finally:
+            self._save_ajob()
+
+    def refresh_actions(self, sym: str, yahoo: list[dict] | None = None):
+        rows = self.store.rows("nse", "day", sym)
+        self.store.set_actions("nse", sym, resolve(rows, yahoo, self.store.actions("nse", sym)))
+
+    def detect_all(self):
+        """After each daily update: look for new split-sized gaps in every stock (no requests)."""
+        for sym in self.nse_stocks():
+            try:
+                self.refresh_actions(sym)
+            except Exception:
+                log.exception("split check %s", sym)
 
     # ---------- control ----------
     def attach(self, rest):
@@ -432,6 +733,11 @@ class Downloader:
             j["state"] = "failed"
             j["note"] = str(e)[:300]
         finally:
+            if j.get("market") == "nse" and j["state"] == "done" and "day" in (j.get("intervals") or []):
+                try:
+                    self.detect_all()
+                except Exception:
+                    log.exception("split check")
             if j.get("kind") == "eod" and j["state"] in ("done", "stopped", "failed"):
                 # one attempt a day: a refusal (Yahoo) or failure is recorded and retried tomorrow, not every minute
                 self.cfg["last"][j["market"]] = {"date": j.get("started", "")[:10], "state": j["state"], "rows": j.get("rows", 0),

@@ -730,13 +730,13 @@ def _day(x: str) -> str | None:
 
 
 @api.get("/api/data/csv")
-def data_csv(market: str = "nse", interval: str = "day", sym: str = "", start: str = "", end: str = ""):
+def data_csv(market: str = "nse", interval: str = "day", sym: str = "", start: str = "", end: str = "", adjusted: int = 1):
     try:
         _hist_args(market, interval)
         a, b = _day(start), _day(end)
     except ValueError as e:
         return JSONResponse({"error": str(e)}, 400)
-    rows = HIST.rows(market, interval, sym, since=a, until=(b + " 23:59" if b and interval != "day" else b)) if sym else []
+    rows = HIST.rows(market, interval, sym, since=a, until=(b + " 23:59" if b and interval != "day" else b), adjust=bool(adjusted)) if sym else []
     if not rows:
         return JSONResponse({"error": "no such stock"}, 404)
     safe = re.sub(r"[^A-Za-z0-9&_.-]", "_", sym)
@@ -765,7 +765,7 @@ class _Pipe(io.RawIOBase):
 
 
 @api.get("/api/data/zip")
-def data_zip(market: str = "nse", interval: str = "day", start: str = "", end: str = "", stocks: str = ""):
+def data_zip(market: str = "nse", interval: str = "day", start: str = "", end: str = "", stocks: str = "", adjusted: int = 1):
     """One CSV per stock for a market and interval (optionally a date range and a list of stocks), zipped and streamed
     straight from the database."""
     try:
@@ -785,13 +785,42 @@ def data_zip(market: str = "nse", interval: str = "day", start: str = "", end: s
         with zipfile.ZipFile(pipe, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as z:
             z.writestr("README.txt", datastore.__doc__)
             for s in syms:
-                rows = HIST.rows(market, interval, s, since=a, until=until)
+                rows = HIST.rows(market, interval, s, since=a, until=until, adjust=bool(adjusted))
                 if rows:
                     z.writestr(f"{market}_{interval}/{re.sub(r'[^A-Za-z0-9&_.-]', '_', s)}.csv", datastore.csv_text(rows))
                 yield pipe.take()
         yield pipe.take()
     return StreamingResponse(gen(), media_type="application/zip",
                              headers={"Content-Disposition": f'attachment; filename="optrade_{market}_{interval}{"_" + (a or "start") + "_" + (b or "latest") if a or b else ""}.zip"'})
+
+
+@api.get("/api/data/actions")
+def data_actions(sym: str = ""):
+    """Splits and bonus issues found for NSE stocks (applied or not, and why), plus the lookup job's progress."""
+    return {"job": DL.actions_status(), "actions": HIST.actions("nse", sym.strip().upper() or None)}
+
+
+@api.post("/api/data/actions/start")
+def data_actions_start():
+    try:
+        return DL.actions_start(resume=DL.ajob.get("state") in ("paused", "stopped") and bool(DL.ajob.get("syms")))
+    except datastore.Busy as e:
+        return JSONResponse({"error": str(e)}, 409)
+
+
+@api.post("/api/data/actions/stop")
+def data_actions_stop():
+    DL.actions_stop()
+    return DL.actions_status()
+
+
+@api.post("/api/data/actions/choose")
+def data_actions_choose(body: dict):
+    """Override one event: choice 'apply', 'ignore' or '' (automatic)."""
+    ch = body.get("choice") or None
+    if not HIST.choose_action("nse", str(body.get("sym", "")), str(body.get("date", ""))[:10], ch):
+        return JSONResponse({"error": "no such event"}, 404)
+    return {"ok": True}
 
 
 @api.post("/api/data/settings")

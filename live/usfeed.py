@@ -74,7 +74,7 @@ class Yahoo:
         self.lock = threading.Lock()
         self.last = 0.0
 
-    def chart(self, sym: str, rng: str, interval: str) -> dict:
+    def chart(self, sym: str, rng: str, interval: str, extra: dict | None = None) -> dict:
         err = None
         for attempt in range(4):
             with self.lock:                                   # at most ~3 requests a second, all threads together
@@ -84,7 +84,7 @@ class Yahoo:
                 self.last = time.time()
             host = self.HOSTS[attempt % 2]
             try:
-                r = self.s.get(f"{host}/v8/finance/chart/{sym}", params={"range": rng, "interval": interval, "includePrePost": "false"}, timeout=15)
+                r = self.s.get(f"{host}/v8/finance/chart/{sym}", params={"range": rng, "interval": interval, "includePrePost": "false", **(extra or {})}, timeout=15)
                 if r.status_code in (401, 403, 429):
                     raise Refused(f"Yahoo refused the request (HTTP {r.status_code})")   # retrying would only hammer it
                 r.raise_for_status()
@@ -98,6 +98,22 @@ class Yahoo:
                 err = str(e)
                 time.sleep(1 + attempt)
         raise RuntimeError(f"Yahoo chart {sym}: {err}")
+
+    def splits(self, sym: str) -> list[dict]:
+        """Splits and bonus issues Yahoo lists for a symbol (an NSE stock is SYMBOL.NS): [{date (exchange-local), ratio}],
+        ratio = shares after / before (a 1:1 bonus is 2)."""
+        r = self.chart(sym, "max", "3mo", {"events": "split"})
+        tz = (r.get("meta") or {}).get("exchangeTimezoneName") or "Asia/Kolkata"
+        from zoneinfo import ZoneInfo
+        out = []
+        for e in ((r.get("events") or {}).get("splits") or {}).values():
+            try:
+                n, dd = float(e["numerator"]), float(e["denominator"])
+                if n > 0 and dd > 0:
+                    out.append({"date": dt.datetime.fromtimestamp(int(e["date"]), ZoneInfo(tz)).date().isoformat(), "ratio": n / dd})
+            except (KeyError, TypeError, ValueError):
+                continue
+        return sorted(out, key=lambda e: e["date"])
 
     def minute_bars(self, sym: str, rng: str = "5d") -> tuple[list[dict], dict]:
         """Regular-session 1-minute bars, oldest first: {d (ET date), m (minutes from 09:30), o, h, l, c, v}. Also the meta block."""

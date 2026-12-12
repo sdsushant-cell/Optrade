@@ -361,6 +361,10 @@ function draw(){
   mk.push({time:a,position:'belowBar',shape:'arrowUp',color:'e9',text:''});mk.push({time:e,position:'aboveBar',shape:'circle',color:win?'gt':'r',text:pc(t.ret_pct)});
   sg.push({a:{time:a,value:t.entry},b:{time:e,value:t.exit},color:win?'gt':'r'});
   add(a,`<b>${esc(t.setup)} entry</b> at ${f2(t.entry)}`);add(e,`<b>Exit</b> at ${f2(t.exit)}: <b class="${cls(t.ret_pct)}">${pc(t.ret_pct)}</b> after ${t.days} sessions${t.exit_why?' <span class="m">'+esc(t.exit_why)+'</span>':''}`)});
+ const sp=(C.actions||[]).filter(a=>a.applied);
+ sp.forEach(a=>{mk.push({time:a.date,position:'aboveBar',shape:'square',color:'e21',text:a.label});
+  add(a.date,`<b>Split / bonus ${esc(a.label)} shares</b> (ex-date): earlier prices divided by ${+a.ratio.toFixed(3)}, volumes multiplied`)});
+ if(sp.length)$('chN').textContent+=` Prices adjusted for ${sp.length} split${sp.length>1?'s':''} or bonus issue${sp.length>1?'s':''} (orange squares).`;
  const act=C.active,sig=C.signal,lv=[];
  if(act){const a=day(act.entry_date);mk.push({time:a,position:'belowBar',shape:'arrowUp',color:'ink',text:'Open'});add(a,`<b>Open ${esc(act.setup)}</b> from ${f2(act.entry)}`);lv.push({price:act.stop,color:'r',title:'Stop'},{price:act.tgt,color:'gt',title:'Target'})}
  else if(sig)lv.push({price:sig.stop,color:'r',title:'Stop if bought'},{price:sig.tgt,color:'gt',title:'Target if bought'});

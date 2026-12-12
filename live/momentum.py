@@ -171,6 +171,28 @@ class Book:
         self.mark(asof, prices)
         self.save()
 
+    def splits(self, acts: dict):
+        """A held stock's split or bonus multiplies the shares held (prices are adjusted to today's terms); the money paid
+        for them is unchanged. acts: sym -> [(ex-date, ratio)]. Each event is applied once, and only to shares bought before it."""
+        s = self.s
+        done = set(s.setdefault("splits", []))
+        changed = False
+        for sym, lst in acts.items():
+            q = s["hold"].get(sym)
+            if not q:
+                continue
+            bought = max((t["date"] for t in s.get("trades", []) if t["sym"] == sym and t["side"] == "buy"), default=s.get("start", ""))
+            for d, r in lst:
+                k = f"{sym}|{d}"
+                if k in done or d <= bought:
+                    continue
+                s["hold"][sym] = q = q * r
+                done.add(k)
+                changed = True
+        if changed:
+            s["splits"] = sorted(done)
+            self.save()
+
     def mark(self, asof: str, prices: dict):
         s = self.s
         if not s:

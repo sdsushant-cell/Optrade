@@ -131,6 +131,7 @@ class Scanner:
         self.saved_path = data / "strategies.json"
         self.idx_bars: list[list] = []
         self.hist = None                          # datastore.Store: the price-history database, when the app provides one
+        self.hist_ver = None                      # the history database's split-adjustment version the loaded candles follow
         self.panels: dict = {}                    # (timeframe, stocks, from, to) -> Panel, for builder backtests on other data
         self.db_note = ""
         self.book = mom.Book(data / "momentum.json")
@@ -162,6 +163,8 @@ class Scanner:
                 now = dt.datetime.now(IST)
                 if self.hist_date != now.date():
                     self._load_history(now)
+                elif self.hist and self.hist_ver is not None and self.hist.version != self.hist_ver:
+                    self._readjust(now)
                 else:
                     m = now.hour * 60 + now.minute
                     if now.weekday() < 5 and 9 * 60 + 15 <= m <= 15 * 60 + 45:
@@ -207,16 +210,33 @@ class Scanner:
                         f"{asked} Upstox requests for missing days" if self.hist else f"{asked} Upstox requests (no history database)")
         log.info("swing history: %s", self.db_note)
         self.bars = bars
+        self.panels.clear()
+        self.hist_ver = self.hist.version if self.hist else None
         self.hist_date = now.date()
         self.last_full = time.time()
         self._today_bars(now)
+        self._compute(now)
+
+    def _readjust(self, now: dt.datetime):
+        """Split or bonus adjustments changed: re-read the loaded stocks from the database (no Upstox requests)."""
+        ver = self.hist.version
+        self._set("Applying split and bonus adjustments")
+        for sym, b in list(self.bars.items()):
+            rows = self.hist.rows("nse", "day", sym, since=b[0][0], adjust=True)
+            if rows:
+                if b[-1][0] > rows[-1][0]:
+                    rows.append(b[-1])                   # today's provisional candle (already in today's terms)
+                self.bars[sym] = rows
+        self.panels.clear()
+        self.hist_ver = ver
         self._compute(now)
 
     def _daily(self, u: dict, frm: str, to: str, last_session: str | None) -> tuple[list[list], int]:
         """Daily candles from frm: from the history database, topped up from Upstox only for the days it lacks (and saved
         back, so the next login needs no request). Returns (rows, Upstox requests made)."""
         import datastore
-        have = self.hist.rows("nse", "day", u["sym"], since=frm) if self.hist else []
+        adj = u["sym"] != "NIFTY"
+        have = self.hist.rows("nse", "day", u["sym"], since=frm, adjust=adj) if self.hist else []
         if have and last_session and have[-1][0] >= last_session:
             return have, 0
         start = have[-1][0] if have else frm
@@ -226,7 +246,7 @@ class Scanner:
         new = datastore.complete("nse", new)
         if self.hist and new:
             self.hist.put("nse", "day", u["sym"], new, name=u.get("name"), key=u.get("key"))
-            return self.hist.rows("nse", "day", u["sym"], since=frm), 1
+            return self.hist.rows("nse", "day", u["sym"], since=frm, adjust=adj), 1
         d = {r[0]: r for r in have}
         d.update({r[0]: r for r in datastore.clean(new)})
         return [d[k] for k in sorted(d)], 1
@@ -332,7 +352,7 @@ class Scanner:
         bars, cells, missing = {}, 0, []
         for sym in syms:
             if tf in ("week", "month"):
-                rows = (self.hist.rows("nse", "day", sym, since=since, until=to or None) if self.hist else []) \
+                rows = (self.hist.rows("nse", "day", sym, since=since, until=to or None, adjust=True) if self.hist else []) \
                     or [r for r in self.bars.get(sym, []) if (not since or r[0] >= since) and (not to or r[0] <= to)]
                 rows = st.resample(rows, tf)
                 if len(rows) >= 30:
@@ -344,7 +364,7 @@ class Scanner:
             if tf == "day" and sym in self.bars and not (self.hist and since and self.bars[sym][0][0] > since):
                 rows = [r for r in self.bars[sym] if (not since or r[0] >= since) and (not to or r[0] <= to)]
             else:
-                rows = self.hist.rows("nse", tf, sym, since=since, until=(to + " 23:59" if to and tf != "day" else to or None)) if self.hist else []
+                rows = self.hist.rows("nse", tf, sym, since=since, until=(to + " 23:59" if to and tf != "day" else to or None), adjust=True) if self.hist else []
             if len(rows) < 60:
                 missing.append(sym)
                 continue
@@ -486,6 +506,8 @@ class Scanner:
             rank = mom.ranking(close, last)
             risk_on = bool(reg.iloc[last])
             live = now.weekday() < 5 and asof == now.date().isoformat() and now.hour * 60 + now.minute < 15 * 60 + 30
+            if self.hist and self.book.s:
+                self.book.splits({k: self.hist.applied("nse", k) for k in self.book.s.get("hold", {})})
             if asof == now.date().isoformat() and not live and self.book.due(asof) and len(close) > 260:
                 self.book.rebalance(asof, prices, [s for s, _ in rank], risk_on,
                                     f"Top {mom.TOP} by 12-1 momentum" if risk_on else "Nifty 50 below its 200-day average: all cash")
@@ -528,7 +550,13 @@ class Scanner:
                 return None
             full = self.bars.get(sym) or c["bars"]         # whole history: the page zooms; indicators are drawn there
             first = full[0][0]
-            return {"sym": c["sym"], "name": c["name"], "bars": full, "trades": [t for t in self.trades if t["sym"] == sym and t["exit_date"] >= first],
+            acts = []
+            if self.hist:
+                try:
+                    acts = [a for a in self.hist.actions("nse", sym) if a["date"] >= first]
+                except Exception:
+                    acts = []
+            return {"sym": c["sym"], "name": c["name"], "bars": full, "actions": acts, "trades": [t for t in self.trades if t["sym"] == sym and t["exit_date"] >= first],
                     "active": next((a for a in self.result.get("active", []) if a["sym"] == sym), None),
                     "signal": next((s for s in self.result.get("signals", []) if s["sym"] == sym), None)}
 
