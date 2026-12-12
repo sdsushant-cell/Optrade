@@ -256,6 +256,11 @@ class Busy(RuntimeError):
     pass
 
 
+class Stopped(Exception):
+    """The download was stopped in the middle of a stock: nothing of that stock is stored, so the next run fetches it whole
+    (storing only its newest months would mark it as up to date and the older months would never be fetched)."""
+
+
 IV_ID = {"day": 0, "60m": 1, "15m": 2}
 SCALE = 10000                                  # prices are kept as integers of 1/10000: exact for NSE ticks, ample for US
 EPOCH = dt.datetime(1970, 1, 1)
@@ -816,6 +821,13 @@ class Downloader:
             syms = self.us_universe()
         if not syms:
             raise Busy("The stock list is not available yet; try again in a minute")
+        j = self.job
+        if kind == "manual" and j.get("state") in ("stopped", "failed", "waiting") and j.get("market") == market and \
+                j.get("universe") == universe and list(j.get("intervals") or []) == ivs and j.get("syms") and 0 < j.get("i", 0) < len(j["syms"]) * len(ivs):
+            j.update({"state": "running", "note": f"Continued from step {j['i']:,}", "current": "", "eta_min": None})   # skip the steps already done
+            self._save_job()
+            self._spawn()
+            return self.status()
         self.job = {"market": market, "universe": universe, "intervals": ivs, "syms": syms, "i": 0, "state": "running", "kind": kind,
                     "started": dt.datetime.now(IST).strftime("%Y-%m-%d %H:%M"), "requests": 0, "rows": 0, "errors": [], "note": "",
                     "current": "", "eta_min": None}
@@ -866,6 +878,8 @@ class Downloader:
                 j["current"] = f"{u['sym']} ({INTERVALS[iv].lower()})"
                 try:
                     j["rows"] += self._one(j["market"], iv, u)
+                except Stopped:
+                    return                              # this step is not counted: it runs again in full on the next start
                 except (PermissionError, Busy):
                     raise
                 except Exception as e:
@@ -933,10 +947,10 @@ class Downloader:
     def _get(self, path: str) -> list:
         while self.busy():
             if self.stop_flag.wait(5):
-                return []
+                raise Stopped()
         for attempt in range(6):
             if self.stop_flag.is_set():
-                return []
+                raise Stopped()
             time.sleep(self.gap)
             if not self.rest:
                 raise PermissionError("no Upstox session")
@@ -989,7 +1003,7 @@ class Downloader:
                 out += [[ts[:10] + " " + ts[11:16], float(o), float(h), float(l), float(cl), float(v or 0)] for ts, o, h, l, cl, v, *_ in c]
             to = frm - dt.timedelta(days=1)
             if self.stop_flag.is_set():
-                break
+                raise Stopped()
         return sorted(out)
 
     # ---------- Yahoo ----------
