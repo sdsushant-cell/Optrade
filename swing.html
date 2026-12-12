@@ -228,8 +228,8 @@ details.about p{margin:6px 0 0;max-width:80em}
    <div class="mk" id="rPK"></div>
    <div id="rPC" role="img" aria-label="Growth of 1 rupee: the rotation backtest against the Nifty 50" style="position:relative;width:100%;height:260px"></div>
    <p class="note" style="margin-top:4px"><span style="color:var(--g)">&#9644;</span> strategy &nbsp; <span style="color:var(--mu)">&#9644;</span> Nifty 50. <span id="rPN"></span></p>
-   <h3 style="font-size:16px;margin-top:10px">Recent rebalances</h3>
-   <div class="scroll" style="max-height:260px"><table><thead><tr><th class="nw">Date</th><th class="n">Held</th><th>Stocks</th></tr></thead><tbody id="rPR"></tbody></table></div>
+   <div id="rPRb"><h3 style="font-size:16px;margin-top:10px">Recent rebalances</h3>
+   <div class="scroll" style="max-height:260px"><table><thead><tr><th class="nw">Date</th><th class="n">Held</th><th>Stocks</th></tr></thead><tbody id="rPR"></tbody></table></div></div>
   </div>
   <div class="row" style="margin-top:0"><button type="button" class="bt pri" id="rSave">Save to the daily scan</button><span class="note" id="rSS" style="margin:0"></span></div>
   <div class="two" style="margin-top:16px">
@@ -435,10 +435,10 @@ function showR(){
  $('rSig').innerHTML=R.signals.length?R.signals.map(s=>`<tr ${row(s.sym)}><td class="sym">${esc(s.sym)}</td><td class="n">${f2(s.close)}</td><td class="n">${f2(s.stop)}</td><td class="n">${f2(s.tgt)}</td><td class="n">${Math.floor(CAP/s.close)}</td><td class="w">${esc(s.why)}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">No stock matches on the latest candle.</td></tr>';
  const lst=a=>a.length?'<dl class="rows">'+a.map(b=>`<dt>${esc(b.sym)} <span class="mu">${b.n} trades, ${b.win_pct.toFixed(0)}% won</span></dt><dd class="${cls(b.avg_ret)}">${pc(b.avg_ret)}</dd>`).join('')+'</dl>':'<p class="note">Not enough trades per stock.</p>';
  $('rBest').innerHTML=lst(R.best||[]);$('rWorst').innerHTML=lst(R.worst||[]);rTrades();
- const P=R.portfolio;$('rP').hidden=!P;$('rSave').hidden=!!(P||sp.bars);$('rSigH').textContent=P?'Picks on the latest candle':'Matches today';
+ const P=R.portfolio;$('rP').hidden=!P;$('rSave').hidden=!!(sp.rotate||sp.bars);$('rSigH').textContent=sp.rotate?'Picks on the latest candle':'Matches today';
  if(P){const bb=P.bench||{},sh=v=>v==null?'–':v.toFixed(2);
-  $('rPK').innerHTML=[[pc(P.cagr_pct),'a year (Nifty '+pc(bb.cagr_pct)+')',cls(P.cagr_pct)],[pc(P.maxdd_pct,0),'worst drop (Nifty '+pc(bb.maxdd_pct,0)+')','dn'],[sh(P.sharpe),'Sharpe (Nifty '+sh(bb.sharpe)+')'],[pc(P.total_pct,0),'total over '+P.years+' years',cls(P.total_pct)],[P.top,'stocks at most'],['every '+(P.every>1?P.every+' ':'')+(R.unit||'candles').replace(/s$/,'')+(P.every>1?'s':''),'rebalance']].map(([v,k,c])=>`<div><b class="${c||''}">${esc(v)}</b><span>${k}</span></div>`).join('');
-  curve($('rPC'),P.curve||[],bb.curve||[]);$('rPN').textContent=P.note||'';
+  $('rPK').innerHTML=[[pc(P.cagr_pct),'a year (Nifty '+pc(bb.cagr_pct)+')',cls(P.cagr_pct)],[pc(P.maxdd_pct,0),'worst drop (Nifty '+pc(bb.maxdd_pct,0)+')','dn'],[sh(P.sharpe),'Sharpe (Nifty '+sh(bb.sharpe)+')'],[pc(P.total_pct,0),'total over '+P.years+' years',cls(P.total_pct)],...(P.every?[[P.top,'stocks at most'],['every '+(P.every>1?P.every+' ':'')+(R.unit||'candles').replace(/s$/,'')+(P.every>1?'s':''),'rebalance']]:[[P.slots,'slots of equal money'],[P.taken+' of '+(P.taken+P.skipped),'signals taken']])].map(([v,k,c])=>`<div><b class="${c||''}">${esc(v)}</b><span>${k}</span></div>`).join('');
+  curve($('rPC'),P.curve||[],bb.curve||[]);$('rPN').textContent=P.note||'';$('rPRb').hidden=!P.every;
   $('rPR').innerHTML=(P.rebalances||[]).map(b=>`<tr><td class="nw">${dfmt(b.date)}</td><td class="n">${b.picks.length}</td><td>${esc(b.picks.join(', '))||'<span class="mu">cash</span>'}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">None.</td></tr>'}
 }
 const CURVES=new Map();

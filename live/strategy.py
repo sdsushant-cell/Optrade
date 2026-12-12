@@ -664,7 +664,7 @@ def rotate_run(p: Panel, s: dict, start=None, bench: pd.Series | None = None) ->
     e = pd.Series(eq, index=idx[i0:])
     port = {"every": rot["every"], "top": rot["top"], "rebalances": book[-60:][::-1], **_curve_stats(e)}
     if bench is not None and len(bench.dropna()):
-        b = bench.reindex(e.index).ffill().dropna()
+        b = bench.reindex(e.index, method="ffill").dropna()
         if len(b) > 2:
             port["bench"] = _curve_stats(b / b.iloc[0])
     for t in trades + active + now:
@@ -674,6 +674,60 @@ def rotate_run(p: Panel, s: dict, start=None, bench: pd.Series | None = None) ->
             if isinstance(t[k], float) and not np.isfinite(t[k]):
                 t[k] = None
     return {"trades": trades, "active": active, "signals": now, "portfolio": port}
+
+
+def portfolio(p: Panel, trades: list, active: list, start=None, bench: pd.Series | None = None, slots: int = 10) -> dict:
+    """The backtest's trades as one account: equity split into `slots` equal parts, a signal is taken only while a slot is
+    free (same-day signals in stock order), each position marked to market at the close, closed at the trade's own exit
+    (its return already net of costs). Gives a growth curve to set against the Nifty 50."""
+    close = p.f["close"].ffill()
+    idx, cols = close.index, list(close.columns)
+    intraday = bool(((idx.hour != 0) | (idx.minute != 0)).any())
+    keys = idx.strftime("%Y-%m-%d %H:%M" if intraday else "%Y-%m-%d")
+    at = {k: i for i, k in enumerate(keys)}
+    col = {c: j for j, c in enumerate(cols)}
+    px = close.values
+    i0 = int(np.searchsorted(idx.values, np.datetime64(start))) if start is not None else 0
+    last = len(idx) - 1
+    ins: dict[int, list] = {}
+    for t in list(trades) + list(active):
+        i, j = at.get(str(t["entry_date"])), col.get(t["sym"])
+        if i is None or j is None or i < i0:
+            continue
+        x = at.get(str(t.get("exit_date") or "")) if t.get("exit_date") else last + 1
+        if x is None:
+            continue
+        ins.setdefault(i, []).append((t["sym"], j, x, float(t["entry"]), t.get("ret_pct") if t.get("exit_date") else None))
+    cash, hold, eq, taken, skipped, used = 1.0, [], [], 0, 0, 0
+    for i in range(i0, last + 1):
+        keep = []
+        for h in hold:                                    # h: [alloc, entry_px, j, exit_i, ret]
+            if h[3] == i:
+                cash += h[0] * (1 + (h[4] or 0) / 100)
+            else:
+                keep.append(h)
+        hold = keep
+        value = cash + sum(h[0] * px[i, h[2]] / h[1] for h in hold if np.isfinite(px[i, h[2]]))
+        for sym, j, x, ep, ret in sorted(ins.get(i, [])):
+            if len(hold) >= slots or x <= i:
+                skipped += 1
+                continue
+            alloc = min(value / slots, cash)
+            if alloc <= 1e-9:
+                skipped += 1
+                continue
+            cash -= alloc
+            hold.append([alloc, ep, j, x, ret])
+            taken += 1
+        used = max(used, len(hold))
+        eq.append(cash + sum(h[0] * px[i, h[2]] / h[1] for h in hold if np.isfinite(px[i, h[2]])))
+    e = pd.Series(eq, index=idx[i0:])
+    port = {"every": None, "top": slots, "slots": slots, "taken": taken, "skipped": skipped, "rebalances": [], **_curve_stats(e)}
+    if bench is not None and len(bench.dropna()) and len(e):
+        b = bench.reindex(e.index, method="ffill").dropna()
+        if len(b) > 2:
+            port["bench"] = _curve_stats(b / b.iloc[0])
+    return port
 
 
 def _curve_stats(e: pd.Series) -> dict:

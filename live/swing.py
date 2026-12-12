@@ -386,13 +386,24 @@ class Scanner:
             per.setdefault(t["sym"], []).append(t)
         best = sorted(((k, st.stats(v)) for k, v in per.items() if len(v) >= 3), key=lambda kv: kv[1]["avg_ret"], reverse=True)
         tf = opts.get("tf") or "day"
+        if not s.get("rotate"):
+            try:
+                with self.run_lock:
+                    r["portfolio"] = st.portfolio(panel, r["trades"], r["active"], start=start, bench=self._bench())
+                r["portfolio"]["note"] = ("All trades run as one account: money split into 10 equal slots, a signal taken only while a slot is free "
+                                          "(the rest skipped), each position valued at the close, costs included. ")
+            except Exception:
+                log.exception("portfolio curve")
         port = r.get("portfolio")
-        if port:
+        if port and port.get("every"):
             port["note"] = ("Equal money in each pick, 0.25% round-trip cost per stock bought and sold, empty slots held in cash. "
                             "Tested on today's Nifty 500 members, so stocks that left the index in the past are missing "
                             "(this flatters old results a little).")
             for b in port["rebalances"]:
                 b["names"] = [names.get(x, x) for x in b["picks"]]
+        if port:
+            port["note"] = (port.get("note") or "") + ("Tested on today's Nifty 500 members, so stocks that left the index in the past are missing "
+                                                       "(this flatters old results a little)." if "today's Nifty 500" not in (port.get("note") or "") else "")
         return {"spec": s, "portfolio": port, "description": st.describe(s), "stats": st.stats(r["trades"]), "signals": r["signals"], "active": r["active"],
                 "trades": r["trades"][:3000], "ntrades": len(r["trades"]), "seconds": round(secs, 2), "stocks": len(panel.columns),
                 "tested_on": desc, "tf": tf, "unit": {"day": "sessions", "week": "weeks", "month": "months"}.get(tf, "candles"),
