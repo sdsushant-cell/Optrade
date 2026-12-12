@@ -73,6 +73,7 @@ details summary{cursor:pointer;font-weight:600;min-height:32px}
 .panel{background:var(--mist);border:1px solid var(--rule);border-radius:10px;padding:16px}
 .fig{position:relative;min-height:420px}
 .fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig>.oc{position:absolute;inset:0;height:auto;min-height:0}
 svg text{font:12px Inter,sans-serif;fill:var(--mu)}
 .leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mu);margin:6px 0 8px}
 .leg i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
@@ -148,7 +149,7 @@ details.about p{margin:6px 0 0;max-width:80em}
  <div>
   <div class="sec"><h2 id="chT">Chart</h2><span class="note" id="chN">Click any stock in the tables to chart it.</span></div>
   <div class="leg"><span><i style="background:var(--e9)"></i>EMA 20</span><span><i style="background:var(--e21)"></i>SMA 50</span><span><i style="background:var(--mu)"></i>SMA 200</span><span>▲ entry  ● exit (green win, red loss)  dashed: stop and target</span></div>
-  <div class="fig"><svg id="ch" role="img" aria-label="Daily candlestick chart of the selected stock with moving averages and past swing trades"></svg></div>
+  <div class="fig"><div id="ch" role="img" aria-label="Daily candlestick chart of the selected stock with moving averages and past swing trades. Scroll or pinch to zoom, drag to pan, hover for values."></div></div>
  </div>
  <div class="panel" id="side"><h3>Backtest by setup</h3><div id="ss"></div></div>
 </section>
@@ -182,7 +183,7 @@ details.about p{margin:6px 0 0;max-width:80em}
  <div class="scroll" style="max-height:420px"><table><thead><tr><th class="n">#</th><th>Stock</th><th class="n">12-1 month return</th><th class="n">Last</th><th>In the book</th></tr></thead><tbody id="mRank"></tbody></table></div>
  <h3 style="font-size:16px;margin-top:18px">Backtest on the loaded history</h3>
  <div class="mk" id="mB"></div>
- <div style="margin-top:8px"><svg id="mCh" role="img" aria-label="Growth of 1 rupee: the momentum backtest against the Nifty 50" style="display:block;width:100%;height:220px"></svg></div>
+ <div style="margin-top:8px"><div id="mCh" role="img" aria-label="Growth of 1 rupee: the momentum backtest against the Nifty 50" style="position:relative;width:100%;height:260px"></div></div>
  <div class="leg"><span><b style="color:var(--g)">━</b> 12-1 momentum, top 20</span><span><b style="color:var(--mu)">━</b> Nifty 50</span></div>
  <h3 style="font-size:16px;margin-top:18px">Rebalances</h3>
  <div class="scroll" style="max-height:300px"><table><thead><tr><th class="nw">Date</th><th>Action</th><th>Bought</th><th>Sold</th></tr></thead><tbody id="mReb"></tbody></table></div>
@@ -225,7 +226,7 @@ details.about p{margin:6px 0 0;max-width:80em}
   <div id="rP" hidden>
    <h3 style="font-size:16px;margin-top:14px">Portfolio: growth of 1 rupee</h3>
    <div class="mk" id="rPK"></div>
-   <svg id="rPC" role="img" aria-label="Growth of 1 rupee: the rotation backtest against the Nifty 50" style="display:block;width:100%;height:220px"></svg>
+   <div id="rPC" role="img" aria-label="Growth of 1 rupee: the rotation backtest against the Nifty 50" style="position:relative;width:100%;height:260px"></div>
    <p class="note" style="margin-top:4px"><span style="color:var(--g)">&#9644;</span> strategy &nbsp; <span style="color:var(--mu)">&#9644;</span> Nifty 50. <span id="rPN"></span></p>
    <h3 style="font-size:16px;margin-top:10px">Recent rebalances</h3>
    <div class="scroll" style="max-height:260px"><table><thead><tr><th class="nw">Date</th><th class="n">Held</th><th>Stocks</th></tr></thead><tbody id="rPR"></tbody></table></div>
@@ -255,6 +256,8 @@ details.about p{margin:6px 0 0;max-width:80em}
  <div class="scroll tall"><table><thead><tr><th><span class="vh" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Starred</span>★</th><th class="nw">Run</th><th>Strategy and rules</th><th>Tested on</th><th class="n">Trades</th><th class="n">Won</th><th class="n">Avg</th><th class="n">PF</th><th class="n">Held</th><th></th></tr></thead><tbody id="hist"></tbody></table></div>
 </section>
 </div>
+<script src="/static/lwc.js"></script>
+<script src="/static/charts.js?v=3"></script>
 <script>
 /* tabs: one panel at a time, remembered in the URL hash; arrow keys move between tabs */
 (()=>{const tl=document.querySelector('.tabs');if(!tl)return;const B=[...tl.querySelectorAll('[role=tab]')];
@@ -303,10 +306,7 @@ function mom(){const m=S.momentum;if(!m)return;$('tcMom').textContent='';
  $('mRank').innerHTML=(m.ranking||[]).map((r,i)=>`<tr ${row(r.sym)}><td class="n">${i+1}</td><td><b>${esc(r.sym)}</b><br><span class="mu">${esc(r.name)}</span></td><td class="n ${cls(r.mom_pct)}">${pc(r.mom_pct)}</td><td class="n">${f2(r.last)}</td><td>${held.has(r.sym)?'yes':'<span class="mu">no</span>'}</td></tr>`).join('')||'<tr><td colspan="5" class="empty">Needs a year of history.</td></tr>';
  const bt=m.backtest||{},bb=bt.bench||{};
  $('mB').innerHTML=bt.cagr_pct==null?'<div><b>–</b><span>Needs more than a year of history</span></div>':[[pc(bt.cagr_pct),'a year (Nifty '+pc(bb.cagr_pct)+')',cls(bt.cagr_pct)],[pc(bt.maxdd_pct,0),'worst drop (Nifty '+pc(bb.maxdd_pct,0)+')','dn'],[bt.sharpe.toFixed(2),'Sharpe (Nifty '+(bb.sharpe==null?'–':bb.sharpe.toFixed(2))+')'],[pc(bt.total_pct,0),'total since '+dfmt(bt.from),cls(bt.total_pct)]].map(([v,k,c])=>`<div><b class="${c||''}">${v}</b><span>${k}</span></div>`).join('');
- const sv=$('mCh'),W=sv.clientWidth||800,H=220,P=34;const A=bt.curve||[],B=bb.curve||[];
- if(A.length>1){const all=A.concat(B).map(x=>x[1]),lo=Math.min(...all),hi=Math.max(...all),t0=+new Date(A[0][0]),t1=+new Date(A[A.length-1][0]);
-  const X=d=>P+(+new Date(d)-t0)/(t1-t0||1)*(W-P-8),Y=v=>8+(hi-v)/(hi-lo||1)*(H-28);const pl=(a,c)=>`<polyline fill="none" stroke="${c}" stroke-width="2" points="${a.map(x=>X(x[0]).toFixed(1)+','+Y(x[1]).toFixed(1)).join(' ')}"/>`;
-  sv.setAttribute('viewBox',`0 0 ${W} ${H}`);sv.innerHTML=`<line x1="${P}" x2="${W-8}" y1="${Y(1)}" y2="${Y(1)}" stroke="var(--rule)"/><text x="2" y="${Y(1)+4}">1.0</text><text x="2" y="${Y(hi)+10}">${hi.toFixed(1)}</text><text x="${P}" y="${H-4}">${dfmt(A[0][0])}</text><text x="${W-8}" y="${H-4}" text-anchor="end">${dfmt(A[A.length-1][0])}</text>`+(B.length>1?pl(B,'var(--mu)'):'')+pl(A,'var(--g)')}else sv.innerHTML='';
+ curve($('mCh'),bt.curve||[],bb.curve||[]);
  $('mReb').innerHTML=(b.rebalances||[]).map(r=>`<tr><td class="nw">${dfmt(r.date)}</td><td>${esc(r.note)}</td><td>${esc((r.bought||[]).join(', '))||'–'}</td><td>${esc((r.sold||[]).join(', '))||'–'}</td></tr>`).join('')||'<tr><td colspan="4" class="empty">None yet.</td></tr>'}
 function row(sym){return `class="pick" data-s="${esc(sym)}" tabindex="0"${sym===SEL?' aria-selected="true"':''}`}
 function render(){
@@ -348,33 +348,26 @@ async function chart(){
  try{const r=await fetch('/api/swing/chart?sym='+encodeURIComponent(SEL));C=r.ok?await r.json():null}catch(e){C=null}
  draw();
 }
+let CW=null;
 function draw(){
- const svg=$('ch');if(!C){svg.innerHTML='';$('chT').textContent='Chart';return}
+ if(!CW)CW=OC.chart($('ch'),{fmt:f2,bars:260,vol:v=>Math.round(v).toLocaleString('en-IN')});
+ if(!C){CW.empty('Pick a stock from any list');$('chT').textContent='Chart';return}
  $('chT').textContent=`${C.sym}, daily`;
- const tr=C.trades||[],wins=tr.filter(t=>t.ret_pct>0).length;
- $('chN').textContent=`${C.name}. ${tr.length} past trade${tr.length===1?'':'s'} on this chart${tr.length?`, ${wins} profitable`:''}.`;
- const W=svg.clientWidth||800,H=svg.clientHeight||420,pl=8,pr=64,pt=10,pb=24,b=C.bars,n=b.length;
- const lv=[];const act=C.active,sig=C.signal;
- if(act)lv.push(act.stop,act.tgt);if(sig)lv.push(sig.stop,sig.tgt);
- let lo=Math.min(...b.map(x=>x[3]),...lv),hi=Math.max(...b.map(x=>x[2]),...lv);const pad=(hi-lo)*.04;lo-=pad;hi+=pad;
- const X=i=>pl+(i+.5)*(W-pl-pr)/n,Y=v=>pt+(hi-v)/(hi-lo)*(H-pt-pb),bw=Math.max(1,(W-pl-pr)/n*.65);
- const idx={};b.forEach((x,i)=>idx[x[0]]=i);
- let g='';
- for(let k=0;k<=4;k++){const v=lo+(hi-lo)*k/4;g+=`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)"/><text x="${W-pr+6}" y="${Y(v)+4}">${f2(v)}</text>`}
- const step=Math.ceil(n/6);for(let i=Math.floor(step/2);i<n;i+=step)g+=`<text x="${X(i)}" y="${H-6}" text-anchor="middle">${dfmt(b[i][0])}</text>`;
- b.forEach((x,i)=>{const up=x[4]>=x[1],c=up?'var(--gt)':'var(--r)';g+=`<line x1="${X(i)}" x2="${X(i)}" y1="${Y(x[2])}" y2="${Y(x[3])}" stroke="${c}"/><rect x="${X(i)-bw/2}" y="${Y(Math.max(x[1],x[4]))}" width="${bw}" height="${Math.max(1,Math.abs(Y(x[1])-Y(x[4])))}" fill="${c}"/>`});
- const line=(a,col,wd)=>{let d='';a.forEach((v,i)=>{if(v!=null)d+=(d?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)});return `<path d="${d}" fill="none" stroke="${col}" stroke-width="${wd}"/>`};
- g+=line(C.sma200,'var(--mu)',1.5)+line(C.sma50,'var(--e21)',1.5)+line(C.ema20,'var(--e9)',1.5);
- tr.forEach(t=>{const i=idx[t.entry_date],j=idx[t.exit_date],col=t.ret_pct>0?'var(--gt)':'var(--r)';
-  if(i!=null)g+=`<path d="M${X(i)} ${Y(t.entry)+4}l-6 10h12z" fill="var(--e9)"><title>${esc(t.setup)} entry ${dfmt(t.entry_date)} at ${f2(t.entry)}</title></path>`;
-  if(i!=null&&j!=null)g+=`<line x1="${X(i)}" x2="${X(j)}" y1="${Y(t.entry)}" y2="${Y(t.exit)}" stroke="${col}" stroke-width="1.5" stroke-dasharray="3 3"/>`;
-  if(j!=null)g+=`<circle cx="${X(j)}" cy="${Y(t.exit)}" r="5" fill="${col}"><title>Exit ${dfmt(t.exit_date)} at ${f2(t.exit)}, ${pc(t.ret_pct)}</title></circle>`});
- const lvl=(v,col,lab)=>`<line x1="${pl}" x2="${W-pr}" y1="${Y(v)}" y2="${Y(v)}" stroke="${col}" stroke-dasharray="6 4"/><text x="${pl+4}" y="${Y(v)-4}" style="fill:${col}">${lab} ${f2(v)}</text>`;
- if(act){const i=idx[act.entry_date];if(i!=null)g+=`<path d="M${X(i)} ${Y(act.entry)+4}l-6 10h12z" fill="var(--e9)"/>`;g+=lvl(act.stop,'var(--r)','Stop')+lvl(act.tgt,'var(--gt)','Target')}
- else if(sig)g+=lvl(sig.stop,'var(--r)','Stop if bought')+lvl(sig.tgt,'var(--gt)','Target if bought');
- svg.innerHTML=g;
+ const tr=C.trades||[],wins=tr.filter(t=>t.ret_pct>0).length,b=C.bars,cl=b.map(x=>x[4]),day=x=>x.slice(0,10);
+ $('chN').textContent=`${C.name}. ${tr.length} past trade${tr.length===1?'':'s'} on this chart${tr.length?`, ${wins} profitable`:''}. Scroll or pinch to zoom, drag to pan, double-click to see all ${b.length} days.`;
+ const ln=(id,name,color,v)=>({id,name,color,width:1.5,data:b.map((x,i)=>({time:day(x[0]),value:v[i]}))});
+ const mk=[],sg=[],info=new Map(),add=(t,x)=>info.set(t,(info.get(t)?info.get(t)+'<br>':'')+x);
+ tr.forEach(t=>{const a=day(t.entry_date),e=day(t.exit_date),win=t.ret_pct>0;
+  mk.push({time:a,position:'belowBar',shape:'arrowUp',color:'e9',text:''});mk.push({time:e,position:'aboveBar',shape:'circle',color:win?'gt':'r',text:pc(t.ret_pct)});
+  sg.push({a:{time:a,value:t.entry},b:{time:e,value:t.exit},color:win?'gt':'r'});
+  add(a,`<b>${esc(t.setup)} entry</b> at ${f2(t.entry)}`);add(e,`<b>Exit</b> at ${f2(t.exit)}: <b class="${cls(t.ret_pct)}">${pc(t.ret_pct)}</b> after ${t.days} sessions${t.exit_why?' <span class="m">'+esc(t.exit_why)+'</span>':''}`)});
+ const act=C.active,sig=C.signal,lv=[];
+ if(act){const a=day(act.entry_date);mk.push({time:a,position:'belowBar',shape:'arrowUp',color:'ink',text:'Open'});add(a,`<b>Open ${esc(act.setup)}</b> from ${f2(act.entry)}`);lv.push({price:act.stop,color:'r',title:'Stop'},{price:act.tgt,color:'gt',title:'Target'})}
+ else if(sig)lv.push({price:sig.stop,color:'r',title:'Stop if bought'},{price:sig.tgt,color:'gt',title:'Target if bought'});
+ CW.set({key:C.sym,candles:b.map(x=>({time:day(x[0]),open:x[1],high:x[2],low:x[3],close:x[4],volume:x[5]})),
+  lines:[ln('s200','SMA 200','mu',OC.SMA(cl,200)),ln('s50','SMA 50','e21',OC.SMA(cl,50)),ln('e20','EMA 20','e9',OC.EMA(cl,20))],markers:mk,segs:sg,levels:lv,info:k=>info.get(k)});
 }
-new ResizeObserver(()=>C&&draw()).observe($('ch'));
+
 // ---------- strategy builder ----------
 let R=null,RTEXT='';
 const post=async(u,b)=>{const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json().catch(()=>({error:'Unexpected answer from the server'}));if(!r.ok)throw new Error(j.error||('Error '+r.status));return j};
@@ -448,10 +441,11 @@ function showR(){
   curve($('rPC'),P.curve||[],bb.curve||[]);$('rPN').textContent=P.note||'';
   $('rPR').innerHTML=(P.rebalances||[]).map(b=>`<tr><td class="nw">${dfmt(b.date)}</td><td class="n">${b.picks.length}</td><td>${esc(b.picks.join(', '))||'<span class="mu">cash</span>'}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">None.</td></tr>'}
 }
-function curve(sv,A,B){const W=sv.clientWidth||800,H=220,P=34;
- if(A.length<2){sv.innerHTML='';return}const all=A.concat(B).map(x=>x[1]),lo=Math.min(...all),hi=Math.max(...all),t0=+new Date(A[0][0]),t1=+new Date(A[A.length-1][0]);
- const X=d=>P+(+new Date(d)-t0)/(t1-t0||1)*(W-P-8),Y=v=>8+(hi-v)/(hi-lo||1)*(H-28),pl=(a,c)=>`<polyline fill="none" stroke="${c}" stroke-width="2" points="${a.filter(x=>+new Date(x[0])>=t0).map(x=>X(x[0]).toFixed(1)+','+Y(x[1]).toFixed(1)).join(' ')}"/>`;
- sv.setAttribute('viewBox',`0 0 ${W} ${H}`);sv.innerHTML=`<line x1="${P}" x2="${W-8}" y1="${Y(1)}" y2="${Y(1)}" stroke="var(--rule)"/><text x="2" y="${Y(1)+4}">1.0</text><text x="2" y="${Y(hi)+10}">${hi.toFixed(1)}</text><text x="2" y="${Y(lo)}">${lo.toFixed(1)}</text><text x="${P}" y="${H-4}">${dfmt(A[0][0])}</text><text x="${W-8}" y="${H-4}" text-anchor="end">${dfmt(A[A.length-1][0])}</text>`+(B.length>1?pl(B,'var(--mu)'):'')+pl(A,'var(--g)')}
+const CURVES=new Map();
+function curve(el,A,B){let w=CURVES.get(el.id);if(!w){w=OC.chart(el,{kind:'line',fit:true,fmt:v=>v.toFixed(2)+'x'});CURVES.set(el.id,w)}
+ if(A.length<2){w.empty('Not enough history');return}
+ const d=a=>a.map(x=>({time:x[0],value:x[1]})),t0=A[0][0];
+ w.set({key:t0+A.length,lines:[{id:'s',name:'Strategy',color:'g',width:2.5,data:d(A)},{id:'b',name:'Nifty 50',color:'mu',width:1.5,data:d(B.filter(x=>x[0]>=t0))}]})}
 function rTrades(){
  if(!R)return;const w=$('rW').checked,a=R.trades.filter(t=>!w||t.ret_pct>0);
  $('rTN').textContent=`${a.length} of ${R.ntrades}${R.ntrades>R.trades.length?' (latest '+R.trades.length+' kept)':''}`;

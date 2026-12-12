@@ -507,6 +507,17 @@ async def post_pin(body: dict):
     return {"ok": True}
 
 
+STATIC = {"lwc.js": "application/javascript", "charts.js": "application/javascript", "NOTICE.txt": "text/plain", "LICENSE-lightweight-charts.txt": "text/plain"}
+
+
+@api.get("/static/{name}")
+def static_file(name: str):
+    """The chart library and its helper (cached a day; the page asks for ?v=<version> to refresh)."""
+    if name not in STATIC:
+        return JSONResponse({"error": "not found"}, 404)
+    return FileResponse(HERE.parent / "static" / name, media_type=STATIC[name], headers={"Cache-Control": "public, max-age=86400"})
+
+
 @api.get("/")
 def index():
     return FileResponse(HERE.parent / "index.html")

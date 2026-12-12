@@ -87,3 +87,7 @@ The same workflow's `egress-ip` action gives the app a static outbound IP (app-s
 - Square-off by 15:16 at the latest; an open real position recorded before a restart is closed when the app comes back. Turning the switch off also closes it.
 - Real trades are kept in the log database (book `real`) and shown on the Trades tab beside the paper blotter.
 
+
+## Charts
+
+All price and equity charts use TradingView Lightweight Charts 4.2.3 (Apache-2.0), vendored as `static/lwc.js` and wrapped by `static/charts.js` (`OC.chart`), served from `/static/`. Mouse wheel or pinch zooms, drag pans, double-click or Fit shows everything, + and − zoom around the latest candle, and the legend shows the candle and indicator values under the cursor plus any trade entered or exited on it. Live charts keep the chosen zoom as candles arrive. The swing stock chart loads the stock's whole daily history (moving averages are computed in the page). The library's notice is in `static/NOTICE.txt`; each page links to tradingview.com.

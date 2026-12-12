@@ -4,6 +4,7 @@ WORKDIR /app
 COPY live/requirements.txt live/requirements.txt
 RUN pip install --no-cache-dir -r live/requirements.txt
 COPY *.html ./
+COPY static/ static/
 COPY live/*.py live/entrypoint.sh live/
 RUN useradd -r -u 10001 app && mkdir -p /data && chown app /data && chmod +x live/entrypoint.sh
 EXPOSE 8000

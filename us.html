@@ -109,6 +109,7 @@ ol.log time{font-variant-numeric:tabular-nums;color:var(--mu);white-space:nowrap
 .k-buy b,.k-win b{color:var(--gt)}.k-loss b{color:var(--r)}.k-skip{color:var(--mu)}
 .efig{position:relative;min-height:200px}
 .efig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig>.oc,.efig>.oc{position:absolute;inset:0;height:auto;min-height:0}.efig{min-height:220px}
 .foot{font-size:13px;color:var(--mu);border-top:1px solid var(--rule)}
 @media(max-width:900px){.main,.low{grid-template-columns:minmax(0,1fr)}.fig{min-height:360px}}
 @media(max-width:600px){.fig{min-height:300px}form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mu);text-align:left}.stack td.w{display:block;text-align:left;min-width:0}.stack td.w::before{display:block}}
@@ -171,7 +172,7 @@ ol.log{max-height:calc(100svh - 170px)}
  <div>
   <div class="chh"><h2 id="chT">1-minute</h2><label class="vh" for="pick">Stock</label><select id="pick"></select></div>
   <div class="leg"><span><i style="background:var(--e9)"></i>EMA 9</span><span><i style="background:var(--e21)"></i>EMA 21</span><span><i style="background:repeating-linear-gradient(90deg,var(--mu) 0 4px,transparent 4px 7px)"></i>VWAP</span><span>▲ long  ▼ short  ○ exit</span></div>
-  <div class="fig"><svg id="ch" role="img" aria-label="One-minute candlestick chart with EMA 9, EMA 21, VWAP and trade markers"></svg></div>
+  <div class="fig"><div id="ch" role="img" aria-label="One-minute candlestick chart with EMA 9, EMA 21, VWAP and trade markers. Scroll or pinch to zoom, drag to pan, hover for values."></div></div>
  </div>
  <div class="side">
   <div class="panel" id="pos"></div>
@@ -185,7 +186,7 @@ ol.log{max-height:calc(100svh - 170px)}
 </section>
 </div><div id="tab-trades" role="tabpanel" aria-labelledby="tb-trades" tabindex="-1">
 <section class="band">
- <div class="panel"><h3>Equity curve</h3><p class="note" id="eqN" style="margin-top:2px"></p><div class="efig"><svg id="eq" role="img" aria-label="Cumulative net P&L by trade"></svg></div></div>
+ <div class="panel"><h3>Equity curve</h3><p class="note" id="eqN" style="margin-top:2px"></p><div class="efig"><div id="eq" role="img" aria-label="Cumulative net P&L by trade"></div></div></div>
 <div style="margin-top:16px">
  <div class="sec"><h2 id="blT">Trade blotter</h2><span><span class="mu" id="cpS" aria-live="polite"></span> <a id="csvL" href="/api/us/trades.csv" download="us-trades-today.csv">Today's trades CSV</a> · <a id="zipL" href="/api/us/logs.zip" title="Every day's trades.csv, signals.csv and decisions.jsonl" download>All US logs (zip)</a> · <a href="/api/optrade.db" title="The whole log database (SQLite): every screen, every day" download>Database</a> <button type="button" id="cp">Copy as CSV</button></span></div>
  <div class="scroll"><table class="stack"><thead><tr><th>#</th><th>In</th><th>Out</th><th>Stock</th><th class="n">Qty</th><th class="n">Entry</th><th class="n">Exit</th><th class="n">Per share</th><th class="n" id="feeH">Fees</th><th class="n">Net P&amp;L</th><th>Why in, why out</th></tr></thead><tbody id="bl"></tbody></table></div>
@@ -220,6 +221,8 @@ ol.log{max-height:calc(100svh - 170px)}
 <details class="about"><summary>About the data, fills and costs</summary><p id="foot">Prices from Yahoo Finance (unofficial, no account): its live price stream when it is flowing, otherwise 1-minute bars polled every few seconds per stock. Paper fills only, no order is ever sent anywhere. Long entries fill at the ask and short entries at the bid when a fresh quote is streamed, otherwise at the last price ± 2 bps; exits the same way in reverse. Fees: SEC fee and FINRA TAF on the sell leg, commission-free broker assumed. Session 09:30–16:00 New York time (19:00 or 20:00 IST); last entry 15:30, everything squared off at 15:50. Universe re-ranked every morning: stocks with a 60-session beta to SPY of 1.2 or more, the most traded by dollar volume. Every trade, signal and decision is saved per day; download them with All US logs (zip). Not investment advice.</p></details>
 </section>
 </div>
+<script src="/static/lwc.js"></script>
+<script src="/static/charts.js?v=3"></script>
 <script>
 /* tabs: one panel at a time, remembered in the URL hash; arrow keys move between tabs */
 (()=>{const tl=document.querySelector('.tabs');if(!tl)return;const B=[...tl.querySelectorAll('[role=tab]')];
@@ -295,33 +298,31 @@ $('wl').addEventListener('click',e=>{const t=e.target.closest('input[data-t]');i
  const r=e.target.closest('tr[data-s]');if(r){choose(r.dataset.s);showTab('chart')}});
 $('pick').addEventListener('change',e=>choose(e.target.value));
 function nice(r){const raw=r/5,e=10**Math.floor(Math.log10(raw));return [1,2,2.5,5,10].map(m=>m*e).find(s=>s>=raw)}
-function drawChart(){const s=$('ch'),W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
- const all=S.cur?(S.candles||[]).concat([S.cur]):(S.candles||[]).slice();if(!all.length){s.innerHTML=`<text x="${W/2}" y="${H/2}" text-anchor="middle">${S.booting?(IN?'Ranking the Nifty 500 and loading candles (a few minutes)':'Loading the US universe'):'Waiting for the session to open'}</text>`;return}
- const n=Math.max(20,Math.min(120,Math.floor((W-70)/8))),st=Math.max(0,all.length-n),vis=all.slice(st);
- const L=6,Rm=W<520?56:66,T=12,B=26,pw=W-L-Rm,ph=H-T-B,sw=pw/n;
- let hi=-Infinity,lo=Infinity;vis.forEach(c=>{hi=Math.max(hi,c.h);lo=Math.min(lo,c.l);[c.vw,c.e9,c.e21].forEach(v=>{if(v){hi=Math.max(hi,v);lo=Math.min(lo,v)}})});
- const pad=Math.max(hi*0.0005,(hi-lo)*0.08);hi+=pad;lo-=pad;
- const y=v=>T+(hi-v)/(hi-lo)*ph,x=i=>L+(i-st)*sw+sw/2;let o='';
- const stp=nice(hi-lo),dp=stp<1?2:0;for(let v=Math.ceil(lo/stp)*stp;v<=hi;v+=stp)o+=`<line x1="${L}" x2="${L+pw}" y1="${y(v)}" y2="${y(v)}" stroke="var(--rule)"/><text x="${L+pw+6}" y="${y(v)+4}">${v.toFixed(dp)}</text>`;
- const ev=W<520?30:15;for(let i=st;i<all.length;i++)if(all[i].m%ev===0)o+=`<line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${T+ph}" stroke="var(--rule)" stroke-dasharray="2 4"/><text x="${x(i)}" y="${H-6}" text-anchor="${x(i)<30?'start':'middle'}">${hmOf(all[i].m)}</text>`;
- const line=(key,col,dash)=>{const pts=vis.map((c,j)=>c[key]?`${x(st+j).toFixed(1)},${y(c[key]).toFixed(1)}`:'').filter(Boolean).join(' ');return pts?`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${dash?1.5:2}" ${dash?'stroke-dasharray="5 4"':''}/>`:''};
- o+=line('vw','var(--mu)',1);
- const bw=Math.max(1.5,sw*0.62);vis.forEach((c,j)=>{const X=x(st+j),u=c.c>=c.o,col=u?'var(--g)':'var(--r)',t=y(Math.max(c.o,c.c)),h=Math.max(1,Math.abs(y(c.o)-y(c.c)));o+=`<line x1="${X}" x2="${X}" y1="${y(c.h)}" y2="${y(c.l)}" stroke="${col}"/><rect x="${X-bw/2}" y="${t}" width="${bw}" height="${h}" fill="${col}"/>`});
- o+=line('e21','var(--e21)')+line('e9','var(--e9)');
- const tri=(X,Y,upw,col)=>`<path d="M${X-6} ${upw?Y+14:Y-14}L${X+6} ${upw?Y+14:Y-14}L${X} ${upw?Y+4:Y-4}Z" fill="${col}" stroke="var(--bg)" stroke-width="1.5"/>`;
- if(S.today!==false)(S.trades||[]).forEach(t=>{if(t.sym!==S.sel||t.xi<st)return;const col=t.net>=0?'var(--g)':'var(--r)',lg=t.side==='long';
-  o+=`<line x1="${x(Math.max(t.ei,st))}" y1="${y(t.entry)}" x2="${x(t.xi)}" y2="${y(t.exit)}" stroke="${col}" stroke-dasharray="3 3"/>`;
-  if(t.ei>=st)o+=tri(x(t.ei),y(t.entry),lg,lg?'var(--g)':'var(--r)');
-  o+=`<circle cx="${x(t.xi)}" cy="${y(t.exit)}" r="5" fill="var(--bg)" stroke="${col}" stroke-width="2.5"/>`});
- const p=S.pos;if(p&&p.ei>=st)o+=`<line x1="${x(p.ei)}" y1="${y(p.entry)}" x2="${x(all.length-1)}" y2="${y(S.spot)}" stroke="var(--ink)" stroke-dasharray="3 3"/>`+tri(x(p.ei),y(p.entry),p.side==='long',p.side==='long'?'var(--g)':'var(--r)');
- if(S.spot!=null&&S.spot>lo&&S.spot<hi){const Y=y(S.spot);o+=`<line x1="${L}" x2="${L+pw}" y1="${Y}" y2="${Y}" stroke="var(--ink)" stroke-width=".8" stroke-dasharray="1 3"/><rect x="${L+pw+1}" y="${Y-10}" width="${Rm-2}" height="20" rx="3" fill="var(--ink)"/><text x="${L+pw+5}" y="${Y+4}" style="fill:var(--bg);font-weight:600">${f2(S.spot)}</text>`}
- s.innerHTML=o}
-function drawEq(){const s=$('eq'),W=s.clientWidth,H=s.clientHeight;if(!W||!H)return;
+let CH=null,EQ=null;
+const tm=m=>Date.UTC(2020,0,1)/1000+(M.base+m)*60;            // session minute -> wall clock
+function drawChart(){
+ if(!CH)CH=OC.chart($('ch'),{intraday:true,fmt:f2,bars:120});
+ const all=S.cur?(S.candles||[]).concat([S.cur]):(S.candles||[]).slice();
+ if(!all.length){CH.empty(S.booting?(IN?'Ranking the Nifty 500 and loading candles (a few minutes)':'Loading the US universe'):'Waiting for the session to open');return}
+ const T=i=>{const c=all[Math.min(Math.max(i,0),all.length-1)];return tm(c&&c.m!=null?c.m:i)};
+ const ln=(k,name,color,dash)=>({id:k,name,color,dash,width:dash?1.5:2,data:all.map((c,i)=>({time:T(i),value:c[k]||null}))});
+ const mk=[],sg=[],info=new Map(),add=(t,x)=>info.set(t,(info.get(t)?info.get(t)+'<br>':'')+x);
+ if(S.today!==false)(S.trades||[]).forEach(t=>{if(t.sym!==S.sel)return;const win=t.net>=0,lg=t.side==='long',a=T(t.ei),b=T(t.xi);
+  mk.push({time:a,position:lg?'belowBar':'aboveBar',shape:lg?'arrowUp':'arrowDown',color:lg?'g':'r',text:lg?'Long':'Short'});
+  mk.push({time:b,position:'inBar',shape:'circle',color:win?'gt':'r',text:usd(t.net)});
+  sg.push({a:{time:a,value:t.entry},b:{time:b,value:t.exit},color:win?'gt':'r'});
+  add(a,`<b>${lg?'Long':'Short'} entry</b> at ${f2(t.entry)}`);add(b,`<b>Exit</b> at ${f2(t.exit)}: <b class="${cls(t.net)}">${usd(t.net)}</b>${t.out?' <span class="m">'+esc(t.out)+'</span>':''}`)});
+ const p=S.pos;if(p){const a=T(p.ei),lg=p.side==='long';mk.push({time:a,position:lg?'belowBar':'aboveBar',shape:lg?'arrowUp':'arrowDown',color:'ink',text:'Open'});
+  if(S.spot!=null)sg.push({a:{time:a,value:p.entry},b:{time:T(all.length-1),value:S.spot},color:'ink'});add(a,`<b>Open ${lg?'long':'short'}</b> from ${f2(p.entry)}`)}
+ CH.set({key:S.sel,candles:all.map((c,i)=>({time:T(i),open:c.o,high:c.h,low:c.l,close:c.c})),lines:[ln('vw','VWAP','mu',1),ln('e21','EMA 21','e21'),ln('e9','EMA 9','e9')],markers:mk,segs:sg,info:k=>info.get(k)})}
+function drawEq(){
  const pts=[0];(S.trades||[]).forEach(t=>pts.push(pts[pts.length-1]+t.net));
  $('eqN').textContent=pts.length>1?`Cumulative net after each of ${pts.length-1} trades, ending at ${usd(pts[pts.length-1])}`:'Fills in as trades close.';
- if(pts.length<2){s.innerHTML='';return}
- const L=8,R=70,T=12,B=12,mx=Math.max(...pts,0),mn=Math.min(...pts,0),rg=(mx-mn)||1,X=i=>L+i/(pts.length-1)*(W-L-R),Yv=v=>T+(mx-v)/rg*(H-T-B),last=pts[pts.length-1],col=last>=0?'var(--g)':'var(--r)';
- s.innerHTML=`<line x1="${L}" x2="${W-R}" y1="${Yv(0)}" y2="${Yv(0)}" stroke="var(--mu)" stroke-dasharray="3 3"/><text x="${W-R+6}" y="${Yv(0)+4}">$0</text><polyline points="${pts.map((v,i)=>X(i).toFixed(1)+','+Yv(v).toFixed(1)).join(' ')}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round"/>${pts.map((v,i)=>i?`<circle cx="${X(i)}" cy="${Yv(v)}" r="3" fill="${col}"/>`:'').join('')}<text x="${W-R+6}" y="${Yv(last)+4}" style="fill:var(--ink);font-weight:600">${usd(last)}</text>`}
+ if(!EQ)EQ=OC.chart($('eq'),{kind:'line',fit:true,fmt:v=>usd(v),xfmt:t=>'#'+Math.round((t-946684800)/86400)});
+ if(pts.length<2){EQ.empty('No closed trades yet');return}
+ const tt=i=>946684800+i*86400,last=pts[pts.length-1];
+ EQ.set({key:'eq',lines:[{id:'eq',name:'Net',color:last>=0?'g':'r',width:2.5,data:pts.map((v,i)=>({time:tt(i),value:v}))},{id:'z',legend:false,last:false,marker:false,color:'mu',dash:1,width:1,data:pts.map((v,i)=>({time:tt(i),value:0}))}],
+  info:k=>{const i=Math.round((k-946684800)/86400),t=(S.trades||[])[i-1];return t?`${esc(t.sym)} ${t.side||''}: <b class="${cls(t.net)}">${usd(t.net)}</b>`:''}})}
 function paint(){pend=false;if(!S)return;kpis();posCard();readCard();drawChart();watch();if(dT){blotter();drawEq();dT=false}if(dL){logList();dL=false}}
 const req=()=>{if(!pend){pend=true;requestAnimationFrame(paint)}};
 const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).catch(()=>{});
@@ -331,7 +332,7 @@ $('run').addEventListener('click',()=>{if(S.run!==false&&!confirm('Switch paper 
 $('cp').addEventListener('click',async()=>{const q=v=>`"${String(v).replace(/"/g,'""')}"`;
  const csv=['n,stock,side,in,out,qty,entry,exit,per_share,fees,net,entry_rationale,exit_reason'].concat((S.trades||[]).map(t=>[t.n,t.sym,t.side,t.tin,t.tout,t.qty,t.entry.toFixed(2),t.exit.toFixed(2),t.pts.toFixed(2),t.chg.toFixed(2),t.net.toFixed(2),q(t.why),q(t.out)].join(','))).join('\n');
  try{await navigator.clipboard.writeText(csv);$('cpS').textContent=`Copied ${(S.trades||[]).length} rows`}catch(e){$('cpS').textContent='Clipboard blocked by the browser'}});
-new ResizeObserver(()=>S&&drawChart()).observe($('ch'));new ResizeObserver(()=>S&&drawEq()).observe($('eq'));
+
 function open(){lws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+M.ws+'?sel='+encodeURIComponent(SEL));
  lws.onmessage=ev=>{let d;try{d=JSON.parse(ev.data)}catch(e){return}
   const nt=(d.trades||[]).length!==(S?.trades?.length??-1),nl=(d.log[0]?.t+d.log[0]?.m)!==(S?.log?.[0]?.t+S?.log?.[0]?.m),ns=d.sel!==S?.sel;

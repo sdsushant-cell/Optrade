@@ -515,8 +515,9 @@ class Scanner:
             c = self.charts.get(sym)
             if not c:
                 return None
-            first = c["bars"][0][0]
-            return {**c, "trades": [t for t in self.trades if t["sym"] == sym and t["exit_date"] >= first],
+            full = self.bars.get(sym) or c["bars"]         # whole history: the page zooms; indicators are drawn there
+            first = full[0][0]
+            return {"sym": c["sym"], "name": c["name"], "bars": full, "trades": [t for t in self.trades if t["sym"] == sym and t["exit_date"] >= first],
                     "active": next((a for a in self.result.get("active", []) if a["sym"] == sym), None),
                     "signal": next((s for s in self.result.get("signals", []) if s["sym"] == sym), None)}
 
