@@ -115,9 +115,12 @@ def confirm(rows: list[list], d: str, ratio: float, tol: float = 0.12) -> tuple[
     return (best[0], best[1]) if best else None
 
 
-def detect(rows: list[list]) -> list[dict]:
+def detect(rows: list[list], noisy: frozenset | set = frozenset()) -> list[dict]:
     """Split-sized overnight drops in prices that the price itself does not undo: a gap of 1.45x or more (a fall of at least
-    31%) within 3% of a usual ratio, with the close staying near the new level and no bounce back over the next 5 days."""
+    31%) within 3% of a usual ratio, with the close staying near the new level and no bounce back over the next 5 days.
+    Smaller gaps (a possible small bonus) are left out on noisy days (a market-wide fall, or several stocks gapping down the
+    same day) and when another big gap down sits within 3 sessions (a run of lower circuits, not a bonus).
+    Nothing official backs these, so they may as well be demergers: prices are adjusted, share counts are not."""
     out = []
     for i in range(1, len(rows)):
         pc, o, c = rows[i - 1][4], rows[i][1], rows[i][4]
@@ -131,8 +134,14 @@ def detect(rows: list[list]) -> list[dict]:
         nxt = [x[4] for x in rows[i + 1:i + 6]]
         if nxt and max(nxt) > pc / r * (1.35 if sure else 1.12):
             continue
-        out.append({"date": rows[i][0][:10], "ratio": r, "gap": round(g, 4), "source": "detected", "status": "applied" if sure else "possible",
-                    "note": f"price gap {g:.3f}x on the day, matching {ratio_label(r)}" + ("" if sure else
+        d = rows[i][0][:10]
+        if not sure:
+            near = [rows[k - 1][4] / rows[k][1] for k in range(max(1, i - 3), min(len(rows), i + 4)) if k != i and rows[k][1] > 0]
+            if d in noisy or any(x >= 1.12 for x in near):
+                continue
+        out.append({"date": d, "ratio": r, "gap": round(g, 4), "source": "detected", "status": "applied" if sure else "possible",
+                    "note": f"price gap {g:.3f}x on the day, matching {ratio_label(r)}" + ("; no official record, so this may be a split, "
+                            "a bonus or a demerger: earlier prices are adjusted, share counts are not changed" if sure else
                             "; a small bonus looks like a 20-25% fall, so this is not applied unless you check it (e.g. on the NSE site) and press Apply")})
     return out
 
@@ -192,7 +201,8 @@ def parse_upstox(data) -> list[dict]:
 SRC_NAME = {"upstox": "Upstox", "yahoo": "Yahoo"}
 
 
-def resolve(rows: list[list], official: list[dict] | None, old: list[dict], src: str = "upstox") -> list[dict]:
+def resolve(rows: list[list], official: list[dict] | None, old: list[dict], src: str = "upstox",
+            noisy: frozenset | set = frozenset()) -> list[dict]:
     """This stock's events. Listed ones (Upstox, earlier Yahoo) are applied only where our own prices show the matching
     overnight gap within 4 sessions (moved to that day); one not yet reached is kept as upcoming. Clear split-sized gaps
     nobody lists are added from the prices. official=None re-checks only what is stored; a fresh list is merged with the
@@ -230,7 +240,7 @@ def resolve(rows: list[list], official: list[dict] | None, old: list[dict], src:
             out.append({"date": d, "ratio": e["ratios"][0], "gap": None, "source": e["src"], "status": "unconfirmed", "alt": alt,
                         "note": f"{who}: {what} (ex-date {d}); not applied: {why}"})
     near = {dt.date.fromisoformat(e["date"]) for e in out} | {dt.date.fromisoformat(e["alt"]["date"]) for e in out}
-    for e in detect(rows):
+    for e in detect(rows, noisy):
         x = dt.date.fromisoformat(e["date"])
         if any(abs((x - y).days) <= 7 for y in near):
             continue
@@ -364,17 +374,31 @@ class Store:
         return [[t_str(t, interval), o / SCALE, h / SCALE, l / SCALE, c / SCALE, v] for t, o, h, l, c, v in cur]
 
     # ---------- splits and bonus issues ----------
-    def applied(self, market: str, sym: str) -> list[tuple]:
-        """[(ex-date, ratio)] in force for this stock, newest first."""
+    def applied(self, market: str, sym: str, shares: bool = False) -> list[tuple]:
+        """[(ex-date, ratio)] in force for this stock, newest first. shares=True: only those that change the number of shares
+        held (listed by Upstox or applied by the user), not price gaps found without an official record (maybe demergers)."""
         sid = self.sid(market, sym, create=False)
         if sid is None:
             return []
         if sid not in self.acts:
             with self.lock:
-                cur = self.db.execute("SELECT d, ratio FROM actions WHERE sid=? AND (user='apply' OR (user IS NULL AND status='applied')) "
+                cur = self.db.execute("SELECT d, ratio, source, user FROM actions WHERE sid=? AND (user='apply' OR (user IS NULL AND status='applied')) "
                                       "ORDER BY d DESC", (sid,)).fetchall()
-            self.acts[sid] = [(d, r) for d, r in cur]
-        return self.acts[sid]
+            self.acts[sid] = [(d, r, src != "detected" or user == "apply") for d, r, src, user in cur]
+        return [(d, r) for d, r, sh in self.acts[sid] if sh or not shares]
+
+    def noisy_days(self, market: str = "nse") -> set:
+        """Days when an overnight fall of 15% or more is no sign of a bonus: three or more stocks gapped down that much, or
+        the Nifty closed 2.5% or more lower."""
+        idx = tuple(NSE_INDEX_SYMS)
+        q = ("SELECT t FROM (SELECT c.t, c.o, LAG(c.c) OVER (PARTITION BY c.sid ORDER BY c.t) pc FROM candles c JOIN symbols s ON s.id=c.sid "
+             f"WHERE c.iv=0 AND s.market=? AND s.sym NOT IN ({','.join('?' * len(idx))})) WHERE o>0 AND pc>=1.15*o GROUP BY t HAVING COUNT(*)>=3")
+        with self.lock:
+            cur = self.db.execute(q, (market, *idx)).fetchall()
+        out = {t_str(t, "day")[:10] for (t,) in cur}
+        n = self._rows(market, "day", "NIFTY")
+        out |= {b[0][:10] for a, b in zip(n, n[1:]) if a[4] > 0 and b[4] / a[4] <= 0.975}
+        return out
 
     def actions(self, market: str = "nse", sym: str | None = None) -> list[dict]:
         q = ("SELECT s.sym, s.name, a.d, a.ratio, a.source, a.status, a.gap, a.note, a.user, a.found, a.alt FROM actions a JOIN symbols s ON s.id=a.sid "
@@ -392,8 +416,10 @@ class Store:
                 alt = json.loads(alt) if alt else None
             except ValueError:
                 alt = None
-            out.append({"sym": sy, "name": nm, "date": d, "ratio": r, "label": ratio_label(r), "source": src, "status": stt, "gap": gap,
-                        "note": note, "user": user, "applied": on, "found": found, "alt": alt, "kind": (alt or {}).get("kind")})
+            sh = src != "detected" or user == "apply"
+            out.append({"sym": sy, "name": nm, "date": d, "ratio": r, "label": ratio_label(r) if sh else f"price ÷{r:.2f}", "source": src,
+                        "status": stt, "gap": gap, "note": note, "user": user, "applied": on, "found": found, "alt": alt,
+                        "kind": (alt or {}).get("kind") or ("adjustment" if not sh else None), "shares": sh})
         return out
 
     def set_actions(self, market: str, sym: str, events: list[dict]):
@@ -530,6 +556,7 @@ class Downloader:
         if self.ajob.get("state") == "running":
             self.ajob["state"] = "paused"
         self.athread = None
+        self.noisy: set = set()
         self.astop = threading.Event()
         self.job = self._load_job()
         if self.job.get("state") == "running":
@@ -598,11 +625,18 @@ class Downloader:
 
     # ---------- splits and bonus issues ----------
     ACT_EVERY_DAYS = 7
+    ACT_RULES = 2
 
     def _tick_actions(self, now: dt.datetime):
         """Once a week, on a weekday evening after the day's NSE update, ask Upstox for every stock's splits and bonus issues
         (one request a stock, paced like the downloads); a sweep cut off by a logout continues after the next login."""
         a = self.ajob
+        if a.get("rules") != self.ACT_RULES and not (self.athread and self.athread.is_alive()) and a.get("state") != "running":
+            a["rules"] = self.ACT_RULES                # the detection rules changed: re-check the stored prices once (no requests)
+            self._save_ajob()
+            self.athread = threading.Thread(target=self.detect_all, name="split-recheck", daemon=True)
+            self.athread.start()
+            return
         if not self.rest or now.weekday() >= 5 or now.strftime("%H:%M") < self.cfg["time"] or (self.athread and self.athread.is_alive()) \
                 or (self.thread and self.thread.is_alive()):
             return
@@ -696,6 +730,7 @@ class Downloader:
         j = self.ajob
         try:
             syms, isin = j["syms"], self.isins()
+            self._noisy()
             while j["i"] < len(syms):
                 if self.astop.is_set():
                     return
@@ -735,10 +770,17 @@ class Downloader:
 
     def refresh_actions(self, sym: str, official: list[dict] | None = None):
         rows = self.store.rows("nse", "day", sym)
-        self.store.set_actions("nse", sym, resolve(rows, official, self.store.actions("nse", sym), "upstox"))
+        self.store.set_actions("nse", sym, resolve(rows, official, self.store.actions("nse", sym), "upstox", self.noisy))
+
+    def _noisy(self):
+        try:
+            self.noisy = self.store.noisy_days("nse")
+        except Exception:
+            log.exception("noisy days")
 
     def detect_all(self):
         """After each daily update: look for new split-sized gaps in every stock (no requests)."""
+        self._noisy()
         for sym in self.nse_stocks():
             try:
                 self.refresh_actions(sym)

@@ -507,7 +507,7 @@ class Scanner:
             risk_on = bool(reg.iloc[last])
             live = now.weekday() < 5 and asof == now.date().isoformat() and now.hour * 60 + now.minute < 15 * 60 + 30
             if self.hist and self.book.s:
-                self.book.splits({k: self.hist.applied("nse", k) for k in self.book.s.get("hold", {})})
+                self.book.splits({k: self.hist.applied("nse", k, shares=True) for k in self.book.s.get("hold", {})})
             if asof == now.date().isoformat() and not live and self.book.due(asof) and len(close) > 260:
                 self.book.rebalance(asof, prices, [s for s, _ in rank], risk_on,
                                     f"Top {mom.TOP} by 12-1 momentum" if risk_on else "Nifty 50 below its 200-day average: all cash")
