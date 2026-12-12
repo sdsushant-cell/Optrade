@@ -154,6 +154,7 @@ details.about p{margin:6px 0 0;max-width:80em}
  <div class="sec"><h2>Daily update</h2><span class="note" id="eodN"></span></div>
  <div class="ctlrow">
   <label><input type="checkbox" id="eodOn">Update every weekday at</label><label><span class="vh">Time (IST)</span><input type="time" id="eodT" value="18:30" style="min-height:40px;border:1px solid var(--rule);border-radius:6px;padding:4px 8px;background:var(--bg);color:var(--ink)"> IST</label>
+  <label><input type="checkbox" id="eodAll">Also every other NSE equity (daily candles only, about 1 request a stock)</label>
   <label><input type="checkbox" id="eodUs">Also US stocks</label>
   <button type="button" class="bt" id="eodSave">Save</button><span class="note" id="eodS" style="margin:0"></span>
  </div>
@@ -218,11 +219,11 @@ async function load(){
   <p class="note" style="margin:0">Started ${esc(j.started)}. ${esc(j.note||'')}</p>${(j.errors||[]).length?`<details><summary class="note">${j.errors.length} problem${j.errors.length>1?'s':''}</summary><ul class="errs">${j.errors.slice().reverse().map(e=>'<li>'+esc(e)+'</li>').join('')}</ul></details>`:''}`:'';
  $('disk').textContent=D.disk?`history.db ${mb(D.disk.history)}; ${mb(D.disk.free)} free of ${mb(D.disk.total)}`:'';
  $('cov').innerHTML=cv.length?cv.map(x=>`<tr><td>${MK[x.market]}</td><td>${IV[x.interval]||x.interval}</td><td class="n">${num(x.files)}</td><td class="n">${num(x.rows)}</td><td class="nw">${esc(x.from.slice(0,10))}</td><td class="nw">${esc(x.to.slice(0,16))}</td><td><a href="/api/data/zip?market=${x.market}&interval=${x.interval}" download>All as zip</a></td></tr>`).join(''):'<tr><td colspan="7" class="empty">Nothing downloaded yet.</td></tr>';
- const e=D.eod||{};if(!EODSET){$('eodOn').checked=!!e.eod;$('eodT').value=e.time||'18:30';$('eodUs').checked=!!e.us;EODSET=true}
- const L=e.last||{},ls=m=>L[m]?`${MK[m]} ${esc(L[m].date)}: ${esc(L[m].state)}, ${num(L[m].rows)} new candles${L[m].note?' ('+esc(L[m].note)+')':''}`:'';
- $('eodN').innerHTML=['nse','us'].map(ls).filter(Boolean).join(' · ')||'Not run yet';
+ const e=D.eod||{};if(!EODSET){$('eodOn').checked=!!e.eod;$('eodT').value=e.time||'18:30';$('eodUs').checked=!!e.us;$('eodAll').checked=e.all_day!==false;EODSET=true}
+ const L=e.last||{},ls=m=>L[m]?`${m==='nse_all'?'Other NSE equities (daily)':m==='nse'?'NSE Nifty 500':MK[m]} ${esc(L[m].date)}: ${esc(L[m].state)}, ${num(L[m].rows)} new candles${L[m].note?' ('+esc(L[m].note)+')':''}`:'';
+ $('eodN').innerHTML=['nse','nse_all','us'].map(ls).filter(Boolean).join(' · ')||'Not run yet';
  hint()}
-$('eodSave').addEventListener('click',async()=>{const r=await fetch('/api/data/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eod:$('eodOn').checked,time:$('eodT').value,us:$('eodUs').checked})});const j=await r.json().catch(()=>({}));$('eodS').textContent=r.ok?'Saved.':(j.error||'Could not save');EODSET=false;load()});
+$('eodSave').addEventListener('click',async()=>{const r=await fetch('/api/data/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eod:$('eodOn').checked,time:$('eodT').value,us:$('eodUs').checked,all_day:$('eodAll').checked})});const j=await r.json().catch(()=>({}));$('eodS').textContent=r.ok?'Saved.':(j.error||'Could not save');EODSET=false;load()});
 $('chk').addEventListener('click',async()=>{$('chkN').textContent='Checking…';try{const j=await (await fetch('/api/data/check')).json();$('chkN').textContent=j.integrity==='ok'&&!j.bad_candles&&!j.coverage_mismatch?'All good: no corruption, no bad candles, no duplicates (each stock, interval and time is stored once).':`Integrity: ${j.integrity}; bad candles: ${j.bad_candles}; count mismatches: ${j.coverage_mismatch}`}catch(e){$('chkN').textContent='Check failed'}});
 $('xGo').addEventListener('click',()=>{const m=$('xM').value,i=$('xI').value,a=$('xA').value,b=$('xB').value,st=$('xS').value.split(/[\s,;]+/).map(x=>x.trim().toUpperCase()).filter(Boolean);
  if(a&&b&&a>b){$('xN').textContent='"From" is after "To".';return}

@@ -548,7 +548,7 @@ class Downloader:
         self.stop_flag = threading.Event()
         self.gap = 0.9                            # seconds between Upstox requests (Upstox allows about 2,000 per 30 min); grows on 429
         self.spath = store.root / "history_settings.json"
-        self.cfg = {"eod": True, "time": "18:30", "us": True, "last": {}}
+        self.cfg = {"eod": True, "time": "18:30", "us": True, "all_day": True, "last": {}}
         try:
             self.cfg.update(json.loads(self.spath.read_text()) if self.spath.exists() else {})
         except ValueError:
@@ -587,7 +587,8 @@ class Downloader:
             assert 0 <= hh < 24 and 0 <= mm < 60
         except Exception:
             raise ValueError("time must be HH:MM")
-        self.cfg.update({"eod": bool(body.get("eod", self.cfg["eod"])), "time": f"{hh:02d}:{mm:02d}", "us": bool(body.get("us", self.cfg["us"]))})
+        self.cfg.update({"eod": bool(body.get("eod", self.cfg["eod"])), "time": f"{hh:02d}:{mm:02d}", "us": bool(body.get("us", self.cfg["us"])),
+                         "all_day": bool(body.get("all_day", self.cfg.get("all_day", True)))})
         self._save_cfg()
         return self.cfg
 
@@ -620,12 +621,22 @@ class Downloader:
         if self.thread and self.thread.is_alive():
             return
         today = now.date().isoformat()
-        for market in ("nse", "us") if c["us"] else ("nse",):
-            if (c["last"].get(market) or {}).get("date") == today:
+        slots = ["nse"] + (["nse_all"] if c.get("all_day", True) and "all" in self.nse_universes else []) + (["us"] if c["us"] else [])
+        for slot in slots:
+            if (c["last"].get(slot) or {}).get("date") == today:
                 continue
+            market = "us" if slot == "us" else "nse"
             if market == "nse" and not self.rest:
                 return                                          # needs today's Upstox login
-            self.start(market, "nifty500", ["day", "60m", "15m"], kind="eod")
+            if slot == "nse_all":
+                # every other NSE equity, daily candles only (the Nifty 500 was just brought up to date with all candle sizes)
+                n500 = {u["sym"] for u in self.nse_universes["nifty500"]()}
+                rest = [u for u in self.nse_universes["all"]() if u["sym"] not in n500]
+                if not rest:
+                    raise Busy("The NSE equity list is not available yet")
+                self.start("nse", "all", ["day"], kind="eod", syms=rest, slot=slot)
+            else:
+                self.start(market, "nifty500", ["day", "60m", "15m"], kind="eod", slot=slot)
             return
 
     # ---------- splits and bonus issues ----------
@@ -803,7 +814,8 @@ class Downloader:
         if self.job.get("state") == "waiting" and self.job.get("market") == "us":
             self._spawn()
 
-    def start(self, market: str, universe: str, intervals: list[str], kind: str = "manual") -> dict:
+    def start(self, market: str, universe: str, intervals: list[str], kind: str = "manual", syms: list | None = None,
+              slot: str | None = None) -> dict:
         if self.thread and self.thread.is_alive():
             raise Busy("A download is already running; stop it first")
         if market not in MARKETS:
@@ -816,7 +828,7 @@ class Downloader:
                 raise Busy("Log in to Upstox first (the NSE download uses the Upstox API)")
             if universe not in self.nse_universes:
                 raise ValueError(f"universe must be one of {', '.join(self.nse_universes)}")
-            syms = self.nse_universes[universe]()
+            syms = syms or self.nse_universes[universe]()
         else:
             syms = self.us_universe()
         if not syms:
@@ -829,6 +841,7 @@ class Downloader:
             self._spawn()
             return self.status()
         self.job = {"market": market, "universe": universe, "intervals": ivs, "syms": syms, "i": 0, "state": "running", "kind": kind,
+                    "slot": slot or market,
                     "started": dt.datetime.now(IST).strftime("%Y-%m-%d %H:%M"), "requests": 0, "rows": 0, "errors": [], "note": "",
                     "current": "", "eta_min": None}
         self._save_job()
@@ -913,7 +926,7 @@ class Downloader:
                     log.exception("split check")
             if j.get("kind") == "eod" and j["state"] in ("done", "stopped", "failed"):
                 # one attempt a day: a refusal (Yahoo) or failure is recorded and retried tomorrow, not every minute
-                self.cfg["last"][j["market"]] = {"date": j.get("started", "")[:10], "state": j["state"], "rows": j.get("rows", 0),
+                self.cfg["last"][j.get("slot") or j["market"]] = {"date": j.get("started", "")[:10], "state": j["state"], "rows": j.get("rows", 0),
                                                  "at": dt.datetime.now(IST).strftime("%Y-%m-%d %H:%M"), "note": j.get("note", "")[:200]}
                 self._save_cfg()
             self.store.save_index()
