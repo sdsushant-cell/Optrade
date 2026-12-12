@@ -293,18 +293,108 @@ def exits(sent: str, spec: dict, notes: list[str]) -> str:
     return sent
 
 
+# ---------- rank-and-hold rotation ----------
+_N = r"(\d+|one|two|three|four|five|six|seven|eight|nine|ten|a)"
+_UNIT = r"(day|week|month|session|trading day)s?"
+SIZE = r"market[- ]?cap(?:itali[sz]ation)?|mcap|m-cap|size|biggest|largest|large ?caps?"
+
+
+def _num(w: str) -> int:
+    return 1 if w == "a" else WORDNUM.get(w) or int(w)
+
+
+def rotation(raw: str, notes: list[str]):
+    """Find "top N by X", "every week" and "hold for N weeks". Returns (text left for the entry rules, rotate, bars) or None."""
+    t = re.sub(r"\s+", " ", " " + raw.lower().replace("&", " and ").replace("’", "'") + " ")
+    top = re.search(r"\b(?:buy |pick |hold |own |select |choose )?(?:the )?(top|best|bottom|lowest) " + _N + r" (?:\w+ ){0,2}?"
+                    r"(?:stocks?|shares?|names?|companies)?\s*(?:(?:by|on|in|with(?: the)?(?: highest| biggest| largest| most| best)?|ranked by|based on) )?"
+                    r"((?:" + SIZE + r")|(?:\d+[- ]?(?:day|week|month)s? )?(?:returns?|momentum|performance|gains?|roc)|turnover|traded value|value traded|"
+                    r"liquidity|volume|rsi)?", t)
+    every = re.search(r"\b(?:do (?:this|it) |repeat(?: this)? |rebalanc\w* |rotat\w* |review\w* )?(?:for )?(?:every|each|once a) (?:(\d+|two|three|four|six) )?" + _UNIT, t) \
+        or re.search(r"\b(daily|weekly|fortnightly|monthly)\b(?: rebalanc\w*| rotation)?", t)
+    if not top or not (every or re.search(r"\bhold\b", t)):
+        return None
+    hold = re.search(r"\b(?:and )?hold(?:ing)?(?: (?:it|them|those|these|the position))?(?: for| up to| over)* " + _N + " " + _UNIT, t)
+    unit, n_every = None, None
+    if every:
+        g = every.groups()
+        if len(g) == 2 and g[1]:
+            unit, n_every = g[1], _num(g[0]) if g[0] else 1
+        else:
+            w = g[0]
+            unit, n_every = {"daily": ("day", 1), "weekly": ("week", 1), "fortnightly": ("week", 2), "monthly": ("month", 1)}[w]
+    if hold:
+        hn, hu = _num(hold.group(1)), hold.group(2)
+        if unit is None:
+            unit, n_every = hu, hn
+        elif hu != unit or hn != n_every:
+            notes.append(f"The holding period ({hn} {hu}) and the rebalance ({n_every} {unit}) differ; positions are reviewed every {n_every} {unit}.")
+    unit = {"session": "day", "trading day": "day"}.get(unit, unit or "day")
+    bars = None if unit == "day" else unit
+    ctl = {"week": 13, "month": 3}.get(unit, 63)
+    word = (top.group(3) or "").strip() or ("size" if re.search(r"\b(?:" + SIZE + r")\b", top.group(0)) else "")
+    if not word or re.fullmatch(SIZE, word):
+        rank = {"ind": "turnover", "n": ctl}
+        notes.append(("Market cap is not in the price data, so size is measured by average traded value (close x volume) over "
+                      if word else "No ranking was given; stocks are ranked by average traded value over ")
+                     + f"the last {ctl} {unit}s. The large caps come out on top, but the order is not exactly by market cap; "
+                     "for an exact list, pick My list and type the stocks.")
+    elif word in ("turnover", "traded value", "value traded", "liquidity"):
+        rank = {"ind": "turnover", "n": ctl}
+    elif word == "volume":
+        rank = {"ind": "avg_volume", "n": ctl}
+    elif word == "rsi":
+        rank = {"ind": "rsi", "n": 14}
+    else:
+        m = re.match(r"(\d+)[- ]?(day|week|month)", word)
+        k = int(m.group(1)) if m else ctl
+        if m and m.group(2) != unit:
+            k = max(1, round(k * {"day": 1, "week": 5, "month": 21}[m.group(2)] / {"day": 1, "week": 5, "month": 21}[unit]))
+        rank = {"ind": "roc", "n": k}
+    rot = {"every": n_every, "top": _num(top.group(2)), "rank": rank, "order": "asc" if top.group(1) in ("bottom", "lowest") else "desc"}
+    # what is left is the filter (e.g. "crossed above 20 week sma")
+    rest = t
+    for m in sorted([x for x in (top, every, hold) if x], key=lambda x: -x.start()):
+        rest = rest[:m.start()] + (" when close " if m is top else " ") + rest[m.end():]
+    rest = re.sub(r"\b(?:rebalanc\w*|rotat\w*)\b", " ", rest)
+    rest = re.sub(r"\bwhen close\s+(?:(?:that|which|who|whose|where|when|if|and|stocks?|shares?|are|is|trading|currently)\s+)*(?=(?:has |have |just |recently )?(?:cross|clos|trad|break|mov|ris|go|is |are |above|below|over|under|gt|lt))",
+                  "when close ", rest)
+    rest = re.sub(r"\bwhen close\s+(?=$|[.,;]|\band\b\s*(?:$|[.,;]))", " ", rest)
+    rest = re.sub(r"\b(?:and|do this|do it|for|,)\s*(?=[.;]|$)", " ", rest)
+    if bars:
+        per = {"week": 5, "month": 21}[bars]
+        if re.search(r"\b\d+[- ]?(?:days?|sessions?|dmas?)\b", rest):
+            rest = re.sub(r"\b(\d+)[- ]?(days?|sessions?|dmas?)\b",
+                          lambda m: f"{max(1, round(int(m.group(1)) / per))}-{bars} {'sma' if m.group(2).startswith('dma') else ''}", rest)
+            notes.append(f"Day periods were converted to {bars}ly candles ({per} sessions = 1 {bars}).")
+        rest = re.sub(r"\b52[- ]?weeks?\b", "52 day" if bars == "week" else "12 day", rest)
+        rest = re.sub(r"\b(\d+)[- ]?" + bars + r"s?\b", r"\1 day", rest)
+        other = "month" if bars == "week" else "week"
+        if re.search(r"\b\d+[- ]?" + other + r"s?\b", rest):
+            mult = 4.33 if bars == "week" else 1 / 4.33
+            rest = re.sub(r"\b(\d+)[- ]?" + other + r"s?\b", lambda m: f"{max(1, round(int(m.group(1)) * mult))} day", rest)
+            notes.append(f"Periods in {other}s were converted to {bars}ly candles.")
+    return rest, rot, bars
+
+
 # ---------- top level ----------
 def parse(text: str) -> dict:
     raw = text.strip()
     if len(raw) < 6:
         raise SpecError("Describe the setup in a sentence or two")
-    t = normalise(raw)
+    notes: list[str] = []
+    rot = rotation(raw, notes)
+    bars = None
+    if rot:
+        raw, rot, bars = rot
+        raw = raw.strip(" .,;")
+    t = normalise(raw) if raw else ""
     t = re.sub(r"\bbetween " + NUM + r" and " + NUM, r"between \1 to \2", t)
     spec = {"name": "", "summary": "", "entry_all": [], "entry_any": [], "exit_any": [], "stop": {"type": "none", "value": None},
-            "target": {"type": "none", "value": None}, "trail_pct": None, "breakeven_atr": None, "max_days": None, "unsupported": ""}
-    notes: list[str] = []
+            "target": {"type": "none", "value": None}, "trail_pct": None, "breakeven_atr": None, "max_days": None, "unsupported": "",
+            "rotate": rot, "bars": bars}
     unread: list[str] = []
-    for sent in re.split(r"\.(?!\d)|[;\n]+|\bthen\b", t):
+    for sent in (re.split(r"\.(?!\d)|[;\n]+|\bthen\b", t) if t else []):
         sent = exits(" " + sent + " ", spec, notes).strip(" ,")
         if not sent:
             continue
@@ -354,6 +444,27 @@ def parse(text: str) -> dict:
                 spec["entry_all"] += group[0]
             if not ok:
                 pass
+    if rot:
+        for k in ("stop", "target"):
+            if spec[k]["type"] != "none":
+                notes.append(f"The {k} is ignored in a rotation: positions are only changed at each rebalance.")
+                spec[k] = {"type": "none", "value": None}
+        spec["trail_pct"] = spec["breakeven_atr"] = spec["max_days"] = None
+        spec["exit_any"] = []
+        if any(c["op"].startswith("crosses") for c in spec["entry_all"] + spec["entry_any"]):
+            u = {"week": "week", "month": "month"}.get(bars, "candle")
+            notes.append(f"“Crossed above” is read literally: only stocks that crossed in that {u} qualify, so some {u}s may hold fewer stocks "
+                         f"(the rest stays in cash). Write “above” instead of “crossed above” to keep every stock trading above the line.")
+        if unread and not spec["entry_all"] and not spec["entry_any"]:
+            pass
+        spec["name"] = name_for(spec) if spec["entry_all"] or spec["entry_any"] else f"Top {rot['top']}"
+        spec["name"] = f"Top {rot['top']} rotation: {spec['name']}"[:60] if spec["entry_all"] or spec["entry_any"] else f"Top {rot['top']} rotation"
+        if unread:
+            notes.insert(0, "Not understood, left out: “" + "”, “".join(dict.fromkeys(unread)) + "”.")
+        spec["unsupported"] = " ".join(dict.fromkeys(notes))
+        s = validate(spec)
+        s["summary"] = describe(s)
+        return s
     if not spec["entry_all"] and not spec["entry_any"]:
         raise SpecError("Could not find an entry rule. Try phrasing like: “Buy when the 20 EMA crosses above the 50 EMA and RSI is above 50. "
                         "Stop 5%, target 12%.”" + (f" Not understood: “{'”, “'.join(unread[:4])}”." if unread else ""))

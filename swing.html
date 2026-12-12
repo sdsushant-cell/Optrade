@@ -207,7 +207,7 @@ details.about p{margin:6px 0 0;max-width:80em}
   <p style="margin:4px 0 0">Anything it can't read is listed as left out, never guessed; check the rules shown before trusting the backtest.</p>
  </details>
  <fieldset class="ctlrow" style="border:0;padding:0" aria-label="What to backtest on">
-  <label>Candles <select id="bTf"><option value="day">Daily</option><option value="60m">1 hour</option><option value="15m">15 minutes</option></select></label>
+  <label>Candles <select id="bTf"><option value="day">Daily</option><option value="week">Weekly</option><option value="month">Monthly</option><option value="60m">1 hour</option><option value="15m">15 minutes</option></select></label>
   <label>From <input type="date" id="bA"></label>
   <label>To <input type="date" id="bB"></label>
   <label>Stocks <select id="bU"><option value="">All Nifty 500</option><option value="ind">One industry</option><option value="list">My list</option></select></label>
@@ -222,10 +222,18 @@ details.about p{margin:6px 0 0;max-width:80em}
   <p class="note" id="rDesc"></p>
   <div class="warn" id="rUns" hidden></div>
   <div class="mk" id="rK"></div>
+  <div id="rP" hidden>
+   <h3 style="font-size:16px;margin-top:14px">Portfolio: growth of 1 rupee</h3>
+   <div class="mk" id="rPK"></div>
+   <svg id="rPC" role="img" aria-label="Growth of 1 rupee: the rotation backtest against the Nifty 50" style="display:block;width:100%;height:220px"></svg>
+   <p class="note" style="margin-top:4px"><span style="color:var(--g)">&#9644;</span> strategy &nbsp; <span style="color:var(--mu)">&#9644;</span> Nifty 50. <span id="rPN"></span></p>
+   <h3 style="font-size:16px;margin-top:10px">Recent rebalances</h3>
+   <div class="scroll" style="max-height:260px"><table><thead><tr><th class="nw">Date</th><th class="n">Held</th><th>Stocks</th></tr></thead><tbody id="rPR"></tbody></table></div>
+  </div>
   <div class="row" style="margin-top:0"><button type="button" class="bt pri" id="rSave">Save to the daily scan</button><span class="note" id="rSS" style="margin:0"></span></div>
   <div class="two" style="margin-top:16px">
    <div>
-    <h3 style="font-size:16px">Matches today</h3>
+    <h3 style="font-size:16px" id="rSigH">Matches today</h3>
     <div class="scroll" style="max-height:300px"><table><thead><tr><th>Stock</th><th class="n">Close</th><th class="n">Stop</th><th class="n">Target</th><th class="n">Qty</th><th>Why</th></tr></thead><tbody id="rSig"></tbody></table></div>
     <div class="flt" style="margin-top:16px"><h3 style="font-size:16px;margin-right:8px">Past trades</h3><label><input type="checkbox" id="rW" checked>Profitable only</label><span class="note" id="rTN" style="margin:0"></span></div>
     <div class="scroll tall"><table><thead><tr><th>Stock</th><th class="nw">Entry</th><th class="n">Entry</th><th class="nw">Exit</th><th class="n">Exit</th><th>Result</th><th class="n">Days</th><th class="n">Return</th><th class="n">P&amp;L</th></tr></thead><tbody id="rTr"></tbody></table></div>
@@ -272,7 +280,7 @@ const f2=x=>x==null?'–':Number(x).toLocaleString('en-IN',{minimumFractionDigit
 const pc=(x,d=1)=>x==null?'–':(x>0?'+':x<0?'−':'')+Math.abs(x).toFixed(d)+'%';
 const cls=x=>x>0?'up':x<0?'dn':'';
 const dfmt=d=>d?new Date(d.slice(0,10)+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'2-digit'})+(d.length>10?' '+d.slice(11,16):''):'–';
-const RES={target:'Target',target_gap:'Target (gap)',stop:'Stop',stop_gap:'Stop (gap)',breakeven:'Breakeven stop',breakeven_gap:'Breakeven (gap)',time:'Time exit',signal:'Exit rule',trail:'Trailing stop',other:'Other'};
+const RES={rebalance:"Rebalance",target:'Target',target_gap:'Target (gap)',stop:'Stop',stop_gap:'Stop (gap)',breakeven:'Breakeven stop',breakeven_gap:'Breakeven (gap)',time:'Time exit',signal:'Exit rule',trail:'Trailing stop',other:'Other'};
 let S={},T=[],SEL=localStorage.getItem('sw-sel')||'',shown=100,CAP=+localStorage.getItem('sw-cap')||100000,lastUp='';
 $('cap').value=CAP;
 $('cap').addEventListener('change',()=>{CAP=Math.max(1000,+$('cap').value||100000);localStorage.setItem('sw-cap',CAP);render();past()});
@@ -409,7 +417,7 @@ let H=[];
 async function bhist(){try{H=await (await fetch('/api/swing/backtests')).json()}catch(e){H=[]}hDraw()}
 function hDraw(){const q=$('hq').value.trim().toLowerCase(),so=$('hs').checked;
  const a=(Array.isArray(H)?H:[]).filter(h=>(!so||h.starred)&&(!q||[h.name,h.rules,h.tested_on,h.text].join(' ').toLowerCase().includes(q)));
- $('hN').textContent=`${a.length} of ${H.length||0}`;const TF={day:'daily','60m':'1 hour','15m':'15 min'};
+ $('hN').textContent=`${a.length} of ${H.length||0}`;const TF={day:'daily',week:'weekly',month:'monthly','60m':'1 hour','15m':'15 min'};
  $('hist').innerHTML=a.length?a.map(h=>`<tr><td><button type="button" class="hstar" data-id="${h.id}" data-on="${h.starred?1:0}" aria-pressed="${!!h.starred}" aria-label="Star run ${h.id}" title="${h.starred?'Starred: kept until deleted':'Star to keep'}">${h.starred?'★':'☆'}</button></td>
   <td class="nw">#${h.id}<br><span class="mu">${esc(h.at)}</span></td><td><b>${esc(h.name)}</b><br><span class="mu" style="font-size:12px">${esc((h.rules||'').slice(0,220))}${(h.rules||'').length>220?'…':''}</span></td>
   <td style="font-size:13px">${esc(h.tested_on||TF[h.tf]||'')}</td><td class="n">${h.n??0}</td><td class="n">${h.n?h.win_pct.toFixed(0)+'%':'–'}</td><td class="n ${cls(h.avg_ret)}">${h.n?pc(h.avg_ret,2):'–'}</td><td class="n">${h.pf?h.pf.toFixed(2):'–'}</td><td class="n">${h.avg_days!=null?h.avg_days.toFixed(1):'–'}</td>
@@ -434,7 +442,16 @@ function showR(){
  $('rSig').innerHTML=R.signals.length?R.signals.map(s=>`<tr ${row(s.sym)}><td class="sym">${esc(s.sym)}</td><td class="n">${f2(s.close)}</td><td class="n">${f2(s.stop)}</td><td class="n">${f2(s.tgt)}</td><td class="n">${Math.floor(CAP/s.close)}</td><td class="w">${esc(s.why)}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">No stock matches on the latest candle.</td></tr>';
  const lst=a=>a.length?'<dl class="rows">'+a.map(b=>`<dt>${esc(b.sym)} <span class="mu">${b.n} trades, ${b.win_pct.toFixed(0)}% won</span></dt><dd class="${cls(b.avg_ret)}">${pc(b.avg_ret)}</dd>`).join('')+'</dl>':'<p class="note">Not enough trades per stock.</p>';
  $('rBest').innerHTML=lst(R.best||[]);$('rWorst').innerHTML=lst(R.worst||[]);rTrades();
+ const P=R.portfolio;$('rP').hidden=!P;$('rSave').hidden=!!(P||sp.bars);$('rSigH').textContent=P?'Picks on the latest candle':'Matches today';
+ if(P){const bb=P.bench||{},sh=v=>v==null?'–':v.toFixed(2);
+  $('rPK').innerHTML=[[pc(P.cagr_pct),'a year (Nifty '+pc(bb.cagr_pct)+')',cls(P.cagr_pct)],[pc(P.maxdd_pct,0),'worst drop (Nifty '+pc(bb.maxdd_pct,0)+')','dn'],[sh(P.sharpe),'Sharpe (Nifty '+sh(bb.sharpe)+')'],[pc(P.total_pct,0),'total over '+P.years+' years',cls(P.total_pct)],[P.top,'stocks at most'],['every '+(P.every>1?P.every+' ':'')+(R.unit||'candles').replace(/s$/,'')+(P.every>1?'s':''),'rebalance']].map(([v,k,c])=>`<div><b class="${c||''}">${esc(v)}</b><span>${k}</span></div>`).join('');
+  curve($('rPC'),P.curve||[],bb.curve||[]);$('rPN').textContent=P.note||'';
+  $('rPR').innerHTML=(P.rebalances||[]).map(b=>`<tr><td class="nw">${dfmt(b.date)}</td><td class="n">${b.picks.length}</td><td>${esc(b.picks.join(', '))||'<span class="mu">cash</span>'}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">None.</td></tr>'}
 }
+function curve(sv,A,B){const W=sv.clientWidth||800,H=220,P=34;
+ if(A.length<2){sv.innerHTML='';return}const all=A.concat(B).map(x=>x[1]),lo=Math.min(...all),hi=Math.max(...all),t0=+new Date(A[0][0]),t1=+new Date(A[A.length-1][0]);
+ const X=d=>P+(+new Date(d)-t0)/(t1-t0||1)*(W-P-8),Y=v=>8+(hi-v)/(hi-lo||1)*(H-28),pl=(a,c)=>`<polyline fill="none" stroke="${c}" stroke-width="2" points="${a.filter(x=>+new Date(x[0])>=t0).map(x=>X(x[0]).toFixed(1)+','+Y(x[1]).toFixed(1)).join(' ')}"/>`;
+ sv.setAttribute('viewBox',`0 0 ${W} ${H}`);sv.innerHTML=`<line x1="${P}" x2="${W-8}" y1="${Y(1)}" y2="${Y(1)}" stroke="var(--rule)"/><text x="2" y="${Y(1)+4}">1.0</text><text x="2" y="${Y(hi)+10}">${hi.toFixed(1)}</text><text x="2" y="${Y(lo)}">${lo.toFixed(1)}</text><text x="${P}" y="${H-4}">${dfmt(A[0][0])}</text><text x="${W-8}" y="${H-4}" text-anchor="end">${dfmt(A[A.length-1][0])}</text>`+(B.length>1?pl(B,'var(--mu)'):'')+pl(A,'var(--g)')}
 function rTrades(){
  if(!R)return;const w=$('rW').checked,a=R.trades.filter(t=>!w||t.ret_pct>0);
  $('rTN').textContent=`${a.length} of ${R.ntrades}${R.ntrades>R.trades.length?' (latest '+R.trades.length+' kept)':''}`;

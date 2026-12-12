@@ -17,6 +17,7 @@ a gap through a level fills at the open, and if one day touches both, the stop i
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import json
 import logging
 import re
@@ -38,13 +39,15 @@ INDICATORS = {
     "macd": "MACD line (12, 26)", "macd_signal": "MACD signal line (9)", "macd_hist": "MACD histogram",
     "stoch_k": "stochastic %K over n sessions", "adx": "ADX trend strength over n sessions (14 by default)",
     "day_change": "% change from the previous close", "gap": "% gap of the open over the previous close",
+    "turnover": "average traded value (close x volume) over n candles: a stand-in for company size, as market cap is not in the data",
 }
 FIELDS = ["close", "open", "high", "low", "volume", "rsi"]
 OPS = [">", "<", ">=", "<=", "crosses_above", "crosses_below"]
 NAMES = {"close": "close", "open": "open", "high": "high", "low": "low", "volume": "volume", "sma": "SMA", "ema": "EMA", "rsi": "RSI",
          "atr": "ATR", "highest": "highest", "lowest": "lowest", "avg_volume": "average volume", "roc": "change", "bb_upper": "upper Bollinger band",
          "bb_lower": "lower Bollinger band", "bb_mid": "Bollinger mid band", "macd": "MACD", "macd_signal": "MACD signal", "macd_hist": "MACD histogram",
-         "stoch_k": "stochastic %K", "adx": "ADX", "day_change": "day's change %", "gap": "opening gap %"}
+         "stoch_k": "stochastic %K", "adx": "ADX", "day_change": "day's change %", "gap": "opening gap %",
+         "turnover": "average traded value"}
 
 # ---------- JSON schema (for validation) ----------
 _num = {"type": ["number", "null"]}
@@ -124,7 +127,7 @@ def validate(spec: dict) -> dict:
     s = copy.deepcopy(spec)
     s["name"] = re.sub(r"[^\w &+\-/().%]", "", str(s.get("name") or "Custom"))[:60].strip() or "Custom"
     s["summary"] = str(s.get("summary") or "")[:600]
-    s["unsupported"] = str(s.get("unsupported") or "")[:400]
+    s["unsupported"] = str(s.get("unsupported") or "")[:900]
 
     def expr(e, where):
         if not isinstance(e, dict) or e.get("ind") not in INDICATORS:
@@ -160,7 +163,7 @@ def validate(spec: dict) -> dict:
             raise SpecError("The strategy needs at least one entry condition")
         return out
 
-    s["entry_all"], s["entry_any"], s["exit_any"] = conds("entry_all", True), conds("entry_any", False), conds("exit_any", False)
+    s["entry_all"], s["entry_any"], s["exit_any"] = conds("entry_all", not s.get("rotate")), conds("entry_any", False), conds("exit_any", False)
     for k, lo, hi in (("stop", 0.1, 50), ("target", 0.1, 200)):
         lv = s.get(k) or {"type": "none", "value": None}
         if lv.get("type") not in ("atr", "pct", "none"):
@@ -182,6 +185,24 @@ def validate(spec: dict) -> dict:
         s["max_days"] = int(s["max_days"])
         if not 1 <= s["max_days"] <= 250:
             raise SpecError("max_days must be 1-250")
+    if s.get("bars") not in (None, "day", "week", "month"):
+        raise SpecError("bars must be day, week or month")
+    s["bars"] = s.get("bars") or None
+    rot = s.get("rotate")
+    if rot:
+        if not isinstance(rot, dict):
+            raise SpecError("rotate must be an object: every, top, rank, order")
+        every, top = int(rot.get("every") or 1), int(rot.get("top") or 0)
+        if not 1 <= every <= 60:
+            raise SpecError("rotate.every must be 1-60 candles")
+        if not 1 <= top <= 100:
+            raise SpecError("rotate.top must be 1-100 stocks")
+        if rot.get("order", "desc") not in ("desc", "asc"):
+            raise SpecError("rotate.order must be desc or asc")
+        s["rotate"] = {"every": every, "top": top, "rank": expr(rot.get("rank") or {"ind": "turnover", "n": 63}, "rotate.rank"),
+                       "order": rot.get("order", "desc")}
+        return s                                   # held until the next rebalance: no stop/target/time exit needed
+    s["rotate"] = None
     if s["stop"]["type"] == "none" and s["target"]["type"] == "none" and not s["exit_any"] and not s.get("max_days") and not s.get("trail_pct"):
         s["max_days"] = 20             # something must close the trade
         s["unsupported"] = (s["unsupported"] + " No exit was given, so trades close after 20 sessions.").strip()
@@ -199,7 +220,7 @@ def describe_expr(e: dict) -> str:
         t = f"{n or 20}-day {NAMES[i]}" + (f" of {of}" if of and of != "close" else "")
     elif i in ("highest", "lowest"):
         t = f"{i} {of or ('high' if i == 'highest' else 'low')} of {n or 20} sessions"
-    elif i in ("rsi", "atr", "adx", "stoch_k", "roc", "avg_volume"):
+    elif i in ("rsi", "atr", "adx", "stoch_k", "roc", "avg_volume", "turnover"):
         t = f"{n or (14 if i in ('rsi', 'atr', 'adx', 'stoch_k') else 20)}-day {NAMES[i]}"
     elif i.startswith("bb_"):
         t = f"{NAMES[i]} ({n or 20}, {e.get('k') or 2:g})"
@@ -217,7 +238,28 @@ def describe_cond(c: dict) -> str:
     return f"{describe_expr(c['left'])} {op} {describe_expr(c['right'])}"
 
 
+UNIT = {"week": ("week", "weeks"), "month": ("month", "months")}
+
+
 def describe(s: dict) -> str:
+    txt = _describe(s)
+    if s.get("bars") in UNIT:
+        one, many = UNIT[s["bars"]]
+        txt = txt.replace("-day ", f"-{one} ").replace(" sessions", f" {many}").replace("yesterday", f"last {one}")
+    return txt
+
+
+def _describe(s: dict) -> str:
+    rot = s.get("rotate")
+    if rot:
+        unit = {"week": "week", "month": "month"}.get(s.get("bars"), "candle")
+        every = f"every {unit}" if rot["every"] == 1 else f"every {rot['every']} {unit}s"
+        filt = "; ".join(describe_cond(c) for c in s["entry_all"]) or "any stock"
+        if s["entry_any"]:
+            filt += " and at least one of: " + "; or ".join(describe_cond(c) for c in s["entry_any"])
+        return (f"Rotation, {every}: from {'the stocks where ' + filt if s['entry_all'] else 'all stocks'}, buy the {rot['top']} with the "
+                f"{'highest' if rot['order'] == 'desc' else 'lowest'} {describe_expr(rot['rank'])}, equal money in each, at the close. "
+                f"Hold until the next rebalance; then sell those no longer in the list and buy the newcomers (a stock still in the list is kept).")
     parts = ["Buy at the close when " + "; ".join(describe_cond(c) for c in s["entry_all"])]
     if s["entry_any"]:
         parts.append("and at least one of: " + "; or ".join(describe_cond(c) for c in s["entry_any"]))
@@ -278,6 +320,8 @@ class Panel:
             return self.field(of or "close").ewm(span=n or 20, adjust=False).mean()
         if i == "avg_volume":
             return self.f["volume"].rolling(n or 20).mean()
+        if i == "turnover":
+            return (c * self.f["volume"]).rolling(n or 20, min_periods=max(1, (n or 20) // 2)).mean()
         if i == "highest":
             return self.field(of or "high").rolling(n or 20).max()
         if i == "lowest":
@@ -540,6 +584,112 @@ def stats(trades: list[dict]) -> dict:
     return {"n": n, "win_pct": len(wins) / n * 100, "avg_ret": sum(t["ret_pct"] for t in trades) / n, "avg_r": sum(rs) / len(rs) if rs else None,
             "pf": gw / gl if gl else None, "avg_days": sum(t["days"] for t in trades) / n,
             "best": max(t["ret_pct"] for t in trades), "worst": min(t["ret_pct"] for t in trades)}
+
+
+# ---------- weekly / monthly candles, and rank-and-hold rotation ----------
+def resample(rows: list[list], unit: str) -> list[list]:
+    """Daily candles [date, o, h, l, c, v] -> weekly (Monday-Friday) or monthly ones, each dated by its last session."""
+    out, key, cur = [], None, None
+    for r in rows:
+        d = dt.date.fromisoformat(r[0][:10])
+        k = d.isocalendar()[:2] if unit == "week" else (d.year, d.month)
+        if k != key:
+            if cur:
+                out.append(cur)
+            key, cur = k, [r[0][:10], r[1], r[2], r[3], r[4], r[5]]
+        else:
+            cur[0], cur[2], cur[3], cur[4], cur[5] = r[0][:10], max(cur[2], r[2]), min(cur[3], r[3]), r[4], cur[5] + r[5]
+    if cur:
+        out.append(cur)
+    return out
+
+
+def rotate_run(p: Panel, s: dict, start=None, bench: pd.Series | None = None) -> dict:
+    """Rank-and-hold: on every rebalance candle, hold the top N stocks (by the rank expression) among those passing the entry
+    conditions, equal money in each; sell the ones that drop out, keep the ones that stay. Costs COST_PCT round trip."""
+    rot = s["rotate"]
+    close = p.f["close"]
+    px = close.ffill().values
+    elig, _ = signals(p, s)
+    rank = p.ind(rot["rank"]).values
+    ok = elig.values & np.isfinite(rank) & np.isfinite(close.values)
+    cols, idx = list(close.columns), close.index
+    intraday = bool(((idx.hour != 0) | (idx.minute != 0)).any())
+    dates = idx.strftime("%Y-%m-%d %H:%M" if intraday else "%Y-%m-%d")
+    i0 = int(np.searchsorted(idx.values, np.datetime64(start))) if start is not None else 0
+    fee = COST_PCT / 200
+    why0 = reasoner(p, s)
+    unit = {"week": "-week ", "month": "-month "}.get(s.get("bars"))
+    why = (lambda i, j: why0(i, j).replace("-day ", unit)) if unit else why0
+    cash, hold, eq, trades, book = 1.0, {}, [], [], []        # hold: j -> [qty, entry_i, entry_px, cost]
+
+    def picks(i):
+        js = np.flatnonzero(ok[i])
+        if not len(js):
+            return []
+        v = rank[i, js]
+        order = np.argsort(-v if rot["order"] == "desc" else v, kind="stable")
+        return [int(js[k]) for k in order[:rot["top"]]]
+
+    for i in range(i0, len(idx)):
+        if (i - i0) % rot["every"] == 0:
+            want = picks(i)
+            value = cash + sum(q * px[i, j] for j, (q, *_ ) in hold.items())
+            for j in [j for j in hold if j not in want]:
+                q, ei, ep, cost = hold.pop(j)
+                x = px[i, j]
+                cash += q * x * (1 - fee)
+                trades.append({"sym": cols[j], "setup": s["name"], "signal_date": dates[ei], "entry_date": dates[ei], "entry": ep,
+                               "exit_date": dates[i], "exit": float(x), "days": i - ei, "ret_pct": ((x * (1 - fee)) / (ep * (1 + fee)) - 1) * 100,
+                               "exit_code": "rebalance", "exit_why": f"dropped out of the top {rot['top']} at the rebalance", "why": why(ei, j),
+                               "stop0": None, "tgt": None, "r": None})
+            slot = value / rot["top"]
+            for j in want:
+                if j in hold:
+                    continue
+                spend = min(slot, cash)
+                if spend <= 1e-9:
+                    break
+                ep = px[i, j]
+                hold[j] = [spend * (1 - fee) / ep, i, float(ep), spend]
+                cash -= spend
+            book.append({"date": dates[i], "picks": [cols[j] for j in want]})
+        eq.append(cash + sum(q * px[i, j] for j, (q, *_ ) in hold.items()))
+    last = len(idx) - 1
+    active = [{"sym": cols[j], "setup": s["name"], "signal_date": dates[ei], "entry_date": dates[ei], "entry": ep, "last": float(px[last, j]),
+               "days": last - ei, "ret_pct": (px[last, j] / ep - 1) * 100, "stop": None, "tgt": None, "r": None, "why": why(ei, j)}
+              for j, (q, ei, ep, cost) in hold.items()]
+    now = [{"sym": cols[j], "setup": s["name"], "date": dates[last], "close": float(px[last, j]), "rank": float(rank[last, j]),
+            "stop": None, "tgt": None, "risk_pct": None, "why": why(last, j)} for j in picks(last)]
+    e = pd.Series(eq, index=idx[i0:])
+    port = {"every": rot["every"], "top": rot["top"], "rebalances": book[-60:][::-1], **_curve_stats(e)}
+    if bench is not None and len(bench.dropna()):
+        b = bench.reindex(e.index).ffill().dropna()
+        if len(b) > 2:
+            port["bench"] = _curve_stats(b / b.iloc[0])
+    for t in trades + active + now:
+        for k, v in t.items():
+            if isinstance(v, np.generic):
+                t[k] = v.item()
+            if isinstance(t[k], float) and not np.isfinite(t[k]):
+                t[k] = None
+    return {"trades": trades, "active": active, "signals": now, "portfolio": port}
+
+
+def _curve_stats(e: pd.Series) -> dict:
+    e = e[e > 0]
+    if len(e) < 3:
+        return {}
+    yrs = max((e.index[-1] - e.index[0]).days / 365.25, 1 / 52)
+    r = e.pct_change().dropna()
+    per = len(e) / yrs
+    step = max(1, len(e) // 300)
+    pts = e.iloc[::step]
+    if pts.index[-1] != e.index[-1]:
+        pts = pd.concat([pts, e.iloc[-1:]])
+    return {"total_pct": float((e.iloc[-1] / e.iloc[0] - 1) * 100), "cagr_pct": float(((e.iloc[-1] / e.iloc[0]) ** (1 / yrs) - 1) * 100),
+            "maxdd_pct": float((e / e.cummax() - 1).min() * 100), "sharpe": float(r.mean() / r.std() * np.sqrt(per)) if r.std() > 0 else 0.0,
+            "years": round(yrs, 2), "curve": [[d.strftime("%Y-%m-%d"), round(float(v / e.iloc[0]), 4)] for d, v in pts.items()]}
 
 
 # ---------- plain English -> spec, offline ----------

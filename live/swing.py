@@ -271,6 +271,9 @@ class Scanner:
 
     def save_strategy(self, spec: dict, text: str = "") -> dict:
         s = st.validate(spec)
+        if s.get("rotate") or s.get("bars"):
+            raise st.SpecError("Rotation and weekly/monthly strategies can be backtested but not added to the daily scan; "
+                               "the backtest is kept in Backtest history")
         if s["name"].lower() in {b["name"].lower() for b in st.BUILTINS}:
             raise st.SpecError(f"{s['name']} is a built-in setup's name; choose another")
         s["text"] = text[:2000]
@@ -289,7 +292,8 @@ class Scanner:
         self.kick.set()
         return len(keep) < len(a)
 
-    TF = {"day": ("Daily", 450, None), "60m": ("1 hour", 60, 730), "15m": ("15 minutes", 21, 182)}   # label, warm-up days, default span
+    TF = {"day": ("Daily", 450, None), "60m": ("1 hour", 60, 730), "15m": ("15 minutes", 21, 182),
+          "week": ("Weekly", 2200, None), "month": ("Monthly", 6000, None)}   # label, warm-up days, default span
     MAX_CELLS = 4_000_000                           # stocks x candles held at once (memory)
 
     def basket(self, opts: dict) -> list[str]:
@@ -308,13 +312,13 @@ class Scanner:
         for another timeframe, a basket of stocks or a date range (with a warm-up before the start for the indicators)."""
         tf = opts.get("tf") or "day"
         if tf not in self.TF:
-            raise st.SpecError("timeframe must be day, 60m or 15m")
+            raise st.SpecError("timeframe must be day, week, month, 60m or 15m")
         stocks, frm, to = self.basket(opts), str(opts.get("from") or "")[:10], str(opts.get("to") or "")[:10]
         if tf == "day" and not stocks and not frm and not to:
             if not self.panel:
                 raise st.SpecError("Daily candles are still loading; try again in a minute")
             return self.panel, self.panel.index[min(START, len(self.panel.index) - 1)], "all Nifty 500 stocks, daily"
-        if tf != "day" and not self.hist:
+        if tf in ("60m", "15m") and not self.hist:
             raise st.SpecError("The history database is not available")
         label, warm, span = self.TF[tf]
         today = dt.date.today()
@@ -327,6 +331,16 @@ class Scanner:
         since = (dt.date.fromisoformat(frm) - dt.timedelta(days=warm)).isoformat() if frm else None
         bars, cells, missing = {}, 0, []
         for sym in syms:
+            if tf in ("week", "month"):
+                rows = (self.hist.rows("nse", "day", sym, since=since, until=to or None) if self.hist else []) \
+                    or [r for r in self.bars.get(sym, []) if (not since or r[0] >= since) and (not to or r[0] <= to)]
+                rows = st.resample(rows, tf)
+                if len(rows) >= 30:
+                    bars[sym] = rows
+                    cells += len(rows)
+                else:
+                    missing.append(sym)
+                continue
             if tf == "day" and sym in self.bars and not (self.hist and since and self.bars[sym][0][0] > since):
                 rows = [r for r in self.bars[sym] if (not since or r[0] >= since) and (not to or r[0] <= to)]
             else:
@@ -343,7 +357,7 @@ class Scanner:
             raise st.SpecError(f"No {label.lower()} candles for these stocks in that range yet"
                                + (" (the history download may still be filling it in; see the Data page)" if tf != "day" else ""))
         panel = st.Panel(bars)
-        start = pd_ts(frm) if frm else panel.index[min(START, len(panel.index) - 1)]
+        start = pd_ts(frm) if frm else panel.index[min({"week": 30, "month": 12}.get(tf, START), len(panel.index) - 1)]
         desc = (f"{len(bars)} stock{'s' if len(bars) > 1 else ''}" + (f" ({', '.join(list(bars)[:6])}{'…' if len(bars) > 6 else ''})" if stocks else "")
                 + f", {label.lower()}" + (f", {frm or 'start'} to {to or 'latest'}") + (f"; no data for {', '.join(missing[:8])}" if missing else ""))
         out = (panel, start, desc)
@@ -355,12 +369,14 @@ class Scanner:
     def try_strategy(self, spec: dict, opts: dict | None = None) -> dict:
         """Backtest one spec without saving it: on the scan's daily panel, or on another timeframe, basket or date range."""
         s = st.validate(spec)
-        opts = opts or {}
+        opts = dict(opts or {})
+        if s.get("bars") and (opts.get("tf") or "day") == "day":
+            opts["tf"] = s["bars"]                     # "20 week SMA ... every week" runs on weekly candles
         names = {u["sym"]: u.get("name", u["sym"]) for u in self.universe}
         with self.run_lock:
             panel, start, desc = self._panel_for(opts)
             t0 = time.time()
-            r = st.run(panel, s, start=start)
+            r = st.rotate_run(panel, s, start=start, bench=self._bench()) if s.get("rotate") else st.run(panel, s, start=start)
             secs = time.time() - t0
         for t in r["trades"] + r["active"] + r["signals"]:
             t["name"] = names.get(t["sym"], t["sym"])
@@ -370,10 +386,27 @@ class Scanner:
             per.setdefault(t["sym"], []).append(t)
         best = sorted(((k, st.stats(v)) for k, v in per.items() if len(v) >= 3), key=lambda kv: kv[1]["avg_ret"], reverse=True)
         tf = opts.get("tf") or "day"
-        return {"spec": s, "description": st.describe(s), "stats": st.stats(r["trades"]), "signals": r["signals"], "active": r["active"],
+        port = r.get("portfolio")
+        if port:
+            port["note"] = ("Equal money in each pick, 0.25% round-trip cost per stock bought and sold, empty slots held in cash. "
+                            "Tested on today's Nifty 500 members, so stocks that left the index in the past are missing "
+                            "(this flatters old results a little).")
+            for b in port["rebalances"]:
+                b["names"] = [names.get(x, x) for x in b["picks"]]
+        return {"spec": s, "portfolio": port, "description": st.describe(s), "stats": st.stats(r["trades"]), "signals": r["signals"], "active": r["active"],
                 "trades": r["trades"][:3000], "ntrades": len(r["trades"]), "seconds": round(secs, 2), "stocks": len(panel.columns),
-                "tested_on": desc, "tf": tf, "unit": "sessions" if tf == "day" else "candles",
+                "tested_on": desc, "tf": tf, "unit": {"day": "sessions", "week": "weeks", "month": "months"}.get(tf, "candles"),
                 "best": [{"sym": k, **v} for k, v in best[:10]], "worst": [{"sym": k, **v} for k, v in best[-10:][::-1]]}
+
+    def _bench(self):
+        """Nifty 50 daily closes for the rotation's benchmark line (longest history the database has)."""
+        b = []
+        if self.hist:
+            try:
+                b = self.hist.rows("nse", "day", "NIFTY")
+            except Exception:
+                b = []
+        return pd_series(b if len(b) > len(self.idx_bars) else self.idx_bars)
 
     def _compute(self, now: dt.datetime):
         names = {u["sym"]: u.get("name", u["sym"]) for u in self.universe}
