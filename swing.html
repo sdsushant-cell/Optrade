@@ -121,6 +121,7 @@ details.about p{margin:6px 0 0;max-width:80em}
 .fig{min-height:max(380px,calc(100svh - 240px))}
 .scroll.tall{max-height:calc(100svh - 260px)}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.hstar{min-height:32px;padding:0 8px;border:0;font-size:18px;color:var(--e21)}
 .ctlrow{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:end;margin:12px 0 0}
 .ctlrow label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--mu)}
 .ctlrow input[type=date]{font:15px Inter,sans-serif;min-height:40px;padding:4px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
@@ -239,6 +240,11 @@ details.about p{margin:6px 0 0;max-width:80em}
   <div class="row"><button type="button" class="bt" id="jsGo">Run these rules</button><button type="button" class="bt" id="jsB1">Load Breakout</button><button type="button" class="bt" id="jsB2">Load Pullback</button><button type="button" class="bt" id="jsB3">Load 52-week high</button><button type="button" class="bt" id="jsB4">Load Minervini</button></div>
  </details>
  <div id="svd"></div>
+ <div class="flt" style="margin-top:22px"><h3 style="font-size:18px;margin-right:8px">Backtest history</h3>
+  <label><span class="vh" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Filter</span><input type="search" id="hq" placeholder="Filter by name, rules or stocks"></label>
+  <label><input type="checkbox" id="hs">Starred only</label><span class="note" id="hN" style="margin:0"></span></div>
+ <p class="note" style="margin:4px 0 8px">Every backtest you run here is saved with its rules, candles, stocks, date range, results and trades. Star the ones to keep: unstarred runs beyond the latest 300 are dropped.</p>
+ <div class="scroll tall"><table><thead><tr><th><span class="vh" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Starred</span>★</th><th class="nw">Run</th><th>Strategy and rules</th><th>Tested on</th><th class="n">Trades</th><th class="n">Won</th><th class="n">Avg</th><th class="n">PF</th><th class="n">Held</th><th></th></tr></thead><tbody id="hist"></tbody></table></div>
 </section>
 </div>
 <script>
@@ -273,7 +279,7 @@ $('cap').addEventListener('change',()=>{CAP=Math.max(1000,+$('cap').value||10000
 
 async function load(){
  try{const r=await fetch('/api/swing');if(r.status===401){location.href='/login';return}S=await r.json()}catch(e){$('st').textContent='Server not reachable';return}
- render();mom();bInds();$('dbN').textContent=S.db?'Last load: '+S.db+'.':'';
+ if(!H.length&&!load.h){load.h=1;bhist()}render();mom();bInds();$('dbN').textContent=S.db?'Last load: '+S.db+'.':'';
  if(S.updated&&S.updated!==lastUp){lastUp=S.updated;try{T=await (await fetch('/api/swing/trades')).json()}catch(e){T=[]}past();if(!SEL&&S.signals&&S.signals.length)SEL=S.signals[0].sym;if(!SEL&&T.length)SEL=T[0].sym;chart()}
 }
 function hist(h){if(!h||!h.n)return '<span class="mu">no past trades</span>';return `${h.n} trade${h.n>1?'s':''}, ${h.win_pct.toFixed(0)}% won, <span class="${cls(h.avg_ret)}">${pc(h.avg_ret)}</span> avg`}
@@ -395,10 +401,25 @@ async function build(kind){
   const o=bOpts();
   if(kind==='nl'){const t=$('nl').value.trim();if(t.length<8)throw new Error('Describe the setup in a sentence or two');RTEXT=t;R=await post('/api/swing/strategy/parse',{text:t,...o})}
   else{let spec;try{spec=JSON.parse($('js').value)}catch(e){throw new Error('The JSON does not parse: '+e.message)}R=await post('/api/swing/strategy/test',{spec,...o})}
-  $('js').value=JSON.stringify(R.spec,null,1);showR();$('nlS').textContent=`Backtested ${R.tested_on||R.stocks+' stocks'} in ${R.seconds}s.`;$('res').scrollIntoView({behavior:'smooth',block:'start'});
+  $('js').value=JSON.stringify(R.spec,null,1);showR();$('nlS').textContent=`Backtested ${R.tested_on||R.stocks+' stocks'} in ${R.seconds}s.`+(R.run_id?` Saved as run #${R.run_id}.`:'');bhist();$('res').scrollIntoView({behavior:'smooth',block:'start'});
  }catch(e){$('nlS').className='note err';$('nlS').textContent=e.message}
  go.disabled=false;
 }
+let H=[];
+async function bhist(){try{H=await (await fetch('/api/swing/backtests')).json()}catch(e){H=[]}hDraw()}
+function hDraw(){const q=$('hq').value.trim().toLowerCase(),so=$('hs').checked;
+ const a=(Array.isArray(H)?H:[]).filter(h=>(!so||h.starred)&&(!q||[h.name,h.rules,h.tested_on,h.text].join(' ').toLowerCase().includes(q)));
+ $('hN').textContent=`${a.length} of ${H.length||0}`;const TF={day:'daily','60m':'1 hour','15m':'15 min'};
+ $('hist').innerHTML=a.length?a.map(h=>`<tr><td><button type="button" class="hstar" data-id="${h.id}" data-on="${h.starred?1:0}" aria-pressed="${!!h.starred}" aria-label="Star run ${h.id}" title="${h.starred?'Starred: kept until deleted':'Star to keep'}">${h.starred?'★':'☆'}</button></td>
+  <td class="nw">#${h.id}<br><span class="mu">${esc(h.at)}</span></td><td><b>${esc(h.name)}</b><br><span class="mu" style="font-size:12px">${esc((h.rules||'').slice(0,220))}${(h.rules||'').length>220?'…':''}</span></td>
+  <td style="font-size:13px">${esc(h.tested_on||TF[h.tf]||'')}</td><td class="n">${h.n??0}</td><td class="n">${h.n?h.win_pct.toFixed(0)+'%':'–'}</td><td class="n ${cls(h.avg_ret)}">${h.n?pc(h.avg_ret,2):'–'}</td><td class="n">${h.pf?h.pf.toFixed(2):'–'}</td><td class="n">${h.avg_days!=null?h.avg_days.toFixed(1):'–'}</td>
+  <td class="nw"><button type="button" class="bt hopen" data-id="${h.id}" style="min-height:32px;font-size:13px;padding:0 10px">Open</button> <a href="/api/swing/backtests/${h.id}/trades.csv" download>CSV</a> <button type="button" class="hdel" data-id="${h.id}" style="min-height:32px;font-size:13px;padding:0 8px;border-color:var(--rule)" aria-label="Delete run ${h.id}">Delete</button></td></tr>`).join(''):'<tr><td colspan="10" class="empty">No backtests yet.</td></tr>'}
+$('hq').addEventListener('input',hDraw);$('hs').addEventListener('change',hDraw);
+$('hist').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const id=b.dataset.id;
+ if(b.classList.contains('hstar')){await post('/api/swing/backtests/'+id,{starred:b.dataset.on!=='1'});bhist()}
+ else if(b.classList.contains('hdel')){if(!confirm('Delete backtest #'+id+'?'))return;await post('/api/swing/backtests/'+id,{delete:true});bhist()}
+ else if(b.classList.contains('hopen')){b.disabled=true;try{const r=await fetch('/api/swing/backtests/'+id);if(!r.ok)throw new Error('Could not open #'+id);R=await r.json();RTEXT=R.text||'';
+  $('js').value=JSON.stringify(R.spec,null,1);if(R.text)$('nl').value=R.text;showR();$('nlS').className='note';$('nlS').textContent=`Run #${id} from ${R.at}: ${R.tested_on||''}.`;$('res').scrollIntoView({behavior:'smooth',block:'start'})}catch(err){alert(err.message)}b.disabled=false}});
 function bOpts(){const u=$('bU').value,o={tf:$('bTf').value};if($('bA').value)o.from=$('bA').value;if($('bB').value)o.to=$('bB').value;
  if(o.from&&o.to&&o.from>o.to)throw new Error('"From" is after "To"');
  if(u==='ind'&&$('bInd').value)o.industry=$('bInd').value;if(u==='list'){if(!$('bS').value.trim())throw new Error('Type the stocks to test, or pick All Nifty 500');o.stocks=$('bS').value}return o}

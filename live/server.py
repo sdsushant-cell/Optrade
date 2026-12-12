@@ -7,6 +7,7 @@ strategy across all of them. No orders are ever placed.
 from __future__ import annotations
 
 import asyncio
+import csv
 import io
 import zipfile
 import hashlib
@@ -597,7 +598,16 @@ def strategy_parse(body: dict):
     text = str(body.get("text", "")).strip()
     if len(text) < 8:
         return JSONResponse({"error": "Describe the setup in a sentence or two"}, 400)
-    return _spec_call(lambda: {**SCAN.try_strategy(st.from_text(text), _opts(body)), "text": text})
+    return _spec_call(lambda: _keep({**SCAN.try_strategy(st.from_text(text), _opts(body)), "text": text}, _opts(body), text))
+
+
+def _keep(result: dict, opts: dict, text: str = "") -> dict:
+    """Every builder backtest is saved (rules, options, numbers and trades) so it can be reopened and compared later."""
+    try:
+        result["run_id"] = DB.add_backtest(dt.datetime.now(IST).strftime("%Y-%m-%d %H:%M"), result, opts, text)
+    except Exception:
+        log.exception("saving a backtest")
+    return result
 
 
 def _opts(body: dict) -> dict:
@@ -607,7 +617,41 @@ def _opts(body: dict) -> dict:
 
 @api.post("/api/swing/strategy/test")
 def strategy_test(body: dict):
-    return _spec_call(lambda: SCAN.try_strategy(body.get("spec") or {}, _opts(body)))
+    return _spec_call(lambda: _keep(SCAN.try_strategy(body.get("spec") or {}, _opts(body)), _opts(body)))
+
+
+@api.get("/api/swing/backtests")
+def backtests_list():
+    return DB.backtests()
+
+
+@api.get("/api/swing/backtests/{rid}")
+def backtest_get(rid: int):
+    r = DB.backtest(rid)
+    return r if r else JSONResponse({"error": "no such backtest"}, 404)
+
+
+@api.get("/api/swing/backtests/{rid}/trades.csv")
+def backtest_csv(rid: int):
+    r = DB.backtest(rid)
+    if not r:
+        return JSONResponse({"error": "no such backtest"}, 404)
+    cols = ["sym", "name", "setup", "entry_date", "entry", "stop0", "tgt", "exit_date", "exit", "exit_code", "days", "ret_pct", "r",
+            "mfe_pct", "mae_pct", "atr", "rsi", "why", "exit_why"]
+    buf = io.StringIO()
+    w = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
+    w.writeheader()
+    for t in r.get("trades", []):
+        w.writerow({k: (round(v, 4) if isinstance(v, float) else v) for k, v in t.items()})
+    name = re.sub(r"[^A-Za-z0-9_-]+", "_", str((r.get("spec") or {}).get("name") or "backtest"))[:40]
+    return Response(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="backtest_{rid}_{name}.csv"'})
+
+
+@api.post("/api/swing/backtests/{rid}")
+def backtest_mark(rid: int, body: dict):
+    if body.get("delete"):
+        return {"ok": DB.delete_backtest(rid)}
+    return {"ok": DB.mark_backtest(rid, body.get("starred"), body.get("note"))}
 
 
 @api.post("/api/swing/strategy/save")

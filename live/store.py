@@ -26,7 +26,11 @@ CREATE TABLE IF NOT EXISTS swing_days(date TEXT PRIMARY KEY, signals TEXT NOT NU
 CREATE TABLE IF NOT EXISTS files(book TEXT NOT NULL, date TEXT NOT NULL, name TEXT NOT NULL, body BLOB NOT NULL,
   PRIMARY KEY(book, date, name));
 CREATE TABLE IF NOT EXISTS imported(book TEXT NOT NULL, date TEXT NOT NULL, PRIMARY KEY(book, date));
+CREATE TABLE IF NOT EXISTS backtests(id INTEGER PRIMARY KEY, at TEXT NOT NULL, name TEXT, tf TEXT, tested_on TEXT, rules TEXT,
+  n INTEGER, win_pct REAL, avg_ret REAL, pf REAL, avg_days REAL, starred INTEGER NOT NULL DEFAULT 0, note TEXT,
+  spec TEXT NOT NULL, opts TEXT NOT NULL, text TEXT, result BLOB NOT NULL);
 """
+KEEP_BACKTESTS = 300                  # unstarred runs kept; starred ones are kept until deleted
 
 TEXT_KEYS = {"date", "sym", "side", "kind", "type", "key", "expiry", "tin", "tout", "why", "out", "decision", "code", "reason",
              "name", "setup", "settings", "t", "s", "b", "m", "c"}
@@ -106,6 +110,44 @@ class Store:
 
     def put_swing(self, date: str, signals: list[dict], active: list[dict]):
         self._x("INSERT OR REPLACE INTO swing_days(date,signals,active) VALUES(?,?,?)", (date, _dumps(signals), _dumps(active)))
+
+    # ---------- strategy-builder backtests ----------
+    def add_backtest(self, at: str, result: dict, opts: dict, text: str = "") -> int:
+        """Keep one builder run: its rules, options, headline numbers and the whole result (trades included), compressed."""
+        import zlib
+        st, sp = result.get("stats") or {}, result.get("spec") or {}
+        with self.lock:
+            cur = self.db.execute(
+                "INSERT INTO backtests(at,name,tf,tested_on,rules,n,win_pct,avg_ret,pf,avg_days,spec,opts,text,result) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (at, sp.get("name"), result.get("tf"), result.get("tested_on"), result.get("description"), st.get("n"), st.get("win_pct"),
+                 st.get("avg_ret"), st.get("pf"), st.get("avg_days"), _dumps(sp), _dumps(opts), text or None,
+                 zlib.compress(_dumps(result).encode(), 6)))
+            rid = cur.lastrowid
+            self.db.execute("DELETE FROM backtests WHERE starred=0 AND id NOT IN (SELECT id FROM backtests WHERE starred=0 ORDER BY id DESC LIMIT ?)",
+                            (KEEP_BACKTESTS,))
+        return rid
+
+    def backtests(self, limit: int = 300) -> list[dict]:
+        cols = ["id", "at", "name", "tf", "tested_on", "rules", "n", "win_pct", "avg_ret", "pf", "avg_days", "starred", "note", "opts", "text"]
+        rows = self._rows(f"SELECT {','.join(cols)} FROM backtests ORDER BY starred DESC, id DESC LIMIT ?", (limit,))
+        return [{**dict(zip(cols, r)), "opts": json.loads(r[13] or "{}")} for r in rows]
+
+    def backtest(self, rid: int) -> dict | None:
+        import zlib
+        r = self._rows("SELECT result, starred, note, at, text FROM backtests WHERE id=?", (rid,))
+        if not r:
+            return None
+        return {**json.loads(zlib.decompress(r[0][0]).decode()), "run_id": rid, "starred": r[0][1], "note": r[0][2], "at": r[0][3], "text": r[0][4]}
+
+    def mark_backtest(self, rid: int, starred: bool | None = None, note: str | None = None) -> bool:
+        if starred is not None:
+            self._x("UPDATE backtests SET starred=? WHERE id=?", (int(starred), rid))
+        if note is not None:
+            self._x("UPDATE backtests SET note=? WHERE id=?", (note[:500], rid))
+        return bool(self._rows("SELECT 1 FROM backtests WHERE id=?", (rid,)))
+
+    def delete_backtest(self, rid: int) -> bool:
+        return self._x("DELETE FROM backtests WHERE id=?", (rid,)).rowcount > 0
 
     # ---------- reads ----------
     def day_trades(self, book: str, date: str) -> list[dict]:
