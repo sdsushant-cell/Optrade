@@ -21,6 +21,7 @@ import datetime as dt
 import io
 import json
 import logging
+import re
 import shutil
 import sqlite3
 import threading
@@ -136,25 +137,99 @@ def detect(rows: list[list]) -> list[dict]:
     return out
 
 
-def resolve(rows: list[list], yahoo: list[dict] | None, old: list[dict]) -> list[dict]:
-    """This stock's events: Yahoo's (applied only where our own prices show the gap, moved to the gap's day), plus clear
-    gaps Yahoo does not list. yahoo=None keeps the Yahoo events already stored."""
-    ys = yahoo if yahoo is not None else [{"date": e["date"], "ratio": e["ratio"], "orig": e.get("note")} for e in old if e["source"] == "yahoo"]
+def _num(x) -> float | None:
+    try:
+        return float(str(x).replace(",", "").strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_upstox(data) -> list[dict]:
+    """Splits and bonus issues from Upstox's corporate actions answer (GET /v2/fundamentals/{isin}/corporate-actions):
+    [{date (ex-date), ratios (possible price divisors, most likely first), kind, text}]. Upstox gives a ratio text such as
+    "1:1"; which side is which is not documented, so every reading is kept and the price gap later decides."""
+    out = []
+    for a in data if isinstance(data, list) else []:
+        if not isinstance(a, dict):
+            continue
+        name = str(a.get("name") or "")
+        kind = "bonus" if re.search(r"bonus", name, re.I) else "split" if re.search(r"split|sub[- ]?division|face value", name, re.I) else None
+        if not kind:
+            continue
+        det = {str(x.get("name") or "").strip().lower(): str(x.get("value") or "") for x in (a.get("event_details") or []) if isinstance(x, dict)}
+        ex = next((v for k, v in det.items() if k.startswith("ex") and "date" in k and v), None) or a.get("expiry_date")
+        try:
+            d = dt.datetime.strptime(str(ex).strip()[:11], "%d %b %Y").date().isoformat()
+        except ValueError:
+            try:
+                d = dt.date.fromisoformat(str(ex)[:10]).isoformat()
+            except ValueError:
+                continue
+        texts = [str(a.get("ratio") or "")] + list(det.values())
+        cand = []
+        for t in texts:
+            m = re.search(r"(\d+(?:\.\d+)?)\s*:\s*(\d+(?:\.\d+)?)", t)
+            if m:
+                x, y = float(m.group(1)), float(m.group(2))
+                if x > 0 and y > 0:
+                    cand += [(x + y) / y, (x + y) / x] if kind == "bonus" else [x / y, y / x]
+                break
+        fv = [v for k, v in det.items() if "face value" in k or k.endswith("fv") or " fv" in k]
+        old = next((_num(v) for k, v in det.items() if ("old" in k or "from" in k) and ("fv" in k or "face" in k)), None)
+        new = next((_num(v) for k, v in det.items() if ("new" in k or k.startswith("to")) and ("fv" in k or "face" in k)), None)
+        if old and new:
+            cand.insert(0, old / new)
+        for t in texts:                               # "from Rs.10 to Rs.2" / "Rs 10/- to Rs 1/-"
+            m = re.search(r"(?:rs\.?|₹)\s*(\d+(?:\.\d+)?)\D{1,20}?(?:rs\.?|₹)\s*(\d+(?:\.\d+)?)", t, re.I)
+            if m and kind == "split" and _num(m.group(2)):
+                cand.append(float(m.group(1)) / float(m.group(2)))
+        cand = [c for i, c in enumerate(cand) if c > 1.0001 and all(abs(c - o) > 1e-6 for o in cand[:i])]
+        text = f"{name} {a.get('ratio') or ''}".strip() + (f"; {det.get('details')}" if det.get("details") else "")
+        out.append({"date": d, "ratios": cand, "kind": kind, "text": text[:200]})
+    return out
+
+
+SRC_NAME = {"upstox": "Upstox", "yahoo": "Yahoo"}
+
+
+def resolve(rows: list[list], official: list[dict] | None, old: list[dict], src: str = "upstox") -> list[dict]:
+    """This stock's events. Listed ones (Upstox, earlier Yahoo) are applied only where our own prices show the matching
+    overnight gap within 4 sessions (moved to that day); one not yet reached is kept as upcoming. Clear split-sized gaps
+    nobody lists are added from the prices. official=None re-checks only what is stored; a fresh list is merged with the
+    stored one (Upstox only answers for about the last year, so older events are kept)."""
+    keep = []
+    for e in old:
+        if e["source"] in SRC_NAME:
+            alt = e.get("alt") or {}
+            keep.append({"date": alt.get("date") or e["date"], "ratios": alt.get("ratios") or [e["ratio"]], "kind": alt.get("kind", ""),
+                         "text": alt.get("text") or "", "src": e["source"]})
+    ev = [{**x, "src": src} for x in official or []]
+    have = {(x["date"], x["kind"]) for x in ev}
+    ev += [x for x in keep if (x["date"], x["kind"]) not in have]      # never forget a stored event just because a later answer omits it
     first, last = (rows[0][0][:10], rows[-1][0][:10]) if rows else ("9999", "0000")
     out = []
-    for e in ys:
-        d, r = e["date"], float(e["ratio"])
-        if r <= 0 or abs(r - 1) < 1e-6:
+    for e in ev:
+        d, who = e["date"], SRC_NAME.get(e["src"], e["src"])
+        what = e.get("text") or e.get("kind") or "split/bonus"
+        alt = {"date": d, "ratios": e["ratios"], "kind": e.get("kind"), "text": e.get("text")}
+        if not e["ratios"]:
+            out.append({"date": d, "ratio": 1.0, "gap": None, "source": e["src"], "status": "unconfirmed", "alt": alt,
+                        "note": f"{who}: {what} (ex-date {d}); the ratio could not be read"})
             continue
-        hit = confirm(rows, d, r)
-        if hit:
-            out.append({"date": hit[0], "ratio": r, "gap": round(hit[1], 4), "source": "yahoo", "status": "applied",
-                        "note": f"Yahoo lists {ratio_label(r)} on {d}" + (f"; the price gap is on {hit[0]}" if hit[0] != d else "") + f"; gap {hit[1]:.3f}x"})
+        hits = [(confirm(rows, d, r), r) for r in e["ratios"]]
+        hits = [(h, r) for h, r in hits if h]
+        if hits:
+            h, r = min(hits, key=lambda x: abs(x[0][1] / x[1] - 1))
+            out.append({"date": h[0], "ratio": r, "gap": round(h[1], 4), "source": e["src"], "status": "applied", "alt": alt,
+                        "note": f"{who}: {what} (ex-date {d})" + (f"; price gap on {h[0]}" if h[0] != d else "") + f"; gap {h[1]:.3f}x matches {ratio_label(r)}"})
+        elif d > last:
+            out.append({"date": d, "ratio": e["ratios"][0], "gap": None, "source": e["src"], "status": "upcoming", "alt": alt,
+                        "note": f"{who}: {what}, ex-date {d}; applied once the prices show it"})
         else:
-            why = "before this stock's price history" if d <= first else "after the latest candle" if d > last else "the prices show no matching gap"
-            out.append({"date": d, "ratio": r, "gap": None, "source": "yahoo", "status": "unconfirmed",
-                        "note": f"Yahoo lists {ratio_label(r)} on {d}; not applied: {why}"})
-    near = {dt.date.fromisoformat(e["date"]) for e in out}
+            why = "before this stock's price history" if d <= first else "the prices show no matching gap"
+            out.append({"date": d, "ratio": e["ratios"][0], "gap": None, "source": e["src"], "status": "unconfirmed", "alt": alt,
+                        "note": f"{who}: {what} (ex-date {d}); not applied: {why}"})
+    near = {dt.date.fromisoformat(e["date"]) for e in out} | {dt.date.fromisoformat(e["alt"]["date"]) for e in out}
     for e in detect(rows):
         x = dt.date.fromisoformat(e["date"])
         if any(abs((x - y).days) <= 7 for y in near):
@@ -220,7 +295,7 @@ CREATE TABLE IF NOT EXISTS candles(sid INTEGER NOT NULL, iv INTEGER NOT NULL, t 
 CREATE TABLE IF NOT EXISTS coverage(sid INTEGER NOT NULL, iv INTEGER NOT NULL, rows INTEGER, t0 INTEGER, t1 INTEGER, updated TEXT,
     PRIMARY KEY(sid, iv));
 CREATE TABLE IF NOT EXISTS actions(sid INTEGER NOT NULL, d TEXT NOT NULL, ratio REAL NOT NULL, source TEXT NOT NULL,
-    status TEXT NOT NULL, gap REAL, note TEXT, user TEXT, found TEXT, PRIMARY KEY(sid, d));
+    status TEXT NOT NULL, gap REAL, note TEXT, user TEXT, found TEXT, alt TEXT, PRIMARY KEY(sid, d));
 CREATE VIEW IF NOT EXISTS candles_v AS
   SELECT s.market, s.sym, CASE c.iv WHEN 0 THEN 'day' WHEN 1 THEN '60m' ELSE '15m' END AS interval,
          CASE c.iv WHEN 0 THEN date(c.t * 60, 'unixepoch') ELSE strftime('%Y-%m-%d %H:%M', c.t * 60, 'unixepoch') END AS time,
@@ -240,6 +315,8 @@ class Store:
         self.db = sqlite3.connect(self.path, check_same_thread=False, timeout=30)
         self.db.executescript(SCHEMA)
         self.db.execute("PRAGMA synchronous=NORMAL")
+        if "alt" not in {r[1] for r in self.db.execute("PRAGMA table_info(actions)")}:
+            self.db.execute("ALTER TABLE actions ADD COLUMN alt TEXT")   # listed ratios and the source's own date and text
         self.sids: dict[tuple, int] = {}
         self.acts: dict[int, list] = {}          # sid -> [(date, ratio)] applied, newest first (cache)
         self.version = 0                         # bumped whenever split/bonus adjustments change
@@ -300,7 +377,7 @@ class Store:
         return self.acts[sid]
 
     def actions(self, market: str = "nse", sym: str | None = None) -> list[dict]:
-        q = ("SELECT s.sym, s.name, a.d, a.ratio, a.source, a.status, a.gap, a.note, a.user, a.found FROM actions a JOIN symbols s ON s.id=a.sid "
+        q = ("SELECT s.sym, s.name, a.d, a.ratio, a.source, a.status, a.gap, a.note, a.user, a.found, a.alt FROM actions a JOIN symbols s ON s.id=a.sid "
              "WHERE s.market=?")
         args = [market]
         if sym:
@@ -309,10 +386,14 @@ class Store:
         with self.lock:
             cur = self.db.execute(q + " ORDER BY a.d DESC", args).fetchall()
         out = []
-        for sy, nm, d, r, src, stt, gap, note, user, found in cur:
+        for sy, nm, d, r, src, stt, gap, note, user, found, alt in cur:
             on = user == "apply" or (user is None and stt == "applied")
+            try:
+                alt = json.loads(alt) if alt else None
+            except ValueError:
+                alt = None
             out.append({"sym": sy, "name": nm, "date": d, "ratio": r, "label": ratio_label(r), "source": src, "status": stt, "gap": gap,
-                        "note": note, "user": user, "applied": on, "found": found})
+                        "note": note, "user": user, "applied": on, "found": found, "alt": alt, "kind": (alt or {}).get("kind")})
         return out
 
     def set_actions(self, market: str, sym: str, events: list[dict]):
@@ -322,12 +403,14 @@ class Store:
             return
         with self.lock:
             users = dict(self.db.execute("SELECT d, user FROM actions WHERE sid=? AND user IS NOT NULL", (sid,)).fetchall())
-            before = self.db.execute("SELECT d, ratio, status FROM actions WHERE sid=? ORDER BY d", (sid,)).fetchall()
+            before = self.db.execute("SELECT d, ratio, status, found FROM actions WHERE sid=? ORDER BY d", (sid,)).fetchall()
+            found_at = {d: f for d, _, _, f in before}
+            before = [(d, r, st) for d, r, st, _ in before]
             self.db.execute("DELETE FROM actions WHERE sid=?", (sid,))
             now = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-            self.db.executemany("INSERT OR REPLACE INTO actions VALUES(?,?,?,?,?,?,?,?,?)",
+            self.db.executemany("INSERT OR REPLACE INTO actions(sid, d, ratio, source, status, gap, note, user, found, alt) VALUES(?,?,?,?,?,?,?,?,?,?)",
                                 [(sid, e["date"], float(e["ratio"]), e["source"], e["status"], e.get("gap"), e.get("note"), users.pop(e["date"], None),
-                                  e.get("found") or now) for e in events])
+                                  found_at.get(e["date"]) or now, json.dumps(e["alt"]) if e.get("alt") else None) for e in events])
             after = self.db.execute("SELECT d, ratio, status FROM actions WHERE sid=? ORDER BY d", (sid,)).fetchall()
             self.db.commit()
         self.acts.pop(sid, None)
@@ -517,10 +600,14 @@ class Downloader:
     ACT_EVERY_DAYS = 7
 
     def _tick_actions(self, now: dt.datetime):
-        """Once a week (any evening after 19:00 IST), or to finish a sweep Yahoo paused, look up every stock's splits."""
+        """Once a week, on a weekday evening after the day's NSE update, ask Upstox for every stock's splits and bonus issues
+        (one request a stock, paced like the downloads); a sweep cut off by a logout continues after the next login."""
         a = self.ajob
-        if now.strftime("%H:%M") < "19:00" or (self.athread and self.athread.is_alive()) or (self.thread and self.thread.is_alive()):
+        if not self.rest or now.weekday() >= 5 or now.strftime("%H:%M") < self.cfg["time"] or (self.athread and self.athread.is_alive()) \
+                or (self.thread and self.thread.is_alive()):
             return
+        if self.cfg["eod"] and (self.cfg["last"].get("nse") or {}).get("date") != now.date().isoformat():
+            return                                     # the day's candles first
         today = now.date().isoformat()
         if a.get("last_try") == today:
             return
@@ -538,6 +625,8 @@ class Downloader:
     def actions_start(self, resume: bool = False, kind: str = "manual") -> dict:
         if self.athread and self.athread.is_alive():
             raise Busy("The split and bonus lookup is already running")
+        if not self.rest:
+            raise Busy("Log in to Upstox first (the lookup uses Upstox's corporate actions API)")
         if not resume or not self.ajob.get("syms"):
             syms = self.nse_stocks()
             if not syms:
@@ -574,44 +663,69 @@ class Downloader:
         j["possible"] = sum(1 for e in a if e["status"] == "possible" and not e["user"])
         return j
 
+    def isins(self) -> dict:
+        with self.store.lock:
+            cur = self.store.db.execute("SELECT sym, key FROM symbols WHERE market='nse' AND key LIKE 'NSE_EQ|%'").fetchall()
+        return {sym: key.split("|", 1)[1] for sym, key in cur if key and key.split("|", 1)[1].startswith("IN")}
+
+    def _corp(self, isin: str) -> list | None:
+        """Upstox corporate actions for one ISIN (about the last year, plus announced ones); None if Upstox has nothing."""
+        for attempt in range(4):
+            if self.astop.is_set():
+                return None
+            if not self.rest:
+                raise PermissionError("no Upstox session")
+            try:
+                j = self.rest.get(f"/v2/fundamentals/{isin}/corporate-actions")
+                return j.get("data") or []
+            except requests.HTTPError as e:
+                code = e.response.status_code if e.response is not None else 0
+                if code == 429:
+                    self.astop.wait(20 * (attempt + 1))
+                    continue
+                if code in (400, 404):
+                    return None
+                if code in (401, 403):
+                    raise PermissionError("Upstox token expired")
+                raise
+            except requests.RequestException:
+                self.astop.wait(5 * (attempt + 1))
+        raise RuntimeError("Upstox did not answer after several tries")
+
     def _actions_run(self):
-        from usfeed import Refused, Yahoo
         j = self.ajob
-        y = getattr(self, "yahoo", None) or Yahoo()
-        self.yahoo = y
         try:
-            syms = j["syms"]
+            syms, isin = j["syms"], self.isins()
             while j["i"] < len(syms):
                 if self.astop.is_set():
                     return
+                while self.busy() or (self.thread and self.thread.is_alive()):
+                    if self.astop.wait(10):            # let the scanner's load and history downloads go first
+                        return
                 sym = syms[j["i"]]
                 j["current"] = sym
-                try:
-                    ys = y.splits(quote(sym, safe="&-") + ".NS")
-                except Refused as e:
-                    j["state"] = "paused"
-                    j["note"] = f"{e}; continues on the next evening (meanwhile the prices were checked for split-sized gaps)"
-                    for rest in syms[j["i"]:]:          # still catch clear splits from the prices alone
-                        if self.astop.is_set():
-                            break
-                        try:
-                            self.refresh_actions(rest)
-                        except Exception:
-                            log.exception("split check %s", rest)
-                    return
-                except Exception as e:
-                    ys = None                          # unknown to Yahoo or a hiccup: keep what is stored, still scan the prices
-                    j["errors"] = (j.get("errors", []) + [f"{sym}: {str(e)[:120]}"])[-30:]
-                self.refresh_actions(sym, ys)
+                found = None
+                if sym in isin:
+                    try:
+                        data = self._corp(isin[sym])
+                        found = parse_upstox(data) if data is not None else None
+                    except PermissionError:
+                        raise
+                    except Exception as e:
+                        j["errors"] = (j.get("errors", []) + [f"{sym}: {str(e)[:120]}"])[-30:]
+                self.refresh_actions(sym, found)
                 j["i"] += 1
                 if j["i"] % 20 == 0:
                     self._save_ajob()
-                self.astop.wait(1.5)                   # gentle with Yahoo
+                self.astop.wait(self.gap)             # paced like the downloads
             j["state"] = "done"
             j["last_full"] = dt.datetime.now(IST).date().isoformat()
             j["note"] = f"Finished {dt.datetime.now(IST):%Y-%m-%d %H:%M}"
             j["current"] = ""
             j["syms"] = []
+        except PermissionError:
+            j["state"] = "paused"
+            j["note"] = "Needs the Upstox login; continues after the next login"
         except Exception as e:
             log.exception("actions job")
             j["state"] = "failed"
@@ -619,9 +733,9 @@ class Downloader:
         finally:
             self._save_ajob()
 
-    def refresh_actions(self, sym: str, yahoo: list[dict] | None = None):
+    def refresh_actions(self, sym: str, official: list[dict] | None = None):
         rows = self.store.rows("nse", "day", sym)
-        self.store.set_actions("nse", sym, resolve(rows, yahoo, self.store.actions("nse", sym)))
+        self.store.set_actions("nse", sym, resolve(rows, official, self.store.actions("nse", sym), "upstox"))
 
     def detect_all(self):
         """After each daily update: look for new split-sized gaps in every stock (no requests)."""
