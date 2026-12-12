@@ -85,6 +85,11 @@ class Store:
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.executescript(SCHEMA)
+        have = {r[1] for r in self.db.execute("PRAGMA table_info(backtests)")}
+        if "maxdd_pct" not in have:                     # portfolio figures for the history list; older runs filled from their results
+            for c in ("cagr_pct", "maxdd_pct", "sharpe"):
+                self.db.execute(f"ALTER TABLE backtests ADD COLUMN {c} REAL")
+            self._fill_backtests()
 
     def _x(self, sql: str, args=()):
         with self.lock:
@@ -115,20 +120,33 @@ class Store:
     def add_backtest(self, at: str, result: dict, opts: dict, text: str = "") -> int:
         """Keep one builder run: its rules, options, headline numbers and the whole result (trades included), compressed."""
         import zlib
-        st, sp = result.get("stats") or {}, result.get("spec") or {}
+        st, sp, po = result.get("stats") or {}, result.get("spec") or {}, result.get("portfolio") or {}
         with self.lock:
             cur = self.db.execute(
-                "INSERT INTO backtests(at,name,tf,tested_on,rules,n,win_pct,avg_ret,pf,avg_days,spec,opts,text,result) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO backtests(at,name,tf,tested_on,rules,n,win_pct,avg_ret,pf,avg_days,spec,opts,text,result,cagr_pct,maxdd_pct,sharpe) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (at, sp.get("name"), result.get("tf"), result.get("tested_on"), result.get("description"), st.get("n"), st.get("win_pct"),
                  st.get("avg_ret"), st.get("pf"), st.get("avg_days"), _dumps(sp), _dumps(opts), text or None,
-                 zlib.compress(_dumps(result).encode(), 6)))
+                 zlib.compress(_dumps(result).encode(), 6), po.get("cagr_pct"), po.get("maxdd_pct"), po.get("sharpe")))
             rid = cur.lastrowid
             self.db.execute("DELETE FROM backtests WHERE starred=0 AND id NOT IN (SELECT id FROM backtests WHERE starred=0 ORDER BY id DESC LIMIT ?)",
                             (KEEP_BACKTESTS,))
         return rid
 
+    def _fill_backtests(self):
+        import zlib
+        for rid, blob in self.db.execute("SELECT id, result FROM backtests").fetchall():
+            try:
+                p = json.loads(zlib.decompress(blob).decode()).get("portfolio") or {}
+            except Exception:
+                continue
+            if p.get("maxdd_pct") is not None:
+                self.db.execute("UPDATE backtests SET cagr_pct=?, maxdd_pct=?, sharpe=? WHERE id=?",
+                                (p.get("cagr_pct"), p.get("maxdd_pct"), p.get("sharpe"), rid))
+
     def backtests(self, limit: int = 300) -> list[dict]:
-        cols = ["id", "at", "name", "tf", "tested_on", "rules", "n", "win_pct", "avg_ret", "pf", "avg_days", "starred", "note", "opts", "text"]
+        cols = ["id", "at", "name", "tf", "tested_on", "rules", "n", "win_pct", "avg_ret", "pf", "avg_days", "starred", "note", "opts", "text",
+                "cagr_pct", "maxdd_pct", "sharpe"]
         rows = self._rows(f"SELECT {','.join(cols)} FROM backtests ORDER BY starred DESC, id DESC LIMIT ?", (limit,))
         return [{**dict(zip(cols, r)), "opts": json.loads(r[13] or "{}")} for r in rows]
 

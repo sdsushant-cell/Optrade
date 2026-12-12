@@ -581,9 +581,17 @@ def stats(trades: list[dict]) -> dict:
     gw = sum(t["ret_pct"] for t in wins)
     gl = -sum(t["ret_pct"] for t in trades if t["ret_pct"] <= 0)
     rs = [t["r"] for t in trades if t.get("r") is not None]
+    losses = [t["ret_pct"] for t in trades if t["ret_pct"] <= 0]
+    aw = gw / len(wins) if wins else None
+    al = sum(losses) / len(losses) if losses else None
+    streak = run = 0
+    for t in sorted(trades, key=lambda t: str(t.get("exit_date") or "")):     # longest run of losing trades, in exit order
+        run = run + 1 if t["ret_pct"] <= 0 else 0
+        streak = max(streak, run)
     return {"n": n, "win_pct": len(wins) / n * 100, "avg_ret": sum(t["ret_pct"] for t in trades) / n, "avg_r": sum(rs) / len(rs) if rs else None,
             "pf": gw / gl if gl else None, "avg_days": sum(t["days"] for t in trades) / n,
-            "best": max(t["ret_pct"] for t in trades), "worst": min(t["ret_pct"] for t in trades)}
+            "best": max(t["ret_pct"] for t in trades), "worst": min(t["ret_pct"] for t in trades),
+            "avg_win": aw, "avg_loss": al, "payoff": aw / -al if aw and al else None, "max_losing_streak": streak}
 
 
 # ---------- weekly / monthly candles, and rank-and-hold rotation ----------
@@ -621,7 +629,7 @@ def rotate_run(p: Panel, s: dict, start=None, bench: pd.Series | None = None) ->
     why0 = reasoner(p, s)
     unit = {"week": "-week ", "month": "-month "}.get(s.get("bars"))
     why = (lambda i, j: why0(i, j).replace("-day ", unit)) if unit else why0
-    cash, hold, eq, trades, book = 1.0, {}, [], [], []        # hold: j -> [qty, entry_i, entry_px, cost]
+    cash, hold, eq, trades, book, inv = 1.0, {}, [], [], [], []       # hold: j -> [qty, entry_i, entry_px, cost]
 
     def picks(i):
         js = np.flatnonzero(ok[i])
@@ -655,6 +663,7 @@ def rotate_run(p: Panel, s: dict, start=None, bench: pd.Series | None = None) ->
                 cash -= spend
             book.append({"date": dates[i], "picks": [cols[j] for j in want]})
         eq.append(cash + sum(q * px[i, j] for j, (q, *_ ) in hold.items()))
+        inv.append(1 - cash / eq[-1] if eq[-1] > 0 else 0)
     last = len(idx) - 1
     active = [{"sym": cols[j], "setup": s["name"], "signal_date": dates[ei], "entry_date": dates[ei], "entry": ep, "last": float(px[last, j]),
                "days": last - ei, "ret_pct": (px[last, j] / ep - 1) * 100, "stop": None, "tgt": None, "r": None, "why": why(ei, j)}
@@ -662,11 +671,9 @@ def rotate_run(p: Panel, s: dict, start=None, bench: pd.Series | None = None) ->
     now = [{"sym": cols[j], "setup": s["name"], "date": dates[last], "close": float(px[last, j]), "rank": float(rank[last, j]),
             "stop": None, "tgt": None, "risk_pct": None, "why": why(last, j)} for j in picks(last)]
     e = pd.Series(eq, index=idx[i0:])
-    port = {"every": rot["every"], "top": rot["top"], "rebalances": book[-60:][::-1], **_curve_stats(e)}
-    if bench is not None and len(bench.dropna()):
-        b = bench.reindex(e.index, method="ffill").dropna()
-        if len(b) > 2:
-            port["bench"] = _curve_stats(b / b.iloc[0])
+    port = {"every": rot["every"], "top": rot["top"], "rebalances": book[-60:][::-1], **_curve_stats(e),
+            "exposure_pct": float(np.mean(inv) * 100) if inv else None}
+    _add_bench(port, e, bench)
     for t in trades + active + now:
         for k, v in t.items():
             if isinstance(v, np.generic):
@@ -698,7 +705,7 @@ def portfolio(p: Panel, trades: list, active: list, start=None, bench: pd.Series
         if x is None:
             continue
         ins.setdefault(i, []).append((t["sym"], j, x, float(t["entry"]), t.get("ret_pct") if t.get("exit_date") else None))
-    cash, hold, eq, taken, skipped, used = 1.0, [], [], 0, 0, 0
+    cash, hold, eq, taken, skipped, used, inv = 1.0, [], [], 0, 0, 0, []
     for i in range(i0, last + 1):
         keep = []
         for h in hold:                                    # h: [alloc, entry_px, j, exit_i, ret]
@@ -721,13 +728,30 @@ def portfolio(p: Panel, trades: list, active: list, start=None, bench: pd.Series
             taken += 1
         used = max(used, len(hold))
         eq.append(cash + sum(h[0] * px[i, h[2]] / h[1] for h in hold if np.isfinite(px[i, h[2]])))
+        inv.append(1 - cash / eq[-1] if eq[-1] > 0 else 0)
     e = pd.Series(eq, index=idx[i0:])
-    port = {"every": None, "top": slots, "slots": slots, "taken": taken, "skipped": skipped, "rebalances": [], **_curve_stats(e)}
-    if bench is not None and len(bench.dropna()) and len(e):
-        b = bench.reindex(e.index, method="ffill").dropna()
-        if len(b) > 2:
-            port["bench"] = _curve_stats(b / b.iloc[0])
+    port = {"every": None, "top": slots, "slots": slots, "taken": taken, "skipped": skipped, "rebalances": [], **_curve_stats(e),
+            "exposure_pct": float(np.mean(inv) * 100) if inv else None}
+    _add_bench(port, e, bench)
     return port
+
+
+def _add_bench(port: dict, e: pd.Series, bench: pd.Series | None):
+    """The Nifty's own figures over the same span, and the strategy's beta, alpha and correlation against it."""
+    if bench is None or not len(bench.dropna()) or not len(e):
+        return
+    b = bench.reindex(e.index, method="ffill").dropna()
+    if len(b) <= 2:
+        return
+    port["bench"] = _curve_stats(b / b.iloc[0])
+    r = pd.concat([e.pct_change(), b.pct_change()], axis=1).dropna()
+    if len(r) > 10 and r.iloc[:, 1].var() > 0:
+        yrs = max((e.index[-1] - e.index[0]).days / 365.25, 1 / 52)
+        per = len(e) / yrs
+        beta = float(r.iloc[:, 0].cov(r.iloc[:, 1]) / r.iloc[:, 1].var())
+        port["beta"] = beta
+        port["alpha_pct"] = float((r.iloc[:, 0].mean() - beta * r.iloc[:, 1].mean()) * per * 100)
+        port["corr"] = float(r.iloc[:, 0].corr(r.iloc[:, 1]))
 
 
 def _curve_stats(e: pd.Series) -> dict:
@@ -741,9 +765,38 @@ def _curve_stats(e: pd.Series) -> dict:
     pts = e.iloc[::step]
     if pts.index[-1] != e.index[-1]:
         pts = pd.concat([pts, e.iloc[-1:]])
-    return {"total_pct": float((e.iloc[-1] / e.iloc[0] - 1) * 100), "cagr_pct": float(((e.iloc[-1] / e.iloc[0]) ** (1 / yrs) - 1) * 100),
-            "maxdd_pct": float((e / e.cummax() - 1).min() * 100), "sharpe": float(r.mean() / r.std() * np.sqrt(per)) if r.std() > 0 else 0.0,
-            "years": round(yrs, 2), "curve": [[d.strftime("%Y-%m-%d"), round(float(v / e.iloc[0]), 4)] for d, v in pts.items()]}
+    dd = e / e.cummax() - 1
+    trough = dd.idxmin()
+    peak = e.loc[:trough].idxmax()
+    after = e.loc[trough:]
+    rec = after[after >= e.loc[peak]]
+    longest, start = 0, None                   # longest time below an earlier high, in calendar days
+    for d, v in dd.items():
+        if v < 0 and start is None:
+            start = d
+        elif v >= 0 and start is not None:
+            longest, start = max(longest, (d - start).days), None
+    if start is not None:
+        longest = max(longest, (e.index[-1] - start).days)
+    down = np.sqrt((np.minimum(r, 0) ** 2).mean())
+    cagr = ((e.iloc[-1] / e.iloc[0]) ** (1 / yrs) - 1) * 100
+    maxdd = dd.min() * 100
+    day = lambda d: d.strftime("%Y-%m-%d")
+    ye = e.groupby(e.index.year).last()
+    ys = pd.concat([pd.Series([e.iloc[0]], index=[ye.index[0] - 1]), ye])
+    me = e.groupby([e.index.year, e.index.month]).last()
+    mr = (pd.concat([pd.Series([e.iloc[0]]), pd.Series(me.values)]).pct_change().dropna())
+    return {"total_pct": float((e.iloc[-1] / e.iloc[0] - 1) * 100), "cagr_pct": float(cagr),
+            "maxdd_pct": float(maxdd), "sharpe": float(r.mean() / r.std() * np.sqrt(per)) if r.std() > 0 else 0.0,
+            "sortino": float(r.mean() / down * np.sqrt(per)) if down > 0 else None,
+            "calmar": float(cagr / -maxdd) if maxdd < 0 else None, "vol_pct": float(r.std() * np.sqrt(per) * 100),
+            "dd_peak": day(peak), "dd_trough": day(trough), "dd_recovered": day(rec.index[0]) if len(rec) else None,
+            "dd_longest_days": int(longest), "dd_now_pct": float(dd.iloc[-1] * 100),
+            "months_up_pct": float((mr > 0).mean() * 100) if len(mr) else None,
+            "best_month_pct": float(mr.max() * 100) if len(mr) else None, "worst_month_pct": float(mr.min() * 100) if len(mr) else None,
+            "years_ret": [[int(y), round(float(v * 100), 2)] for y, v in ys.pct_change().dropna().items()],
+            "years": round(yrs, 2), "curve": [[day(d), round(float(v / e.iloc[0]), 4)] for d, v in pts.items()],
+            "dd_curve": [[day(d), round(float(dd.loc[d] * 100), 2)] for d in pts.index]}
 
 
 # ---------- plain English -> spec, offline ----------

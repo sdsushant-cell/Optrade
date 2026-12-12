@@ -228,6 +228,15 @@ details.about p{margin:6px 0 0;max-width:80em}
    <div class="mk" id="rPK"></div>
    <div id="rPC" role="img" aria-label="Growth of 1 rupee: the rotation backtest against the Nifty 50" style="position:relative;width:100%;height:260px"></div>
    <p class="note" style="margin-top:4px"><span style="color:var(--g)">&#9644;</span> strategy &nbsp; <span style="color:var(--mu)">&#9644;</span> Nifty 50. <span id="rPN"></span></p>
+   <h3 style="font-size:16px;margin-top:14px">Drawdown: fall from the last high</h3>
+   <div id="rPD" role="img" aria-label="Drawdown of the strategy and the Nifty 50 over time" style="position:relative;width:100%;height:180px"></div>
+   <div class="two" style="margin-top:12px">
+    <div><h3 style="font-size:16px">Risk and return</h3>
+     <div class="scroll"><table><thead><tr><th>Measure</th><th class="n">Strategy</th><th class="n">Nifty 50</th></tr></thead><tbody id="rPT"></tbody></table></div></div>
+    <div><h3 style="font-size:16px">Year by year</h3>
+     <div class="scroll" style="max-height:420px"><table><thead><tr><th>Year</th><th class="n">Strategy</th><th class="n">Nifty 50</th><th class="n">Difference</th></tr></thead><tbody id="rPY"></tbody></table></div></div>
+   </div>
+   <p class="note">Sharpe and Sortino use no risk-free rate. Sortino counts only falls as risk. Calmar is the yearly growth divided by the max drawdown. Beta 1 moves like the Nifty; alpha is the yearly return beyond what the beta explains. Exposure is the average share of money invested.</p>
    <div id="rPRb"><h3 style="font-size:16px;margin-top:10px">Recent rebalances</h3>
    <div class="scroll" style="max-height:260px"><table><thead><tr><th class="nw">Date</th><th class="n">Held</th><th>Stocks</th></tr></thead><tbody id="rPR"></tbody></table></div></div>
   </div>
@@ -253,7 +262,7 @@ details.about p{margin:6px 0 0;max-width:80em}
   <label><span class="vh" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Filter</span><input type="search" id="hq" placeholder="Filter by name, rules or stocks"></label>
   <label><input type="checkbox" id="hs">Starred only</label><span class="note" id="hN" style="margin:0"></span></div>
  <p class="note" style="margin:4px 0 8px">Every backtest you run here is saved with its rules, candles, stocks, date range, results and trades. Star the ones to keep: unstarred runs beyond the latest 300 are dropped.</p>
- <div class="scroll tall"><table><thead><tr><th><span class="vh" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Starred</span>★</th><th class="nw">Run</th><th>Strategy and rules</th><th>Tested on</th><th class="n">Trades</th><th class="n">Won</th><th class="n">Avg</th><th class="n">PF</th><th class="n">Held</th><th></th></tr></thead><tbody id="hist"></tbody></table></div>
+ <div class="scroll tall"><table><thead><tr><th><span class="vh" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Starred</span>★</th><th class="nw">Run</th><th>Strategy and rules</th><th>Tested on</th><th class="n">Trades</th><th class="n">Won</th><th class="n">Avg</th><th class="n">PF</th><th class="n" title="Portfolio growth a year">CAGR</th><th class="n" title="Largest fall from a high in the portfolio">Max DD</th><th class="n">Held</th><th></th></tr></thead><tbody id="hist"></tbody></table></div>
 </section>
 </div>
 <script src="/static/lwc.js"></script>
@@ -417,8 +426,8 @@ function hDraw(){const q=$('hq').value.trim().toLowerCase(),so=$('hs').checked;
  $('hN').textContent=`${a.length} of ${H.length||0}`;const TF={day:'daily',week:'weekly',month:'monthly','60m':'1 hour','15m':'15 min'};
  $('hist').innerHTML=a.length?a.map(h=>`<tr><td><button type="button" class="hstar" data-id="${h.id}" data-on="${h.starred?1:0}" aria-pressed="${!!h.starred}" aria-label="Star run ${h.id}" title="${h.starred?'Starred: kept until deleted':'Star to keep'}">${h.starred?'★':'☆'}</button></td>
   <td class="nw">#${h.id}<br><span class="mu">${esc(h.at)}</span></td><td><b>${esc(h.name)}</b><br><span class="mu" style="font-size:12px">${esc((h.rules||'').slice(0,220))}${(h.rules||'').length>220?'…':''}</span></td>
-  <td style="font-size:13px">${esc(h.tested_on||TF[h.tf]||'')}</td><td class="n">${h.n??0}</td><td class="n">${h.n?h.win_pct.toFixed(0)+'%':'–'}</td><td class="n ${cls(h.avg_ret)}">${h.n?pc(h.avg_ret,2):'–'}</td><td class="n">${h.pf?h.pf.toFixed(2):'–'}</td><td class="n">${h.avg_days!=null?h.avg_days.toFixed(1):'–'}</td>
-  <td class="nw"><button type="button" class="bt hopen" data-id="${h.id}" style="min-height:32px;font-size:13px;padding:0 10px">Open</button> <a href="/api/swing/backtests/${h.id}/trades.csv" download>CSV</a> <button type="button" class="hdel" data-id="${h.id}" style="min-height:32px;font-size:13px;padding:0 8px;border-color:var(--rule)" aria-label="Delete run ${h.id}">Delete</button></td></tr>`).join(''):'<tr><td colspan="10" class="empty">No backtests yet.</td></tr>'}
+  <td style="font-size:13px">${esc(h.tested_on||TF[h.tf]||'')}</td><td class="n">${h.n??0}</td><td class="n">${h.n?h.win_pct.toFixed(0)+'%':'–'}</td><td class="n ${cls(h.avg_ret)}">${h.n?pc(h.avg_ret,2):'–'}</td><td class="n">${h.pf?h.pf.toFixed(2):'–'}</td><td class="n ${cls(h.cagr_pct)}">${h.cagr_pct!=null?pc(h.cagr_pct,1):'–'}</td><td class="n dn">${h.maxdd_pct!=null?pc(h.maxdd_pct,1):'–'}</td><td class="n">${h.avg_days!=null?h.avg_days.toFixed(1):'–'}</td>
+  <td class="nw"><button type="button" class="bt hopen" data-id="${h.id}" style="min-height:32px;font-size:13px;padding:0 10px">Open</button> <a href="/api/swing/backtests/${h.id}/trades.csv" download>CSV</a> <button type="button" class="hdel" data-id="${h.id}" style="min-height:32px;font-size:13px;padding:0 8px;border-color:var(--rule)" aria-label="Delete run ${h.id}">Delete</button></td></tr>`).join(''):'<tr><td colspan="12" class="empty">No backtests yet.</td></tr>'}
 $('hq').addEventListener('input',hDraw);$('hs').addEventListener('change',hDraw);
 $('hist').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const id=b.dataset.id;
  if(b.classList.contains('hstar')){await post('/api/swing/backtests/'+id,{starred:b.dataset.on!=='1'});bhist()}
@@ -434,7 +443,7 @@ function showR(){
  const x=R.stats||{},sp=R.spec;$('res').hidden=false;$('rSS').textContent='';
  $('rN').textContent=sp.name+(R.tested_on?' — '+R.tested_on:'');$('rSum').textContent=sp.summary||'';$('rDesc').textContent='Rules as run: '+R.description;
  $('rUns').hidden=!sp.unsupported;$('rUns').textContent=sp.unsupported?'Not included: '+sp.unsupported:'';
- const k=[[x.n??0,'past trades'],[x.n?x.win_pct.toFixed(0)+'%':'–','won'],[x.n?pc(x.avg_ret,2):'–','average per trade'],[x.pf?x.pf.toFixed(2):'–','profit factor'],[x.n?x.avg_days.toFixed(1):'–',(R.unit||'sessions')+' held'],[x.n?inr(CAP*x.avg_ret/100*x.n):'–',`total at ${inr(CAP)} a trade`],[R.signals.length,R.tf&&R.tf!=='day'?'match the latest candle':'matches today'],[R.active.length,'still open']];
+ const k=[[x.n??0,'past trades'],[x.n?x.win_pct.toFixed(0)+'%':'–','won'],[x.n?pc(x.avg_ret,2):'–','average per trade'],[x.pf?x.pf.toFixed(2):'–','profit factor'],...(R.portfolio&&R.portfolio.maxdd_pct!=null?[[pc(R.portfolio.cagr_pct,1),'a year (portfolio)'],[pc(R.portfolio.maxdd_pct,1),'max drawdown']]:[]),[x.n?x.avg_days.toFixed(1):'–',(R.unit||'sessions')+' held'],[x.n?inr(CAP*x.avg_ret/100*x.n):'–',`total at ${inr(CAP)} a trade`],[R.signals.length,R.tf&&R.tf!=='day'?'match the latest candle':'matches today'],[R.active.length,'still open']];
  $('rK').innerHTML=k.map(([v,l])=>`<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
  $('rSig').innerHTML=R.signals.length?R.signals.map(s=>`<tr ${row(s.sym)}><td class="sym">${esc(s.sym)}</td><td class="n">${f2(s.close)}</td><td class="n">${f2(s.stop)}</td><td class="n">${f2(s.tgt)}</td><td class="n">${Math.floor(CAP/s.close)}</td><td class="w">${esc(s.why)}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">No stock matches on the latest candle.</td></tr>';
  const lst=a=>a.length?'<dl class="rows">'+a.map(b=>`<dt>${esc(b.sym)} <span class="mu">${b.n} trades, ${b.win_pct.toFixed(0)}% won</span></dt><dd class="${cls(b.avg_ret)}">${pc(b.avg_ret)}</dd>`).join('')+'</dl>':'<p class="note">Not enough trades per stock.</p>';
@@ -442,7 +451,18 @@ function showR(){
  const P=R.portfolio;$('rP').hidden=!P;$('rSave').hidden=!!(sp.rotate||sp.bars);$('rSigH').textContent=sp.rotate?'Picks on the latest candle':'Matches today';
  if(P){const bb=P.bench||{},sh=v=>v==null?'–':v.toFixed(2);
   $('rPK').innerHTML=[[pc(P.cagr_pct),'a year (Nifty '+pc(bb.cagr_pct)+')',cls(P.cagr_pct)],[pc(P.maxdd_pct,0),'worst drop (Nifty '+pc(bb.maxdd_pct,0)+')','dn'],[sh(P.sharpe),'Sharpe (Nifty '+sh(bb.sharpe)+')'],[pc(P.total_pct,0),'total over '+P.years+' years',cls(P.total_pct)],...(P.every?[[P.top,'stocks at most'],['every '+(P.every>1?P.every+' ':'')+(R.unit||'candles').replace(/s$/,'')+(P.every>1?'s':''),'rebalance']]:[[P.slots,'slots of equal money'],[P.taken+' of '+(P.taken+P.skipped),'signals taken']])].map(([v,k,c])=>`<div><b class="${c||''}">${esc(v)}</b><span>${k}</span></div>`).join('');
-  curve($('rPC'),P.curve||[],bb.curve||[]);$('rPN').textContent=P.note||'';$('rPRb').hidden=!P.every;
+  curve($('rPC'),P.curve||[],bb.curve||[]);ddCurve($('rPD'),P.dd_curve||[],bb.dd_curve||[]);
+  const f=(v,d=2)=>v==null?'–':(+v).toFixed(d),sh0=v=>v==null?'–':Math.round(v)+'%',p1=v=>v==null?'–':pc(v,1),dd=v=>v?dfmt(v):'not yet',dy=v=>v==null?'–':v>=365?(v/365.25).toFixed(1)+' years':v>=60?Math.round(v/30.4)+' months':v+' days';
+  const rows=[['Growth a year (CAGR)',p1(P.cagr_pct),p1(bb.cagr_pct)],['Total return',p1(P.total_pct),p1(bb.total_pct)],
+   ['Max drawdown',p1(P.maxdd_pct),p1(bb.maxdd_pct)],['Max drawdown: from high',dd(P.dd_peak),dd(bb.dd_peak)],['… to low',dd(P.dd_trough),dd(bb.dd_trough)],['… back to the high',dd(P.dd_recovered),dd(bb.dd_recovered)],
+   ['Longest time below a high',dy(P.dd_longest_days),dy(bb.dd_longest_days)],['Drawdown now',p1(P.dd_now_pct),p1(bb.dd_now_pct)],
+   ['Volatility a year',p1(P.vol_pct),p1(bb.vol_pct)],['Sharpe ratio',f(P.sharpe),f(bb.sharpe)],['Sortino ratio',f(P.sortino),f(bb.sortino)],['Calmar ratio',f(P.calmar),f(bb.calmar)],
+   ['Months up',sh0(P.months_up_pct),sh0(bb.months_up_pct)],['Best month',p1(P.best_month_pct),p1(bb.best_month_pct)],['Worst month',p1(P.worst_month_pct),p1(bb.worst_month_pct)],
+   ['Beta to Nifty',f(P.beta),'1.00'],['Alpha a year',p1(P.alpha_pct),'–'],['Correlation with Nifty',f(P.corr),'1.00'],['Money invested on average',sh0(P.exposure_pct),'100%']];
+  if(x.n)rows.push(['Trades: average win',p1(x.avg_win),''],['Trades: average loss',p1(x.avg_loss),''],['Payoff (average win ÷ average loss)',f(x.payoff),''],['Expectancy per trade',p1(x.avg_ret),''],['Longest losing streak',x.max_losing_streak!=null?x.max_losing_streak+' trades':'–',''],['Best / worst trade',p1(x.best)+' / '+p1(x.worst),'']);
+  $('rPT').innerHTML=rows.map(r=>`<tr><td>${r[0]}</td><td class="n">${r[1]}</td><td class="n mu">${r[2]}</td></tr>`).join('');
+  const by=new Map((bb.years_ret||[]).map(y=>[y[0],y[1]]));
+  $('rPY').innerHTML=(P.years_ret||[]).slice().reverse().map(([y,v])=>{const b=by.get(y);return `<tr><td>${y}</td><td class="n ${cls(v)}">${pc(v,1)}</td><td class="n mu">${b==null?'–':pc(b,1)}</td><td class="n ${b==null?'':cls(v-b)}">${b==null?'–':pc(v-b,1)}</td></tr>`}).join('')||'<tr><td colspan="4" class="empty">Less than a year.</td></tr>';$('rPN').textContent=P.note||'';$('rPRb').hidden=!P.every;
   $('rPR').innerHTML=(P.rebalances||[]).map(b=>`<tr><td class="nw">${dfmt(b.date)}</td><td class="n">${b.picks.length}</td><td>${esc(b.picks.join(', '))||'<span class="mu">cash</span>'}</td></tr>`).join('')||'<tr><td colspan="3" class="empty">None.</td></tr>'}
 }
 const CURVES=new Map();
@@ -450,6 +470,10 @@ function curve(el,A,B){let w=CURVES.get(el.id);if(!w){w=OC.chart(el,{kind:'line'
  if(A.length<2){w.empty('Not enough history');return}
  const d=a=>a.map(x=>({time:x[0],value:x[1]})),t0=A[0][0];
  w.set({key:t0+A.length,lines:[{id:'s',name:'Strategy',color:'g',width:2.5,data:d(A)},{id:'b',name:'Nifty 50',color:'mu',width:1.5,data:d(B.filter(x=>x[0]>=t0))}]})}
+function ddCurve(el,A,B){let w=CURVES.get(el.id);if(!w){w=OC.chart(el,{kind:'line',fit:true,fmt:v=>v.toFixed(1)+'%'});CURVES.set(el.id,w)}
+ if(A.length<2){w.empty('Not enough history');return}
+ const d=a=>a.map(x=>({time:x[0],value:x[1]})),t0=A[0][0];
+ w.set({key:'dd'+t0+A.length,lines:[{id:'s',name:'Strategy',color:'r',width:2,data:d(A)},{id:'b',name:'Nifty 50',color:'mu',width:1.5,data:d(B.filter(x=>x[0]>=t0))}]})}
 function rTrades(){
  if(!R)return;const w=$('rW').checked,a=R.trades.filter(t=>!w||t.ret_pct>0);
  $('rTN').textContent=`${a.length} of ${R.ntrades}${R.ntrades>R.trades.length?' (latest '+R.trades.length+' kept)':''}`;
