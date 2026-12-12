@@ -121,6 +121,9 @@ details.about p{margin:6px 0 0;max-width:80em}
 .fig{min-height:max(380px,calc(100svh - 240px))}
 .scroll.tall{max-height:calc(100svh - 260px)}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ctlrow{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:end;margin:12px 0 0}
+.ctlrow label{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--mu)}
+.ctlrow input[type=date]{font:15px Inter,sans-serif;min-height:40px;padding:4px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
 </style></head><body>
 <header class="app">
  <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/">Options</a><a id="inL" href="/in">NSE stocks</a><a id="usL" href="/us">US stocks</a><a id="swL" href="/swing" aria-current="page">Swing</a><a id="dtL" href="/data">Data</a></nav>
@@ -137,7 +140,7 @@ details.about p{margin:6px 0 0;max-width:80em}
   <label class="note" style="display:flex;gap:8px;align-items:center">Capital per trade, ₹ <input type="number" id="cap" min="1000" step="5000"></label></div>
  <p class="note" id="sigN" style="margin:-4px 0 10px"></p>
  <div class="scroll"><table><thead><tr><th>Stock</th><th>Setup</th><th class="n">Close</th><th class="n">Day</th><th class="n">Stop</th><th class="n">Target</th><th class="n">Risk</th><th class="n">Qty</th><th class="n">RSI</th><th class="n">Volume</th><th class="n">This setup on this stock before</th><th>Why</th></tr></thead><tbody id="sig"></tbody></table></div>
-<details class="about"><summary>About the data, backtests and costs</summary><p id="foot">Daily candles from Upstox; today's candle is provisional until the 15:30 close. Backtests run in vectorbt across every stock at once. Long only, cash stocks. Trades enter at the signal day's close; stops and targets are checked from the next session on daily highs and lows; a gap through a level fills at the open, and if a day touches both, the stop is assumed. Breakout and Pullback: stop 2 × ATR(14), target 4 × ATR (2R), stop to entry once a close is 2 ATR in profit, exit after 20 sessions. 52-week high and Minervini ride the trend: no target, exit on a close below the 50-day average, stop 10% and 8% below entry, at most 250 sessions (rules from George &amp; Hwang 2004 and Minervini's trend template; both made about 18% a year in a 2015–26 Nifty 200 test). Returns are after 0.25% round-trip costs. Past results are a backtest on the stocks in the index today, which flatters them (survivorship). No orders are placed. Not investment advice.</p></details>
+<details class="about"><summary>About the data, backtests and costs</summary><p id="foot">Daily candles come from the history database on the server (filled from Upstox; only missing days are fetched at login, and the daily update adds each session after the close); today's candle is built from live quotes and is provisional until the 15:30 close. <span id="dbN"></span> Backtests run in vectorbt across every stock at once. Long only, cash stocks. Trades enter at the signal day's close; stops and targets are checked from the next session on daily highs and lows; a gap through a level fills at the open, and if a day touches both, the stop is assumed. Breakout and Pullback: stop 2 × ATR(14), target 4 × ATR (2R), stop to entry once a close is 2 ATR in profit, exit after 20 sessions. 52-week high and Minervini ride the trend: no target, exit on a close below the 50-day average, stop 10% and 8% below entry, at most 250 sessions (rules from George &amp; Hwang 2004 and Minervini's trend template; both made about 18% a year in a 2015–26 Nifty 200 test). Returns are after 0.25% round-trip costs. Past results are a backtest on the stocks in the index today, which flatters them (survivorship). No orders are placed. Not investment advice.</p></details>
 </section>
 </div><div id="tab-chart" role="tabpanel" aria-labelledby="tb-chart" tabindex="-1">
 <section class="band two">
@@ -202,6 +205,15 @@ details.about p{margin:6px 0 0;max-width:80em}
   <p style="margin:4px 0 0"><b>Exits:</b> "stop 5%" or "stop 2 ATR", "target 15%" or "target 4 ATR", "risk reward 1:3", "trail 7%", "move stop to breakeven after 1 ATR", "exit after 20 days". With no stop or target it uses 2 ATR and 4 ATR.</p>
   <p style="margin:4px 0 0">Anything it can't read is listed as left out, never guessed; check the rules shown before trusting the backtest.</p>
  </details>
+ <fieldset class="ctlrow" style="border:0;padding:0" aria-label="What to backtest on">
+  <label>Candles <select id="bTf"><option value="day">Daily</option><option value="60m">1 hour</option><option value="15m">15 minutes</option></select></label>
+  <label>From <input type="date" id="bA"></label>
+  <label>To <input type="date" id="bB"></label>
+  <label>Stocks <select id="bU"><option value="">All Nifty 500</option><option value="ind">One industry</option><option value="list">My list</option></select></label>
+  <label id="bIndL" hidden>Industry <select id="bInd"></select></label>
+  <label id="bSL" hidden style="flex:1 1 260px">Stocks (comma separated) <input type="search" id="bS" placeholder="e.g. RELIANCE, TCS, INFY, HDFCBANK"></label>
+ </fieldset>
+ <p class="note" id="bN">Daily on all stocks uses the scan's own history. Other choices read the history database: daily back to 2000, 1-hour and 15-minute from 2022 (default range: the last 2 years for 1-hour, 6 months for 15-minute). On 1-hour and 15-minute candles, "N days" or "N sessions" in the rules means N candles, and "exit after 20 days" means 20 candles.</p>
  <div class="row"><button type="button" class="bt pri" id="nlGo">Build and backtest</button><span class="note" id="nlS" aria-live="polite" style="margin:0"></span></div>
  <div id="res" hidden>
   <h3 id="rN" style="margin-top:18px"></h3>
@@ -253,7 +265,7 @@ const inr=x=>(x<0?'−':'')+'₹'+Math.abs(Math.round(x)).toLocaleString('en-IN'
 const f2=x=>x==null?'–':Number(x).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const pc=(x,d=1)=>x==null?'–':(x>0?'+':x<0?'−':'')+Math.abs(x).toFixed(d)+'%';
 const cls=x=>x>0?'up':x<0?'dn':'';
-const dfmt=d=>d?new Date(d+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'2-digit'}):'–';
+const dfmt=d=>d?new Date(d.slice(0,10)+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'2-digit'})+(d.length>10?' '+d.slice(11,16):''):'–';
 const RES={target:'Target',target_gap:'Target (gap)',stop:'Stop',stop_gap:'Stop (gap)',breakeven:'Breakeven stop',breakeven_gap:'Breakeven (gap)',time:'Time exit',signal:'Exit rule',trail:'Trailing stop',other:'Other'};
 let S={},T=[],SEL=localStorage.getItem('sw-sel')||'',shown=100,CAP=+localStorage.getItem('sw-cap')||100000,lastUp='';
 $('cap').value=CAP;
@@ -261,7 +273,7 @@ $('cap').addEventListener('change',()=>{CAP=Math.max(1000,+$('cap').value||10000
 
 async function load(){
  try{const r=await fetch('/api/swing');if(r.status===401){location.href='/login';return}S=await r.json()}catch(e){$('st').textContent='Server not reachable';return}
- render();mom();
+ render();mom();bInds();$('dbN').textContent=S.db?'Last load: '+S.db+'.':'';
  if(S.updated&&S.updated!==lastUp){lastUp=S.updated;try{T=await (await fetch('/api/swing/trades')).json()}catch(e){T=[]}past();if(!SEL&&S.signals&&S.signals.length)SEL=S.signals[0].sym;if(!SEL&&T.length)SEL=T[0].sym;chart()}
 }
 function hist(h){if(!h||!h.n)return '<span class="mu">no past trades</span>';return `${h.n} trade${h.n>1?'s':''}, ${h.win_pct.toFixed(0)}% won, <span class="${cls(h.avg_ret)}">${pc(h.avg_ret)}</span> avg`}
@@ -380,17 +392,23 @@ async function build(kind){
  const go=kind==='nl'?$('nlGo'):$('jsGo');go.disabled=true;$('nlS').className='note';
  $('nlS').textContent=kind==='nl'?'Reading the rules, then vectorbt backtests them…':'Backtesting…';
  try{
-  if(kind==='nl'){const t=$('nl').value.trim();if(t.length<8)throw new Error('Describe the setup in a sentence or two');RTEXT=t;R=await post('/api/swing/strategy/parse',{text:t})}
-  else{let spec;try{spec=JSON.parse($('js').value)}catch(e){throw new Error('The JSON does not parse: '+e.message)}R=await post('/api/swing/strategy/test',{spec})}
-  $('js').value=JSON.stringify(R.spec,null,1);showR();$('nlS').textContent=`Backtested ${R.stocks} stocks in ${R.seconds}s.`;$('res').scrollIntoView({behavior:'smooth',block:'start'});
+  const o=bOpts();
+  if(kind==='nl'){const t=$('nl').value.trim();if(t.length<8)throw new Error('Describe the setup in a sentence or two');RTEXT=t;R=await post('/api/swing/strategy/parse',{text:t,...o})}
+  else{let spec;try{spec=JSON.parse($('js').value)}catch(e){throw new Error('The JSON does not parse: '+e.message)}R=await post('/api/swing/strategy/test',{spec,...o})}
+  $('js').value=JSON.stringify(R.spec,null,1);showR();$('nlS').textContent=`Backtested ${R.tested_on||R.stocks+' stocks'} in ${R.seconds}s.`;$('res').scrollIntoView({behavior:'smooth',block:'start'});
  }catch(e){$('nlS').className='note err';$('nlS').textContent=e.message}
  go.disabled=false;
 }
+function bOpts(){const u=$('bU').value,o={tf:$('bTf').value};if($('bA').value)o.from=$('bA').value;if($('bB').value)o.to=$('bB').value;
+ if(o.from&&o.to&&o.from>o.to)throw new Error('"From" is after "To"');
+ if(u==='ind'&&$('bInd').value)o.industry=$('bInd').value;if(u==='list'){if(!$('bS').value.trim())throw new Error('Type the stocks to test, or pick All Nifty 500');o.stocks=$('bS').value}return o}
+$('bU').addEventListener('change',()=>{$('bIndL').hidden=$('bU').value!=='ind';$('bSL').hidden=$('bU').value!=='list'});
+function bInds(){const a=S.industries||[],sel=$('bInd'),cur=sel.value;if(sel.options.length===a.length)return;sel.innerHTML=a.map(x=>`<option${x===cur?' selected':''}>${esc(x)}</option>`).join('')}
 function showR(){
  const x=R.stats||{},sp=R.spec;$('res').hidden=false;$('rSS').textContent='';
- $('rN').textContent=sp.name;$('rSum').textContent=sp.summary||'';$('rDesc').textContent='Rules as run: '+R.description;
+ $('rN').textContent=sp.name+(R.tested_on?' — '+R.tested_on:'');$('rSum').textContent=sp.summary||'';$('rDesc').textContent='Rules as run: '+R.description;
  $('rUns').hidden=!sp.unsupported;$('rUns').textContent=sp.unsupported?'Not included: '+sp.unsupported:'';
- const k=[[x.n??0,'past trades'],[x.n?x.win_pct.toFixed(0)+'%':'–','won'],[x.n?pc(x.avg_ret,2):'–','average per trade'],[x.pf?x.pf.toFixed(2):'–','profit factor'],[x.n?x.avg_days.toFixed(1):'–','sessions held'],[x.n?inr(CAP*x.avg_ret/100*x.n):'–',`total at ${inr(CAP)} a trade`],[R.signals.length,'matches today'],[R.active.length,'still open']];
+ const k=[[x.n??0,'past trades'],[x.n?x.win_pct.toFixed(0)+'%':'–','won'],[x.n?pc(x.avg_ret,2):'–','average per trade'],[x.pf?x.pf.toFixed(2):'–','profit factor'],[x.n?x.avg_days.toFixed(1):'–',(R.unit||'sessions')+' held'],[x.n?inr(CAP*x.avg_ret/100*x.n):'–',`total at ${inr(CAP)} a trade`],[R.signals.length,R.tf&&R.tf!=='day'?'match the latest candle':'matches today'],[R.active.length,'still open']];
  $('rK').innerHTML=k.map(([v,l])=>`<div><b>${esc(v)}</b><span>${l}</span></div>`).join('');
  $('rSig').innerHTML=R.signals.length?R.signals.map(s=>`<tr ${row(s.sym)}><td class="sym">${esc(s.sym)}</td><td class="n">${f2(s.close)}</td><td class="n">${f2(s.stop)}</td><td class="n">${f2(s.tgt)}</td><td class="n">${Math.floor(CAP/s.close)}</td><td class="w">${esc(s.why)}</td></tr>`).join(''):'<tr><td colspan="6" class="empty">No stock matches on the latest candle.</td></tr>';
  const lst=a=>a.length?'<dl class="rows">'+a.map(b=>`<dt>${esc(b.sym)} <span class="mu">${b.n} trades, ${b.win_pct.toFixed(0)}% won</span></dt><dd class="${cls(b.avg_ret)}">${pc(b.avg_ret)}</dd>`).join('')+'</dl>':'<p class="note">Not enough trades per stock.</p>';
@@ -408,7 +426,7 @@ $('nl').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey
 let LANG=null;
 async function loadB(i){if(!LANG)LANG=await (await fetch('/api/swing/strategy/language')).json();const b={...LANG.builtins[i]};delete b.builtin;b.name=b.name+' copy';$('js').value=JSON.stringify(b,null,1)}
 $('jsB1').addEventListener('click',()=>loadB(0));$('jsB2').addEventListener('click',()=>loadB(1));$('jsB3').addEventListener('click',()=>loadB(2));$('jsB4').addEventListener('click',()=>loadB(3));
-$('rSave').addEventListener('click',async()=>{try{await post('/api/swing/strategy/save',{spec:R.spec,text:RTEXT});$('rSS').textContent='Saved. It runs in every scan from now on; the Setups and Past trades tabs update after the next scan (a minute or so).';setTimeout(load,20000)}catch(e){$('rSS').className='note err';$('rSS').textContent=e.message}});
+$('rSave').addEventListener('click',async()=>{try{await post('/api/swing/strategy/save',{spec:R.spec,text:RTEXT});$('rSS').textContent='Saved. It runs in every scan from now on'+(R.tf&&R.tf!=='day'?' (the scan uses daily candles on all Nifty 500 stocks, whatever you tested here)':'')+'; the Setups and Past trades tabs update after the next scan (a minute or so).';setTimeout(load,20000)}catch(e){$('rSS').className='note err';$('rSS').textContent=e.message}});
 function saved(){
  const a=S.saved||[];
  $('svd').innerHTML=a.length?'<h3 style="font-size:16px;margin-top:18px">Saved strategies</h3><div class="scroll"><table><thead><tr><th>Name</th><th>Rules</th><th></th></tr></thead><tbody>'+a.map(x=>`<tr><td class="sym nw">${esc(x.name)}</td><td class="w">${esc(x.summary||x.description)}${x.text?`<br><span class="mu">You wrote: “${esc(x.text)}”</span>`:''}</td><td><button type="button" class="bt" data-del="${esc(x.name)}" style="min-height:36px">Delete</button></td></tr>`).join('')+'</tbody></table></div>':'';

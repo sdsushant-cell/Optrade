@@ -37,6 +37,36 @@ MARKETS = {"nse": "NSE", "us": "US"}
 NSE_15M_FROM = dt.date(2022, 1, 1)
 NSE_DAY_FROM = dt.date(2000, 1, 1)
 MIN_FREE = 200 * 1024 * 1024          # stop writing when the volume has less than this free
+IST = __import__("zoneinfo").ZoneInfo("Asia/Kolkata")
+NY = __import__("zoneinfo").ZoneInfo("America/New_York")
+CLOSE = {"nse": (IST, 15 * 60 + 45), "us": (NY, 16 * 60 + 15)}   # local time after which today's candles are final
+
+
+def complete(market: str, rows: list[list], now: dt.datetime | None = None) -> list[list]:
+    """Drop today's candles until the session has closed, so a half-formed candle is never stored as final."""
+    tz, cut = CLOSE[market]
+    n = (now or dt.datetime.now(tz)).astimezone(tz)
+    if n.hour * 60 + n.minute >= cut and n.weekday() < 5:
+        return rows
+    today = n.date().isoformat()
+    return [r for r in rows if r[0][:10] < today]
+
+
+def clean(rows: list[list]) -> list[list]:
+    """Keep only sane candles (positive prices, low <= open/close <= high), one per time, oldest first."""
+    out = {}
+    for r in rows:
+        try:
+            t, o, h, l, c, v = r[0], float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5] or 0)
+        except (TypeError, ValueError, IndexError):
+            continue
+        if not (o > 0 and h > 0 and l > 0 and c > 0) or any(x != x for x in (o, h, l, c, v)):
+            continue
+        if l > h:
+            h, l = l, h                                    # high and low swapped by the source
+        h, l = max(h, o, c), min(l, o, c)                  # a feed glitch where open/close sits outside the range
+        out[t] = [t, o, h, l, c, max(v, 0)]
+    return [out[k] for k in sorted(out)]
 
 
 class Busy(RuntimeError):
@@ -164,6 +194,9 @@ class Store:
             return
         if shutil.disk_usage(self.root).free < MIN_FREE:
             raise Busy("The data volume is almost full; stopped")
+        rows = clean(rows)
+        if not rows and not replace:
+            return
         sid, iv = self.sid(market, sym, name, key), IV_ID[interval]
         data = [(sid, iv, t_int(t), round(o * SCALE), round(h * SCALE), round(l * SCALE), round(c * SCALE), int(v or 0))
                 for t, o, h, l, c, v in rows]
@@ -198,6 +231,14 @@ class Store:
         size = sum(p.stat().st_size for p in (self.path, Path(str(self.path) + "-wal")) if p.exists())
         return {"total": u.total, "free": u.free, "history": size}
 
+    def check(self) -> dict:
+        """SQLite's own integrity check, plus a count of any candle whose prices do not add up."""
+        with self.lock:
+            ok = self.db.execute("PRAGMA quick_check").fetchone()[0]
+            bad = self.db.execute("SELECT count(*) FROM candles WHERE l > h OR o <= 0 OR c <= 0 OR l <= 0").fetchone()[0]
+            cov = self.db.execute("SELECT count(*) FROM coverage c WHERE rows != (SELECT count(*) FROM candles x WHERE x.sid=c.sid AND x.iv=c.iv)").fetchone()[0]
+        return {"integrity": ok, "bad_candles": bad, "coverage_mismatch": cov}
+
     def snapshot(self, dest: Path):
         """A consistent copy of the whole database (SQLite online backup), for download."""
         out = sqlite3.connect(dest)
@@ -219,6 +260,12 @@ class Downloader:
         self.thread = None
         self.stop_flag = threading.Event()
         self.gap = 0.9                            # seconds between Upstox requests (Upstox allows about 2,000 per 30 min); grows on 429
+        self.spath = store.root / "history_settings.json"
+        self.cfg = {"eod": True, "time": "18:30", "us": True, "last": {}}
+        try:
+            self.cfg.update(json.loads(self.spath.read_text()) if self.spath.exists() else {})
+        except ValueError:
+            pass
         self.job = self._load_job()
         if self.job.get("state") == "running":
             self.job["state"] = "waiting"
@@ -235,6 +282,51 @@ class Downloader:
         tmp.write_text(json.dumps(self.job))
         tmp.replace(self.jpath)
 
+    # ---------- the daily end-of-day update ----------
+    def save_settings(self, body: dict) -> dict:
+        t = str(body.get("time", self.cfg["time"]))
+        try:
+            hh, mm = (int(x) for x in t.split(":"))
+            assert 0 <= hh < 24 and 0 <= mm < 60
+        except Exception:
+            raise ValueError("time must be HH:MM")
+        self.cfg.update({"eod": bool(body.get("eod", self.cfg["eod"])), "time": f"{hh:02d}:{mm:02d}", "us": bool(body.get("us", self.cfg["us"]))})
+        self._save_cfg()
+        return self.cfg
+
+    def _save_cfg(self):
+        tmp = self.spath.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.cfg))
+        tmp.replace(self.spath)
+
+    def start_scheduler(self):
+        threading.Thread(target=self._sched, daemon=True, name="history-eod").start()
+
+    def _sched(self):
+        while True:
+            try:
+                self.tick(dt.datetime.now(IST))
+            except Exception:
+                log.exception("history eod tick")
+            time.sleep(60)
+
+    def tick(self, now: dt.datetime):
+        """On weekdays after the set time (IST), bring NSE (then US) up to date once: daily, 15-minute and 1-hour candles.
+        Waits while another download runs; the update itself only fetches what is missing, so it is quick once the history exists."""
+        c = self.cfg
+        if not c["eod"] or now.weekday() >= 5 or now.strftime("%H:%M") < c["time"]:
+            return
+        if self.thread and self.thread.is_alive():
+            return
+        today = now.date().isoformat()
+        for market in ("nse", "us") if c["us"] else ("nse",):
+            if (c["last"].get(market) or {}).get("date") == today:
+                continue
+            if market == "nse" and not self.rest:
+                return                                          # needs today's Upstox login
+            self.start(market, "nifty500", ["day", "60m", "15m"], kind="eod")
+            return
+
     # ---------- control ----------
     def attach(self, rest):
         """Called on each Upstox login with the day's REST client: resumes an NSE job that was cut off."""
@@ -246,7 +338,7 @@ class Downloader:
         if self.job.get("state") == "waiting" and self.job.get("market") == "us":
             self._spawn()
 
-    def start(self, market: str, universe: str, intervals: list[str]) -> dict:
+    def start(self, market: str, universe: str, intervals: list[str], kind: str = "manual") -> dict:
         if self.thread and self.thread.is_alive():
             raise Busy("A download is already running; stop it first")
         if market not in MARKETS:
@@ -264,8 +356,8 @@ class Downloader:
             syms = self.us_universe()
         if not syms:
             raise Busy("The stock list is not available yet; try again in a minute")
-        self.job = {"market": market, "universe": universe, "intervals": ivs, "syms": syms, "i": 0, "state": "running",
-                    "started": dt.datetime.now().strftime("%Y-%m-%d %H:%M"), "requests": 0, "rows": 0, "errors": [], "note": "",
+        self.job = {"market": market, "universe": universe, "intervals": ivs, "syms": syms, "i": 0, "state": "running", "kind": kind,
+                    "started": dt.datetime.now(IST).strftime("%Y-%m-%d %H:%M"), "requests": 0, "rows": 0, "errors": [], "note": "",
                     "current": "", "eta_min": None}
         self._save_job()
         self._spawn()
@@ -292,7 +384,7 @@ class Downloader:
         j = {k: v for k, v in self.job.items() if k != "syms"}
         j["total"] = len(self.job.get("syms") or []) * len(self.job.get("intervals") or [])
         j["stocks"] = len(self.job.get("syms") or [])
-        return {"job": j, "coverage": self.store.coverage(), "disk": self.store.disk(), "upstox": bool(self.rest),
+        return {"job": j, "coverage": self.store.coverage(), "disk": self.store.disk(), "upstox": bool(self.rest), "eod": self.cfg,
                 "universes": list(self.nse_universes), "intervals": INTERVALS}
 
     # ---------- the job ----------
@@ -340,6 +432,11 @@ class Downloader:
             j["state"] = "failed"
             j["note"] = str(e)[:300]
         finally:
+            if j.get("kind") == "eod" and j["state"] in ("done", "stopped", "failed"):
+                # one attempt a day: a refusal (Yahoo) or failure is recorded and retried tomorrow, not every minute
+                self.cfg["last"][j["market"]] = {"date": j.get("started", "")[:10], "state": j["state"], "rows": j.get("rows", 0),
+                                                 "at": dt.datetime.now(IST).strftime("%Y-%m-%d %H:%M"), "note": j.get("note", "")[:200]}
+                self._save_cfg()
             self.store.save_index()
             self._save_job()
 
@@ -349,17 +446,17 @@ class Downloader:
         if market == "nse":
             if iv == "60m":
                 if not st.last("nse", "15m", sym):
-                    st.put("nse", "15m", sym, self._nse_15m(u, None), name=u.get("name"), key=u.get("key"))
+                    st.put("nse", "15m", sym, complete("nse", self._nse_15m(u, None)), name=u.get("name"), key=u.get("key"))
                 self._hours(sym)
             else:
                 last = st.last(market, iv, sym)
                 new = self._nse_day(u, last) if iv == "day" else self._nse_15m(u, last)
-                st.put(market, iv, sym, new, name=u.get("name"), key=u.get("key"))
+                st.put(market, iv, sym, complete(market, new), name=u.get("name"), key=u.get("key"))
                 if iv == "15m":
                     self._hours(sym)                 # keep the hourly candles in step, no extra requests
         else:
             new, replace = self._us(u, iv)
-            st.put(market, iv, sym, new, replace=replace, name=u.get("name"))
+            st.put(market, iv, sym, complete(market, new), replace=replace, name=u.get("name"))
         return max(0, st.count(market, iv, sym) - before)
 
     def _hours(self, sym: str):

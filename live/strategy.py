@@ -452,7 +452,8 @@ def run(p: Panel, s: dict, start=None) -> dict:
     rec = pf.trades.values                        # structured array; status 0 = open, 1 = closed
     tp = level(s["target"])
     cols = list(close.columns)
-    dates = close.index.strftime("%Y-%m-%d")
+    intraday = bool(((close.index.hour != 0) | (close.index.minute != 0)).any())
+    dates = close.index.strftime("%Y-%m-%d %H:%M" if intraday else "%Y-%m-%d")
     high, low, cv, av, opn = p.f["high"].values, p.f["low"].values, close.values, atr.values, p.f["open"].values
     rsi = p.ind(E("rsi", 14)).values
     trades, active = [], []

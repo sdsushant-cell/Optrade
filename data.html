@@ -151,7 +151,28 @@ details.about p{margin:6px 0 0;max-width:80em}
  <div id="job"></div>
 </section>
 <section class="band">
- <div class="sec"><h2>In the database</h2><span class="note"><span id="disk"></span> · <a href="/api/data/history.db" download>Whole database (SQLite)</a></span></div>
+ <div class="sec"><h2>Daily update</h2><span class="note" id="eodN"></span></div>
+ <div class="ctlrow">
+  <label><input type="checkbox" id="eodOn">Update every weekday at</label><label><span class="vh">Time (IST)</span><input type="time" id="eodT" value="18:30" style="min-height:40px;border:1px solid var(--rule);border-radius:6px;padding:4px 8px;background:var(--bg);color:var(--ink)"> IST</label>
+  <label><input type="checkbox" id="eodUs">Also US stocks</label>
+  <button type="button" class="bt" id="eodSave">Save</button><span class="note" id="eodS" style="margin:0"></span>
+ </div>
+ <p class="note">After the close (and while the server is up: weekdays 18:15 to 02:45 IST), the Nifty 500 and the two indices get the day's daily, 15-minute and 1-hour candles, then the US list. Only missing candles are fetched; a candle already stored is overwritten with the same values, never doubled. It waits if another download is running, needs that day's Upstox login for NSE, and tries once a day.</p>
+</section>
+<section class="band">
+ <div class="sec"><h2>Export a date range</h2></div>
+ <div class="ctlrow">
+  <label>Market <select id="xM"><option value="nse">NSE</option><option value="us">US</option></select></label>
+  <label>Candles <select id="xI"><option value="day">Daily</option><option value="60m">1 hour</option><option value="15m">15 minutes</option></select></label>
+  <label>From <input type="date" id="xA" style="min-height:40px;border:1px solid var(--rule);border-radius:6px;padding:4px 8px;background:var(--bg);color:var(--ink)"></label>
+  <label>To <input type="date" id="xB" style="min-height:40px;border:1px solid var(--rule);border-radius:6px;padding:4px 8px;background:var(--bg);color:var(--ink)"></label>
+  <label style="flex:1 1 260px">Stocks <input type="search" id="xS" placeholder="Blank for all, or e.g. RELIANCE, TCS, INFY" style="flex:1"></label>
+  <button type="button" class="bt pri" id="xGo">Download</button>
+ </div>
+ <p class="note" id="xN">One stock downloads as a CSV; several or all as a zip of CSVs. Leave a date blank for the start or the latest candle.</p>
+</section>
+<section class="band">
+ <div class="sec"><h2>In the database</h2><span class="note"><span id="disk"></span> · <a href="/api/data/history.db" download>Whole database (SQLite)</a> · <button type="button" class="bt" id="chk" style="min-height:30px;font-size:13px;padding:0 10px">Check database</button> <span id="chkN"></span></span></div>
  <div class="scroll"><table><thead><tr><th>Market</th><th>Candles</th><th class="n">Stocks</th><th class="n">Rows</th><th class="nw">From</th><th class="nw">To</th><th>Download</th></tr></thead><tbody id="cov"></tbody></table></div>
 </section>
 <section class="band">
@@ -172,7 +193,7 @@ const num=x=>x==null?'–':Number(x).toLocaleString('en-IN');
 const mb=b=>b==null?'–':b>=1e9?(b/1e9).toFixed(2)+' GB':b>=1e6?(b/1e6).toFixed(1)+' MB':Math.max(1,Math.round(b/1e3))+' KB';
 const IV={day:'Daily','60m':'1 hour','15m':'15 minutes'},MK={nse:'NSE',us:'US'};
 const val=n=>[...document.querySelectorAll(`[name=${n}]`)].filter(x=>x.checked).map(x=>x.value);
-let D={},F=[];
+let D={},F=[],EODSET=false;
 function hint(){const m=val('mk')[0];$('uniF').hidden=m!=='nse';
  $('hint').textContent=m==='nse'?(D.upstox?'Uses the Upstox login of the options screen.':'Log in to Upstox on the Options screen first.'):'US stocks: the liquid list the US screen ranks from (about 200), plus SPY and QQQ. Yahoo throttles quickly; if it refuses, the job stops and you can start it again later.'}
 document.querySelectorAll('[name=mk]').forEach(x=>x.addEventListener('change',hint));
@@ -184,11 +205,20 @@ async function load(){
  const cv=D.coverage||[];
  $('kpis').innerHTML=[[cv.reduce((a,x)=>a+x.files,0),'stock series'],[num(cv.reduce((a,x)=>a+x.rows,0)),'candles stored'],[mb(D.disk&&D.disk.history),'database size'],[mb(D.disk&&D.disk.free),'free'],[j.total?`${Math.round(j.i/j.total*100)}%`:'–','of the last job done']].map(([v,k])=>`<div class="kpi"><b>${v}</b><span>${k}</span></div>`).join('');
  $('job').innerHTML=j.state?`<div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct.toFixed(0)}" aria-label="Download progress"><i style="width:${pct.toFixed(1)}%"></i></div>
-  <p style="margin:4px 0">${esc(MK[j.market])} · ${esc(j.universe==='all'&&j.market==='nse'?'all NSE equities':j.market==='nse'?'Nifty 500':'US list')} · ${(j.intervals||[]).map(x=>IV[x]).join(', ')} · <b>${esc(j.state)}</b>${j.current?' · now '+esc(j.current):''} · ${j.i}/${j.total} steps (${j.stocks} stocks × ${(j.intervals||[]).length} candle sizes; daily for every stock first) · ${num(j.requests)} requests · ${num(j.rows)} new candles${j.eta_min!=null&&j.state==='running'?' · about '+(j.eta_min>90?(j.eta_min/60).toFixed(1)+' h':j.eta_min+' min')+' left':''}</p>
+  <p style="margin:4px 0">${esc(MK[j.market])} · ${esc(j.universe==='all'&&j.market==='nse'?'all NSE equities':j.market==='nse'?'Nifty 500':'US list')} · ${(j.intervals||[]).map(x=>IV[x]).join(', ')} · <b>${esc(j.state)}</b>${j.current?' · now '+esc(j.current):''} · ${j.i}/${j.total} steps${j.stocks?` (${j.stocks} stocks × ${(j.intervals||[]).length} candle sizes; daily for every stock first)`:''}${j.kind==='eod'?' · daily update':''} · ${num(j.requests)} requests · ${num(j.rows)} new candles${j.eta_min!=null&&j.state==='running'?' · about '+(j.eta_min>90?(j.eta_min/60).toFixed(1)+' h':j.eta_min+' min')+' left':''}</p>
   <p class="note" style="margin:0">Started ${esc(j.started)}. ${esc(j.note||'')}</p>${(j.errors||[]).length?`<details><summary class="note">${j.errors.length} problem${j.errors.length>1?'s':''}</summary><ul class="errs">${j.errors.slice().reverse().map(e=>'<li>'+esc(e)+'</li>').join('')}</ul></details>`:''}`:'';
  $('disk').textContent=D.disk?`history.db ${mb(D.disk.history)}; ${mb(D.disk.free)} free of ${mb(D.disk.total)}`:'';
  $('cov').innerHTML=cv.length?cv.map(x=>`<tr><td>${MK[x.market]}</td><td>${IV[x.interval]||x.interval}</td><td class="n">${num(x.files)}</td><td class="n">${num(x.rows)}</td><td class="nw">${esc(x.from.slice(0,10))}</td><td class="nw">${esc(x.to.slice(0,16))}</td><td><a href="/api/data/zip?market=${x.market}&interval=${x.interval}" download>All as zip</a></td></tr>`).join(''):'<tr><td colspan="7" class="empty">Nothing downloaded yet.</td></tr>';
+ const e=D.eod||{};if(!EODSET){$('eodOn').checked=!!e.eod;$('eodT').value=e.time||'18:30';$('eodUs').checked=!!e.us;EODSET=true}
+ const L=e.last||{},ls=m=>L[m]?`${MK[m]} ${esc(L[m].date)}: ${esc(L[m].state)}, ${num(L[m].rows)} new candles${L[m].note?' ('+esc(L[m].note)+')':''}`:'';
+ $('eodN').innerHTML=['nse','us'].map(ls).filter(Boolean).join(' · ')||'Not run yet';
  hint()}
+$('eodSave').addEventListener('click',async()=>{const r=await fetch('/api/data/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({eod:$('eodOn').checked,time:$('eodT').value,us:$('eodUs').checked})});const j=await r.json().catch(()=>({}));$('eodS').textContent=r.ok?'Saved.':(j.error||'Could not save');EODSET=false;load()});
+$('chk').addEventListener('click',async()=>{$('chkN').textContent='Checking…';try{const j=await (await fetch('/api/data/check')).json();$('chkN').textContent=j.integrity==='ok'&&!j.bad_candles&&!j.coverage_mismatch?'All good: no corruption, no bad candles, no duplicates (each stock, interval and time is stored once).':`Integrity: ${j.integrity}; bad candles: ${j.bad_candles}; count mismatches: ${j.coverage_mismatch}`}catch(e){$('chkN').textContent='Check failed'}});
+$('xGo').addEventListener('click',()=>{const m=$('xM').value,i=$('xI').value,a=$('xA').value,b=$('xB').value,st=$('xS').value.split(/[\s,;]+/).map(x=>x.trim().toUpperCase()).filter(Boolean);
+ if(a&&b&&a>b){$('xN').textContent='"From" is after "To".';return}
+ const q=`market=${m}&interval=${i}&start=${a}&end=${b}`;
+ location.href=st.length===1?`/api/data/csv?${q}&sym=${encodeURIComponent(st[0])}`:`/api/data/zip?${q}&stocks=${encodeURIComponent(st.join(','))}`});
 async function files(){try{F=await (await fetch(`/api/data/files?market=${$('fM').value}&interval=${$('fI').value}`)).json()}catch(e){F=[]}flt()}
 function flt(){const q=$('fQ').value.trim().toUpperCase(),a=(Array.isArray(F)?F:[]).filter(x=>!q||x.sym.includes(q));$('fN').textContent=`${a.length} of ${F.length||0}`;
  $('fl').innerHTML=a.slice(0,600).map(x=>`<tr><td><b>${esc(x.sym)}</b></td><td class="n">${num(x.rows)}</td><td class="nw">${esc(x.from)}</td><td class="nw">${esc(x.to)}</td><td class="nw">${esc(x.updated)}</td><td><a href="/api/data/csv?market=${$('fM').value}&interval=${$('fI').value}&sym=${encodeURIComponent(x.sym)}" download>CSV</a></td></tr>`).join('')||'<tr><td colspan="6" class="empty">No stocks.</td></tr>'}

@@ -385,6 +385,7 @@ def _us_list():
 DL.nse_universes = {"nifty500": _n500, "all": _all_nse}
 DL.us_universe = _us_list
 DL.busy = lambda: str(SCAN.status).startswith("Loading")
+SCAN.hist = HIST                         # the swing scanner reads daily candles from the history database first
 
 
 @asynccontextmanager
@@ -394,6 +395,7 @@ async def lifespan(app):
     if os.getenv("US_ENABLED", "1") == "1":
         US.start()                       # independent of the Upstox login
     DL.resume_us()
+    DL.start_scheduler()                 # the daily end-of-day update (Data page settings)
     yield
 
 
@@ -595,12 +597,17 @@ def strategy_parse(body: dict):
     text = str(body.get("text", "")).strip()
     if len(text) < 8:
         return JSONResponse({"error": "Describe the setup in a sentence or two"}, 400)
-    return _spec_call(lambda: {**SCAN.try_strategy(st.from_text(text)), "text": text})
+    return _spec_call(lambda: {**SCAN.try_strategy(st.from_text(text), _opts(body)), "text": text})
+
+
+def _opts(body: dict) -> dict:
+    """Builder backtest options: timeframe (day, 60m, 15m), a basket (stocks list or an industry) and a date range."""
+    return {k: body.get(k) for k in ("tf", "stocks", "industry", "from", "to") if body.get(k)}
 
 
 @api.post("/api/swing/strategy/test")
 def strategy_test(body: dict):
-    return _spec_call(lambda: SCAN.try_strategy(body.get("spec") or {}))
+    return _spec_call(lambda: SCAN.try_strategy(body.get("spec") or {}, _opts(body)))
 
 
 @api.post("/api/swing/strategy/save")
@@ -659,18 +666,28 @@ def data_files(market: str = "nse", interval: str = "day"):
     return HIST.files(market, interval)
 
 
+def _day(x: str) -> str | None:
+    x = (x or "").strip()[:10]
+    if not x:
+        return None
+    dt.date.fromisoformat(x)
+    return x
+
+
 @api.get("/api/data/csv")
-def data_csv(market: str = "nse", interval: str = "day", sym: str = ""):
+def data_csv(market: str = "nse", interval: str = "day", sym: str = "", start: str = "", end: str = ""):
     try:
         _hist_args(market, interval)
+        a, b = _day(start), _day(end)
     except ValueError as e:
         return JSONResponse({"error": str(e)}, 400)
-    rows = HIST.rows(market, interval, sym) if sym else []
+    rows = HIST.rows(market, interval, sym, since=a, until=(b + " 23:59" if b and interval != "day" else b)) if sym else []
     if not rows:
         return JSONResponse({"error": "no such stock"}, 404)
     safe = re.sub(r"[^A-Za-z0-9&_.-]", "_", sym)
+    rng = f"_{a or rows[0][0][:10]}_{b or rows[-1][0][:10]}" if a or b else ""
     return Response(datastore.csv_text(rows), media_type="text/csv",
-                    headers={"Content-Disposition": f'attachment; filename="{market}_{interval}_{safe}.csv"'})
+                    headers={"Content-Disposition": f'attachment; filename="{market}_{interval}_{safe}{rng}.csv"'})
 
 
 class _Pipe(io.RawIOBase):
@@ -693,26 +710,47 @@ class _Pipe(io.RawIOBase):
 
 
 @api.get("/api/data/zip")
-def data_zip(market: str = "nse", interval: str = "day"):
-    """One CSV per stock for a market and interval, zipped and streamed straight from the database."""
+def data_zip(market: str = "nse", interval: str = "day", start: str = "", end: str = "", stocks: str = ""):
+    """One CSV per stock for a market and interval (optionally a date range and a list of stocks), zipped and streamed
+    straight from the database."""
     try:
         _hist_args(market, interval)
+        a, b = _day(start), _day(end)
     except ValueError as e:
         return JSONResponse({"error": str(e)}, 400)
-    syms = [f["sym"] for f in HIST.files(market, interval)]
+    have = [f["sym"] for f in HIST.files(market, interval)]
+    want = [x for x in re.split(r"[\s,;]+", stocks.upper()) if x]
+    syms = [x for x in want if x in set(have)] if want else have
     if not syms:
-        return JSONResponse({"error": "nothing downloaded yet"}, 404)
+        return JSONResponse({"error": "nothing stored for those stocks" if want else "nothing downloaded yet"}, 404)
+    until = b + " 23:59" if b and interval != "day" else b
 
     def gen():
         pipe = _Pipe()
         with zipfile.ZipFile(pipe, "w", zipfile.ZIP_DEFLATED, compresslevel=5) as z:
             z.writestr("README.txt", datastore.__doc__)
             for s in syms:
-                z.writestr(f"{market}_{interval}/{re.sub(r'[^A-Za-z0-9&_.-]', '_', s)}.csv", datastore.csv_text(HIST.rows(market, interval, s)))
+                rows = HIST.rows(market, interval, s, since=a, until=until)
+                if rows:
+                    z.writestr(f"{market}_{interval}/{re.sub(r'[^A-Za-z0-9&_.-]', '_', s)}.csv", datastore.csv_text(rows))
                 yield pipe.take()
         yield pipe.take()
     return StreamingResponse(gen(), media_type="application/zip",
-                             headers={"Content-Disposition": f'attachment; filename="optrade_{market}_{interval}.zip"'})
+                             headers={"Content-Disposition": f'attachment; filename="optrade_{market}_{interval}{"_" + (a or "start") + "_" + (b or "latest") if a or b else ""}.zip"'})
+
+
+@api.post("/api/data/settings")
+def data_settings(body: dict):
+    try:
+        return DL.save_settings(body)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, 400)
+
+
+@api.get("/api/data/check")
+def data_check():
+    """SQLite integrity check of the history database (takes a few seconds on a full database)."""
+    return HIST.check()
 
 
 @api.get("/api/data/history.db")
