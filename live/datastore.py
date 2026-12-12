@@ -120,17 +120,19 @@ def detect(rows: list[list]) -> list[dict]:
     out = []
     for i in range(1, len(rows)):
         pc, o, c = rows[i - 1][4], rows[i][1], rows[i][4]
-        if o <= 0 or pc / o < 1.45:
+        if o <= 0 or pc / o < 1.18:
             continue
         g = pc / o
         r = min(RATIOS, key=lambda x: abs(g / x - 1))
-        if abs(g / r - 1) > 0.03 or abs(pc / c / r - 1) > 0.2:
+        sure = g >= 1.45
+        if abs(g / r - 1) > (0.03 if sure else 0.025) or abs(pc / c / r - 1) > (0.2 if sure else 0.08):
             continue
         nxt = [x[4] for x in rows[i + 1:i + 6]]
-        if nxt and max(nxt) > pc / r * 1.35:
+        if nxt and max(nxt) > pc / r * (1.35 if sure else 1.12):
             continue
-        out.append({"date": rows[i][0][:10], "ratio": r, "gap": round(g, 4), "source": "detected", "status": "applied",
-                    "note": f"price gap {g:.3f}x on the day, matching {ratio_label(r)}"})
+        out.append({"date": rows[i][0][:10], "ratio": r, "gap": round(g, 4), "source": "detected", "status": "applied" if sure else "possible",
+                    "note": f"price gap {g:.3f}x on the day, matching {ratio_label(r)}" + ("" if sure else
+                            "; a small bonus looks like a 20-25% fall, so this is not applied unless you check it (e.g. on the NSE site) and press Apply")})
     return out
 
 
@@ -569,6 +571,7 @@ class Downloader:
         j["events"] = len(a)
         j["applied"] = sum(1 for e in a if e["applied"])
         j["stocks"] = len({e["sym"] for e in a if e["applied"]})
+        j["possible"] = sum(1 for e in a if e["status"] == "possible" and not e["user"])
         return j
 
     def _actions_run(self):
