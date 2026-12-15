@@ -112,11 +112,13 @@
       leg.innerHTML = h;
     }
     c.subscribeCrosshairMove(legend);
-    if (o.onClick) {                           // every tap or click on a candle (not a drag); the library's own click event drops a quick second click
-      let down = null;
-      host.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
-      host.addEventListener('click', e => {
-        if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+    if (o.onClick) {                           // every tap or click on a candle, not a drag or a long press. Pointer events, because the
+      let down = null;                          // library cancels touches (no click event on phones) and drops a quick second mouse click
+      host.addEventListener('pointerdown', e => { down = e.isPrimary && (e.pointerType !== 'mouse' || e.button === 0) ? [e.clientX, e.clientY, e.timeStamp, e.pointerId] : null; });
+      host.addEventListener('pointercancel', () => { down = null; });
+      host.addEventListener('pointerup', e => {
+        const d = down; down = null;
+        if (!d || e.pointerId !== d[3] || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > (e.pointerType === 'mouse' ? 6 : 12) || e.timeStamp - d[2] > 700) return;
         const r = host.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, ts = c.timeScale();
         if (x < 0 || x > ts.width() || y > r.height - ts.height()) return;      // on the price or time axis
         const lg = ts.coordinateToLogical(x);

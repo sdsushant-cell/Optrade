@@ -136,7 +136,11 @@ details.about p{margin:6px 0 0;max-width:80em}
 .res li[aria-selected=true],.res li:hover{background:var(--mist)}
 .res li .m{color:var(--mu);font-size:12px;margin-left:auto;white-space:nowrap}
 .res li.info{cursor:default;color:var(--mu);font-size:13px}
-@media(max-width:600px){.res li{flex-wrap:wrap}.res li .m{margin-left:0;flex-basis:100%}}
+@media(max-width:600px){.res li{flex-wrap:wrap}.res li .m{margin-left:0;flex-basis:100%}
+ .band{padding-block:10px}.bar2{gap:6px 8px;margin:6px 0}.bar2 .bt,.seg2 button{min-height:38px;padding:0 10px;font-size:14px}
+ .bar2 label{font-size:14px;gap:4px}.bar2 select{min-height:38px;padding:2px 6px;font-size:14px}.sel{font-size:16px;flex-basis:100%}
+ .ft button{min-height:30px;padding:0 8px}.ind{font-size:12px;gap:0 10px}.ind label{min-height:30px}.ind input{width:16px;height:16px}
+ #ch{height:64svh}#ln{margin:4px 0}}
 .seg2{display:inline-flex;border:1.5px solid var(--ink);border-radius:8px;overflow:hidden}
 .seg2 button{border:0;border-radius:0;min-height:40px;padding:0 14px;border-right:1px solid var(--rule)}
 .seg2 button:last-child{border-right:0}
@@ -176,12 +180,12 @@ td .x{min-height:30px;padding:0 10px;font-size:13px;border-color:var(--rule)}
   <label id="cA" hidden>From <input type="date" id="frm"></label><label id="cB" hidden>To <input type="date" id="to"></label>
   <button type="button" class="bt pri" id="go">Load chart</button>
  </div>
- <div class="bar2">
-  <div class="seg2" role="group" aria-label="What a click does"><button type="button" class="buy" data-m="buy" aria-pressed="true">Click = Buy</button><button type="button" class="sell" data-m="sell" aria-pressed="false">Click = Sell</button><button type="button" data-m="del" aria-pressed="false">Click = Remove</button></div>
+ <div class="bar2" id="mkbar">
+  <div class="seg2" role="group" aria-label="What a tap or click on the chart does"><button type="button" class="buy" data-m="buy" aria-pressed="true">Mark buy</button><button type="button" class="sell" data-m="sell" aria-pressed="false">Mark sell</button><button type="button" data-m="del" aria-pressed="false">Remove</button></div>
   <button type="button" class="bt" id="undo">Undo</button><button type="button" class="bt" id="clr">Clear marks</button>
   <div class="ind" aria-label="Lines on the chart"><label><input type="checkbox" data-o="sma20" checked>SMA 20</label><label><input type="checkbox" data-o="sma50" checked>SMA 50</label><label><input type="checkbox" data-o="sma200">SMA 200</label><label><input type="checkbox" data-o="ema">EMA 9/21</label><label><input type="checkbox" data-o="bb">Bollinger</label><label><input type="checkbox" id="showR" checked>Rule's trades</label></div>
  </div>
- <p class="note" id="ln" aria-live="polite">Search an instrument above, then Load chart. Hover a candle for RSI, MACD, ADX and volume; click it to mark.</p>
+ <p class="note" id="ln" aria-live="polite">Search an instrument above, then Load chart. Hover or touch a candle for RSI, MACD, ADX and volume; click or tap it to mark.</p>
  <div id="ch" role="img" aria-label="Price chart: click a candle to mark a buy or a sell"></div>
 </section>
 <section class="band" style="padding-top:0">
@@ -221,7 +225,7 @@ td .x{min-height:30px;padding:0 10px;font-size:13px;border-color:var(--rule)}
 </section>
 </main>
 <script src="/static/lwc.js"></script>
-<script src="/static/charts.js?v=4"></script>
+<script src="/static/charts.js?v=5"></script>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -268,7 +272,8 @@ async function load(){if(!INS){$('ln').textContent='Search and pick an instrumen
   const same=D&&D.key===INS.key&&D.tf===tf;D={...j,key:INS.key,tf,frm,to,label:INS.label};
   const keep=load.restore||(same?MARKS:[]);load.restore=null;MARKS=keep.filter(m=>D.rows.some(r=>r[0]===m.time));HIST=[];if(!same)RES=null;
   $('ln').textContent=`${D.rows.length.toLocaleString('en-IN')} ${TFN[tf]} candles, ${dk(D.rows[0][0])} to ${dk(D.rows[D.rows.length-1][0])}, from ${D.src.startsWith('history')?'the ':''}${D.src}.`;
-  draw();marks();if(!same)$('out').hidden=true;save()}
+  draw();marks();if(!same)$('out').hidden=true;save();
+  if(innerWidth<700&&!same)$('mkbar').scrollIntoView({behavior:'smooth',block:'start'})}    // phones: the mark buttons and the chart in view
  catch(e){$('ln').className='note err';$('ln').textContent=e.message}
  $('go').disabled=false}
 function chart(){const intra=INTRA.has(D.tf);if(CW&&CWI===intra)return CW;$('ch').innerHTML='';CWI=intra;
@@ -300,7 +305,7 @@ $('clr').addEventListener('click',()=>{if(!MARKS.length||!confirm('Remove all ma
 function marks(){const idx=D?new Map(D.rows.map((r,i)=>[r[0],i])):new Map(),O=D&&D.ov,nb=MARKS.filter(m=>m.side==='buy').length;
  $('mN').textContent=MARKS.length?`${nb} buy${nb===1?'':'s'}, ${MARKS.length-nb} sell${MARKS.length-nb===1?'':'s'}`:'';
  $('mT').innerHTML=MARKS.length?MARKS.slice().reverse().map(m=>{const i=idx.get(m.time),r=D.rows[i],s50=O.sma50[i];
-  return `<tr><td class="nw">${dk(m.time)}</td><td class="${m.side==='buy'?'side-b':'side-s'}">${m.side==='buy'?'Buy':'Sell'}</td><td class="n">${f2(r[4])}</td><td class="n">${O.rsi[i]??'–'}</td><td class="n ${s50?cls(r[4]-s50):''}">${s50?pc((r[4]/s50-1)*100):'–'}</td><td class="n">${O.volx[i]!=null?O.volx[i]+'×':'–'}</td><td><button type="button" class="x" data-t="${esc(m.time)}" aria-label="Remove the mark on ${esc(dk(m.time))}">Remove</button></td></tr>`}).join(''):'<tr><td colspan="7" class="empty">No marks yet: pick Buy or Sell above and click candles on the chart.</td></tr>'}
+  return `<tr><td class="nw">${dk(m.time)}</td><td class="${m.side==='buy'?'side-b':'side-s'}">${m.side==='buy'?'Buy':'Sell'}</td><td class="n">${f2(r[4])}</td><td class="n">${O.rsi[i]??'–'}</td><td class="n ${s50?cls(r[4]-s50):''}">${s50?pc((r[4]/s50-1)*100):'–'}</td><td class="n">${O.volx[i]!=null?O.volx[i]+'×':'–'}</td><td><button type="button" class="x" data-t="${esc(m.time)}" aria-label="Remove the mark on ${esc(dk(m.time))}">Remove</button></td></tr>`}).join(''):'<tr><td colspan="7" class="empty">No marks yet: pick Mark buy or Mark sell above and tap or click candles on the chart.</td></tr>'}
 $('mT').addEventListener('click',e=>{const b=e.target.closest('button[data-t]');if(!b)return;HIST.push(JSON.stringify(MARKS));MARKS=MARKS.filter(m=>m.time!==b.dataset.t);draw();marks();save()});
 
 // ---------- saved sets (this browser) ----------
