@@ -67,6 +67,7 @@
       if (w.last) { const a = w.last; w.last = null; w.lines.forEach(s => c.removeSeries(s)); w.lines.clear(); w.segs.forEach(s => c.removeSeries(s)); w.segs = []; w.set(a, true); }
     }
     w.retheme = retheme;
+    w.crossKey = () => w.cross == null ? null : tkey(w.cross);
     if (o.kind === 'candle') w.cs = c.addCandlestickSeries({ priceLineVisible: true, lastValueVisible: true });
     retheme();
 
@@ -85,6 +86,7 @@
     function legend(p) {
       const data = w.last; if (!data) { leg.innerHTML = ''; return; }
       let t = p && p.time, h = '';
+      if (t != null) w.cross = t;             // the candle under the crosshair, for a "mark here" button
       const main = w.cs || w.lines.values().next().value;
       if (t == null) {                       // not hovering: show the latest candle / point
         const src = w.cs ? w.cdata : (w.ldata[0] || []);
@@ -112,22 +114,37 @@
       leg.innerHTML = h;
     }
     c.subscribeCrosshairMove(legend);
-    if (o.onClick) {                           // every tap or click on a candle, not a drag or a long press. Pointer events, because the
-      let down = null;                          // library cancels touches (no click event on phones) and drops a quick second mouse click
-      host.addEventListener('pointerdown', e => { down = e.isPrimary && (e.pointerType !== 'mouse' || e.button === 0) ? [e.clientX, e.clientY, e.timeStamp, e.pointerId] : null; });
-      host.addEventListener('pointercancel', () => { down = null; });
-      host.addEventListener('pointerup', e => {
-        const d = down; down = null;
-        if (!d || e.pointerId !== d[3] || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > (e.pointerType === 'mouse' ? 6 : 12) || e.timeStamp - d[2] > 700) return;
-        const r = host.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, ts = c.timeScale();
-        if (x < 0 || x > ts.width() || y > r.height - ts.height()) return;      // on the price or time axis
+    if (o.onClick) {                           // every tap or click on a candle, not a drag or a long press. The library cancels touches
+      let last = null;                          // (no click event on phones) and drops a quick second mouse click, so: touch events for
+      const fire = (cx, cy) => {                // fingers, pointer events for the mouse and pen, one mark per tap
+        const now = performance.now();
+        if (last && now - last[0] < 450 && Math.hypot(cx - last[1], cy - last[2]) < 24) return;
+        const r = host.getBoundingClientRect(), x = cx - r.left, y = cy - r.top, ts = c.timeScale();
+        if (x < 0 || x > ts.width() || y < 0 || y > r.height - ts.height()) return;      // on the price or time axis
         const lg = ts.coordinateToLogical(x);
         if (lg == null || !w.cdata || !w.cdata.length) return;
         const k = Math.round(lg);
         if (k < 0 || k >= w.cdata.length) return;
+        last = [now, cx, cy];
         const t = w.cdata[k].time;
         o.onClick({ time: t, key: tkey(t), price: w.cs ? w.cs.coordinateToPrice(y) : null });
-      });
+      };
+      let td = null, pd = null;
+      const opt = { capture: true, passive: true };
+      host.addEventListener('touchstart', e => { td = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY, performance.now()] : null; }, opt);
+      host.addEventListener('touchmove', e => { if (td && e.touches[0] && Math.hypot(e.touches[0].clientX - td[0], e.touches[0].clientY - td[1]) > 14) td = null; }, opt);
+      host.addEventListener('touchcancel', () => { td = null; }, opt);
+      host.addEventListener('touchend', e => {
+        const d = td; td = null; const t = e.changedTouches[0];
+        if (d && t && Math.hypot(t.clientX - d[0], t.clientY - d[1]) <= 14 && performance.now() - d[2] < 700) fire(t.clientX, t.clientY);
+      }, opt);
+      host.addEventListener('pointerdown', e => { pd = e.isPrimary && (e.pointerType !== 'mouse' || e.button === 0) ? [e.clientX, e.clientY, performance.now(), e.pointerId] : null; }, true);
+      host.addEventListener('pointercancel', () => { pd = null; }, true);
+      host.addEventListener('pointerup', e => {
+        const d = pd; pd = null;
+        if (!d || e.pointerId !== d[3] || Math.hypot(e.clientX - d[0], e.clientY - d[1]) > (e.pointerType === 'mouse' ? 6 : 14) || performance.now() - d[2] > 700) return;
+        fire(e.clientX, e.clientY);
+      }, true);
     }
 
     w.view = () => {                         // the starting view: everything, or the latest bars

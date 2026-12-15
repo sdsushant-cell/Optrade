@@ -414,7 +414,10 @@ def authed(cookies) -> bool:
 async def guard(request: Request, call_next):
     # /callback arrives from upstox.com, where the SameSite cookie is not sent; it is protected by the one-time state instead
     if request.url.path in ("/login", "/healthz", "/callback") or authed(request.cookies):
-        return await call_next(request)
+        resp = await call_next(request)
+        if resp.headers.get("content-type", "").startswith("text/html"):
+            resp.headers["Cache-Control"] = "no-cache"      # pages: always ask for the latest, so a new chart script is picked up
+        return resp
     if request.url.path.startswith("/api/"):
         return JSONResponse({"error": "login required"}, 401)
     return RedirectResponse("/login", 303)

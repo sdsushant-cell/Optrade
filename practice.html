@@ -182,10 +182,10 @@ td .x{min-height:30px;padding:0 10px;font-size:13px;border-color:var(--rule)}
  </div>
  <div class="bar2" id="mkbar">
   <div class="seg2" role="group" aria-label="What a tap or click on the chart does"><button type="button" class="buy" data-m="buy" aria-pressed="true">Mark buy</button><button type="button" class="sell" data-m="sell" aria-pressed="false">Mark sell</button><button type="button" data-m="del" aria-pressed="false">Remove</button></div>
-  <button type="button" class="bt" id="undo">Undo</button><button type="button" class="bt" id="clr">Clear marks</button>
+  <button type="button" class="bt" id="here" title="Mark the candle under the crosshair (touch or hover a candle first)">Mark here</button><button type="button" class="bt" id="undo">Undo</button><button type="button" class="bt" id="clr">Clear marks</button>
   <div class="ind" aria-label="Lines on the chart"><label><input type="checkbox" data-o="sma20" checked>SMA 20</label><label><input type="checkbox" data-o="sma50" checked>SMA 50</label><label><input type="checkbox" data-o="sma200">SMA 200</label><label><input type="checkbox" data-o="ema">EMA 9/21</label><label><input type="checkbox" data-o="bb">Bollinger</label><label><input type="checkbox" id="showR" checked>Rule's trades</label></div>
  </div>
- <p class="note" id="ln" aria-live="polite">Search an instrument above, then Load chart. Hover or touch a candle for RSI, MACD, ADX and volume; click or tap it to mark.</p>
+ <p class="note" id="ln" aria-live="polite">Search an instrument above, then Load chart. Hover or touch a candle for RSI, MACD, ADX and volume; click or tap it to mark (or touch it and press Mark here).</p>
  <div id="ch" role="img" aria-label="Price chart: click a candle to mark a buy or a sell"></div>
 </section>
 <section class="band" style="padding-top:0">
@@ -225,7 +225,7 @@ td .x{min-height:30px;padding:0 10px;font-size:13px;border-color:var(--rule)}
 </section>
 </main>
 <script src="/static/lwc.js"></script>
-<script src="/static/charts.js?v=5"></script>
+<script src="/static/charts.js?v=6"></script>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -294,6 +294,7 @@ function draw(){if(!D)return;const w=chart(),R=D.rows,O=D.ov,T=R.map(r=>tnum(r[0
    return `<span class="m">RSI</span> <b>${O.rsi[i]??'–'}</b> · <span class="m">MACD hist</span> <b>${O.macdh[i]??'–'}</b> · <span class="m">ADX</span> <b>${O.adx[i]??'–'}</b>${O.volx[i]!=null?` · <span class="m">Vol</span> <b>${O.volx[i]}×</b> avg`:''}${s?` · <b class="${s==='buy'?'side-b':'side-s'}">${s==='buy'?'Your buy':'Your sell'}</b>`:''}`}})}
 document.querySelectorAll('.ind input').forEach(x=>x.addEventListener('change',draw));
 document.querySelector('.seg2').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;MODE=b.dataset.m;document.querySelectorAll('.seg2 button').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+$('here').addEventListener('click',()=>{const k=CW&&CW.crossKey&&CW.crossKey();if(!k){$('ln').textContent='Touch or hover a candle first, then press Mark here.';return}click({time:typeof k==='string'&&k.length>10?tnum(k):k})});
 function click(p){if(!D)return;const k=tkey(p.time);if(!D.rows.some(r=>r[0]===k))return;HIST.push(JSON.stringify(MARKS));
  const at=MARKS.findIndex(m=>m.time===k);
  if(MODE==='del'){if(at<0){HIST.pop();return}MARKS.splice(at,1)}
