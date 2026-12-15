@@ -1,5 +1,5 @@
 /* Shared charts on TradingView Lightweight Charts (Apache-2.0, see /static/NOTICE.txt).
-   OC.chart(el, opts) -> w; w.set({key, candles, lines, markers, segs, levels, info}); w.empty(text).
+   OC.chart(el, opts) -> w; w.set({key, candles, lines, markers, segs, levels, info}); w.empty(text). opts.onClick({time, key, price}) on a click.
    Mouse wheel / pinch zooms, drag pans, hover shows the values; +, − and Fit buttons; double-click fits. */
 (function () {
   const LW = window.LightweightCharts;
@@ -80,7 +80,7 @@
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.z === 'fit') c.timeScale().fitContent(); else zoom(b.dataset.z === 'in' ? 0.6 : 1.6);
     });
-    host.addEventListener('dblclick', () => c.timeScale().fitContent());
+    if (!o.onClick) host.addEventListener('dblclick', () => c.timeScale().fitContent());
 
     function legend(p) {
       const data = w.last; if (!data) { leg.innerHTML = ''; return; }
@@ -112,6 +112,21 @@
       leg.innerHTML = h;
     }
     c.subscribeCrosshairMove(legend);
+    if (o.onClick) {                           // every tap or click on a candle (not a drag); the library's own click event drops a quick second click
+      let down = null;
+      host.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+      host.addEventListener('click', e => {
+        if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+        const r = host.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, ts = c.timeScale();
+        if (x < 0 || x > ts.width() || y > r.height - ts.height()) return;      // on the price or time axis
+        const lg = ts.coordinateToLogical(x);
+        if (lg == null || !w.cdata || !w.cdata.length) return;
+        const k = Math.round(lg);
+        if (k < 0 || k >= w.cdata.length) return;
+        const t = w.cdata[k].time;
+        o.onClick({ time: t, key: tkey(t), price: w.cs ? w.cs.coordinateToPrice(y) : null });
+      });
+    }
 
     w.view = () => {                         // the starting view: everything, or the latest bars
       const n = w.n, ts = c.timeScale();

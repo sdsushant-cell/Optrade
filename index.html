@@ -178,7 +178,7 @@ ol.log{max-height:calc(100svh - 170px)}
 #run.off{background:#fff;color:#b42318;border:2px solid #b42318}
 </style></head><body>
 <header class="app">
- <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/" aria-current="page">Options</a><a id="inL" href="/in" hidden>NSE stocks</a><a id="usL" href="/us" hidden>US stocks</a><a id="swL" href="/swing" hidden>Swing</a><a id="dtL" href="/data" hidden>Data</a></nav>
+ <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/" aria-current="page">Options</a><a id="inL" href="/in" hidden>NSE stocks</a><a id="usL" href="/us" hidden>US stocks</a><a id="swL" href="/swing" hidden>Swing</a><a id="prL" href="/practice">Practice</a><a id="dtL" href="/data" hidden>Data</a></nav>
   <div class="ctl">
    <span class="realh" id="realH" hidden title="Real Upstox orders are on for Nifty and stock options">REAL ON</span>
    <span class="live" id="live"><span class="dot"></span><span id="clk">09:15:00</span></span>
@@ -290,7 +290,7 @@ ol.log{max-height:calc(100svh - 170px)}
 </section>
 </div>
 <script src="/static/lwc.js"></script>
-<script src="/static/charts.js?v=3"></script>
+<script src="/static/charts.js?v=4"></script>
 <script>
 /* tabs: one panel at a time, remembered in the URL hash; arrow keys move between tabs */
 (()=>{const tl=document.querySelector('.tabs');if(!tl)return;const B=[...tl.querySelectorAll('[role=tab]')];

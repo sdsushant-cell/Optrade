@@ -128,7 +128,7 @@ details.about p{margin:6px 0 0;max-width:80em}
 .ctlrow input[type=date]{font:15px Inter,sans-serif;min-height:40px;padding:4px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
 </style></head><body>
 <header class="app">
- <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/">Options</a><a id="inL" href="/in">NSE stocks</a><a id="usL" href="/us">US stocks</a><a id="swL" href="/swing" aria-current="page">Swing</a><a id="dtL" href="/data">Data</a></nav>
+ <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/">Options</a><a id="inL" href="/in">NSE stocks</a><a id="usL" href="/us">US stocks</a><a id="swL" href="/swing" aria-current="page">Swing</a><a id="prL" href="/practice">Practice</a><a id="dtL" href="/data">Data</a></nav>
   <div class="ctl"><span class="stat" id="st" aria-live="polite">Loading…</span><button type="button" id="rs">Rescan</button></div>
  </div>
  <h1 class="vh">Swing scanner</h1>
@@ -266,7 +266,7 @@ details.about p{margin:6px 0 0;max-width:80em}
 </section>
 </div>
 <script src="/static/lwc.js"></script>
-<script src="/static/charts.js?v=3"></script>
+<script src="/static/charts.js?v=4"></script>
 <script>
 /* tabs: one panel at a time, remembered in the URL hash; arrow keys move between tabs */
 (()=>{const tl=document.querySelector('.tabs');if(!tl)return;const B=[...tl.querySelectorAll('[role=tab]')];
@@ -494,5 +494,8 @@ function saved(){
 $('svd').addEventListener('click',async e=>{const b=e.target.closest('[data-del]');if(!b)return;if(!confirm(`Delete ${b.dataset.del}?`))return;await post('/api/swing/strategy/delete',{name:b.dataset.del}).catch(()=>{});setTimeout(load,15000);b.closest('tr').remove()});
 const _render=render;render=function(){_render();saved()};
 load();setInterval(load,60000);
+try{const ps=JSON.parse(localStorage.getItem('practice_spec')||'null');if(ps&&ps.spec){localStorage.removeItem('practice_spec');$('js').value=JSON.stringify(ps.spec,null,1);
+ if(ps.tf&&[...$('bTf').options].some(o=>o.value===ps.tf))$('bTf').value=ps.tf;$('js').closest('details').open=true;
+ $('nlS').className='note';$('nlS').textContent='The rule from the Practice screen is in the JSON box below. Pick the stocks and dates above, then press "Run these rules".';location.hash='build'}}catch(e){}
 </script>
 </body></html>

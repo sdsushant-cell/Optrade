@@ -36,6 +36,7 @@ import store
 import strategy as st
 from swing import Scanner, nifty500
 import datastore
+import practice
 from broker import RealTrader
 from usengine import USApp
 from inengine import INApp
@@ -387,6 +388,8 @@ DL.nse_universes = {"nifty500": _n500, "all": _all_nse}
 DL.us_universe = _us_list
 DL.busy = lambda: str(SCAN.status).startswith("Loading")
 SCAN.hist = HIST                         # the swing scanner reads daily candles from the history database first
+INSTR = practice.Instruments(DATA)
+PCANDLES = practice.Candles(HIST, lambda: DL.rest)
 
 
 @asynccontextmanager
@@ -678,6 +681,62 @@ def strategy_delete(body: dict):
 @api.get("/api/swing/strategy/language")
 def strategy_language():
     return {"indicators": st.INDICATORS, "fields": st.FIELDS, "ops": st.OPS, "builtins": st.BUILTINS}
+
+
+@api.get("/practice")
+def practice_page():
+    return FileResponse(HERE.parent / "practice.html")
+
+
+@api.get("/api/practice/search")
+def practice_search(q: str = "", kind: str = ""):
+    kinds = {k for k in kind.split(",") if k in practice.KINDS} or None
+    return INSTR.search(q[:80], kinds)
+
+
+def _prange(tf: str, frm: str, to: str):
+    try:
+        a, b = dt.date.fromisoformat(frm[:10]), dt.date.fromisoformat(to[:10]) if to else dt.datetime.now(IST).date()
+    except ValueError:
+        raise ValueError("Dates must be YYYY-MM-DD")
+    return a, b
+
+
+@api.get("/api/practice/candles")
+def practice_candles(key: str = "", tf: str = "day", frm: str = "", to: str = ""):
+    if not key or len(key) > 80:
+        return JSONResponse({"error": "Pick an instrument"}, 400)
+    try:
+        a, b = _prange(tf, frm, to)
+        rows, src = PCANDLES.get(key, tf, a, b)
+    except PermissionError as e:
+        return JSONResponse({"error": str(e)}, 409)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, 400)
+    except Exception as e:
+        log.exception("practice candles")
+        return JSONResponse({"error": f"Could not load the candles: {str(e)[:200]}"}, 502)
+    if not rows:
+        return JSONResponse({"error": "No candles for that instrument and range"}, 404)
+    return Response(json.dumps({"rows": rows, "src": src, "ov": practice.overlays(practice.panel(rows)), "tf": tf}), media_type="application/json")
+
+
+@api.post("/api/practice/analyze")
+def practice_analyze(body: dict):
+    try:
+        tf = str(body.get("tf", "day"))
+        a, b = _prange(tf, str(body.get("frm", "")), str(body.get("to", "")))
+        rows, _ = PCANDLES.get(str(body.get("key", ""))[:80], tf, a, b)
+        marks = [m for m in (body.get("marks") or [])[:400] if isinstance(m, dict)]
+        r = practice.analyze(rows, tf, marks, str(body.get("label", ""))[:40])
+    except PermissionError as e:
+        return JSONResponse({"error": str(e)}, 409)
+    except (ValueError, st.SpecError) as e:
+        return JSONResponse({"error": str(e)}, 400)
+    except Exception as e:
+        log.exception("practice analyze")
+        return JSONResponse({"error": f"Could not analyse: {str(e)[:200]}"}, 500)
+    return Response(json.dumps(r, default=float), media_type="application/json")
 
 
 @api.get("/data")

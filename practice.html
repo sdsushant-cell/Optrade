@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Practice: mark trades, find the rule</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* Same desk as the scalper: green band, dense tables, every pick with its reason and its track record */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e6f2ea);--mu:light-dark(#56655c,#94aa9d);--mist:light-dark(#eafaf2,#0d2119);--rule:light-dark(#d3e5da,#1e3a2c);--g:#00a862;--gt:light-dark(#00773f,#3fd68f);--r:light-dark(#cf2338,#ff6b7b);--bink:#03140b;--e9:light-dark(#0a5cff,#6fa0ff);--e21:light-dark(#a35a00,#ffb347)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;margin:0}
+.band{padding-block:clamp(18px,3vw,32px);padding-inline:max(4vw,16px)}
+.top{background:var(--g);color:var(--bink)}
+.hd{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;justify-content:space-between}
+h1{font-size:clamp(28px,4vw,42px);font-weight:700;line-height:1.05}
+h2{font-size:22px;font-weight:700;line-height:1.1}
+h3{font-size:18px;font-weight:700}
+.sub{margin:4px 0 0;font-size:14px;max-width:70em}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.top a{color:var(--bink);font-weight:600}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1.5px solid var(--bink);background:transparent;color:inherit;cursor:pointer}
+button:hover{background:rgba(3,20,11,.08)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--e9);outline-offset:2px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));margin-top:20px;border-top:2px solid var(--bink)}
+.kpi{padding:10px 12px 4px 0;border-right:1px solid rgba(3,20,11,.25)}
+.kpi:last-child{border-right:0}
+.kpi b{display:block;font:700 clamp(22px,2.6vw,30px)/1.1 "Space Grotesk",sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px}
+.stat{font-size:14px;font-weight:600}
+.up{color:var(--gt)}.dn{color:var(--r)}.mu{color:var(--mu)}
+.sec{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:baseline;justify-content:space-between;margin-bottom:10px}
+.sec .note{margin:0}
+.note{font-size:13px;color:var(--mu);margin:8px 0 0}
+.scroll{overflow:auto;border-top:2px solid var(--ink)}
+.tall{max-height:560px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;font-size:13px;color:var(--mu);border-bottom:1px solid var(--rule);padding:6px 8px;position:sticky;top:0;background:var(--bg);white-space:nowrap}
+td{border-bottom:1px solid var(--rule);padding:8px;vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.w{min-width:22em;font-size:13px;color:var(--mu)}
+td.nw{white-space:nowrap}
+tbody tr.pick{cursor:pointer}
+tbody tr.pick:hover{background:var(--mist)}
+tbody tr[aria-selected=true]{background:color-mix(in srgb,var(--g) 14%,var(--bg))}
+.sym{font-weight:600}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:10px;border:1px solid var(--rule);white-space:nowrap}
+.tag.c{background:color-mix(in srgb,var(--g) 18%,var(--bg))}
+textarea{font:15px/1.45 Inter,sans-serif;width:100%;min-height:96px;padding:10px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical}
+textarea.code{font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;min-height:260px}
+.bt{border-color:var(--ink)}.bt.pri{background:var(--ink);color:var(--bg)}
+.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:10px}
+.warn{border-left:4px solid var(--e21);padding:8px 12px;background:var(--mist);font-size:14px;margin:10px 0}
+.err{color:var(--r);font-weight:600}
+.ex{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.sg{margin-top:10px}.sgh{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.ft{display:flex;flex-wrap:wrap;gap:4px}.ft button{min-height:30px;font-size:12px;padding:0 10px;border-color:var(--rule);font-weight:600}.ft button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-top:8px}
+.cards button{display:flex;flex-direction:column;align-items:stretch;gap:4px;text-align:left;padding:10px 12px;min-height:0;height:auto;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;cursor:pointer}
+.cards button:hover,.cards button:focus-visible{border-color:var(--g);background:var(--mist)}
+.cards .k{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--gt)}
+.cards .t{font-weight:700;font-size:14px}.cards .p{font-size:13px;line-height:1.4}.cards .w{font-size:12px;color:var(--mu);line-height:1.4}
+.ex button{min-height:34px;font-size:13px;font-weight:500;border-color:var(--rule);padding:0 10px;text-align:left}
+.mk{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));border-top:2px solid var(--ink);margin:12px 0}
+.mk div{padding:8px 10px 6px 0}.mk b{display:block;font:700 22px/1.1 "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}.mk span{font-size:13px;color:var(--mu)}
+details summary{cursor:pointer;font-weight:600;min-height:32px}
+.tag.b{background:color-mix(in srgb,var(--e9) 14%,var(--bg))}.tag.m{background:color-mix(in srgb,var(--g) 30%,var(--bg))}.tag.p{background:color-mix(in srgb,var(--e21) 16%,var(--bg))}
+.empty{color:var(--mu);padding:14px 8px}
+.two{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:start}
+.panel{background:var(--mist);border:1px solid var(--rule);border-radius:10px;padding:16px}
+.fig{position:relative;min-height:420px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:12px Inter,sans-serif;fill:var(--mu)}
+.leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mu);margin:6px 0 8px}
+.leg i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
+.rows{display:grid;grid-template-columns:auto auto;gap:4px 12px;margin:12px 0 0;font-size:14px}
+.rows dt{color:var(--mu)}.rows dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.flt{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px}
+.flt label{display:flex;align-items:center;gap:8px;font-size:14px;min-height:40px}
+select,input[type=search],input[type=number]{font:15px Inter,sans-serif;min-height:40px;padding:4px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+input[type=number]{width:9em}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
+.more{margin-top:10px;border-color:var(--ink)}
+.foot{font-size:13px;color:var(--mu);border-top:1px solid var(--rule)}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}.fig{min-height:340px}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+
+/* ---------- app shell: compact header, screen nav, tabs ---------- */
+.band{padding-block:14px;padding-inline:max(2vw,12px)}
+.app{background:var(--g);color:var(--bink);padding:0 max(2vw,12px)}
+.bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;min-height:50px;padding:4px 0}
+.brand{font:700 18px/1 "Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;color:var(--bink);text-decoration:none;margin-right:4px}
+.nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;max-width:100%}
+.nav a{color:var(--bink);text-decoration:none;font-weight:600;font-size:14px;padding:6px 12px;border-radius:999px;white-space:nowrap}
+.nav a:hover{background:rgba(3,20,11,.1)}
+.nav a[aria-current=page]{background:var(--bink);color:#eafaf2}
+.nav a:focus-visible{outline:3px solid var(--bink);outline-offset:1px}
+.bar .ctl{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.app button{min-height:36px;font-size:14px;padding:0 12px}
+.app .seg button{min-width:44px}
+.app .kpis{display:flex;margin:0;border-top:1px solid rgba(3,20,11,.25);overflow-x:auto;scrollbar-width:thin;grid-template-columns:none}
+.app .kpi{flex:1 0 auto;padding:6px 14px 6px 0;margin-right:14px;border-right:1px solid rgba(3,20,11,.2)}
+.app .kpi:last-child{border-right:0;margin-right:0}
+.app .kpi b{font-size:clamp(16px,1.6vw,20px)}
+.app .kpi span{font-size:12px;white-space:nowrap}
+.app .sub{margin:0;padding:3px 0 6px;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;max-width:none}
+.app .sub.open{white-space:normal}
+.tabs{position:sticky;top:0;z-index:15;display:flex;gap:2px;padding:0 max(2vw,12px);background:var(--bg);border-bottom:1px solid var(--rule);overflow-x:auto;scrollbar-width:none}
+.tabs button{border:0;border-radius:0;min-height:44px;padding:0 14px;font-size:14px;font-weight:600;color:var(--mu);background:none;border-bottom:3px solid transparent;white-space:nowrap;flex:0 0 auto}
+.tabs button:hover{background:var(--mist);color:var(--ink)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--g)}
+.tabs button:focus-visible{outline-offset:-3px}
+.tabs .cnt{font-weight:500;font-size:12px;color:var(--mu);margin-left:5px;font-variant-numeric:tabular-nums}
+details.about{font-size:12.5px;color:var(--mu);border-top:1px solid var(--rule);padding-top:10px;margin-top:18px}
+details.about summary{font-weight:600;cursor:pointer;min-height:28px}
+details.about p{margin:6px 0 0;max-width:80em}
+@media(max-width:600px){.bar{gap:4px 8px}.bar .nav{order:3;flex-basis:100%}.bar .ctl{order:2}.brand{font-size:16px}.nav a{padding:6px 9px;font-size:13px}.tabs button{padding:0 10px}}
+.fig{min-height:max(380px,calc(100svh - 240px))}
+.scroll.tall{max-height:calc(100svh - 260px)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+.ctlrow{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;margin:6px 0 14px}
+.ctlrow fieldset{border:0;padding:0;margin:0;display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center}
+.ctlrow legend{font-size:13px;color:var(--mu);margin-bottom:4px;padding:0}
+.ctlrow label{display:flex;gap:6px;align-items:center}
+.prog{height:10px;background:var(--mist);border:1px solid var(--rule);border-radius:6px;overflow:hidden;margin:10px 0 4px}
+.prog>i{display:block;height:100%;background:var(--g);width:0}
+.errs{font-size:13px;color:var(--mu);max-height:160px;overflow:auto;margin:6px 0 0;padding-left:18px}
+.srch{position:relative;flex:1 1 320px;max-width:560px}
+.srch input{width:100%}
+.res{position:absolute;left:0;right:0;top:calc(100% + 2px);z-index:30;background:var(--bg);border:1px solid var(--rule);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);max-height:360px;overflow:auto;margin:0;padding:4px 0;list-style:none}
+.res li{padding:7px 12px;cursor:pointer;display:flex;gap:8px;align-items:baseline;font-size:14px}
+.res li[aria-selected=true],.res li:hover{background:var(--mist)}
+.res li .m{color:var(--mu);font-size:12px;margin-left:auto;white-space:nowrap}
+.res li.info{cursor:default;color:var(--mu);font-size:13px}
+@media(max-width:600px){.res li{flex-wrap:wrap}.res li .m{margin-left:0;flex-basis:100%}}
+.seg2{display:inline-flex;border:1.5px solid var(--ink);border-radius:8px;overflow:hidden}
+.seg2 button{border:0;border-radius:0;min-height:40px;padding:0 14px;border-right:1px solid var(--rule)}
+.seg2 button:last-child{border-right:0}
+.seg2 button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg2 button.buy[aria-pressed=true]{background:var(--g);color:var(--bink)}
+.seg2 button.sell[aria-pressed=true]{background:var(--r);color:#fff}
+.sel{font-weight:700;font-size:18px;font-family:"Space Grotesk",system-ui,sans-serif}
+#ch{position:relative;width:100%;height:max(400px,calc(100svh - 330px))}
+.ind{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px}.ind label{display:flex;gap:6px;align-items:center;min-height:32px}
+.ind input{width:18px;height:18px}
+input[type=date]{font:15px Inter,sans-serif;min-height:40px;padding:4px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+.side-b{color:var(--gt);font-weight:700}.side-s{color:var(--r);font-weight:700}
+td .x{min-height:30px;padding:0 10px;font-size:13px;border-color:var(--rule)}
+.chips{display:flex;flex-wrap:wrap;gap:4px}.chips span{font-size:12px;border:1px solid var(--rule);border-radius:10px;padding:1px 8px;white-space:nowrap}
+.rule{font-size:15px;border-left:4px solid var(--g);padding:8px 12px;background:var(--mist);margin:10px 0}
+.bar2{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0}
+</style></head><body>
+<header class="app">
+ <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a href="/">Options</a><a href="/in">NSE stocks</a><a href="/us">US stocks</a><a href="/swing">Swing</a><a href="/practice" aria-current="page">Practice</a><a href="/data">Data</a></nav>
+  <div class="ctl"><span class="stat" id="st" aria-live="polite">Practice only: nothing is ordered</span></div>
+ </div>
+ <h1 class="vh">Practice: mark trades on a chart and find the rule behind them</h1>
+ <p class="sub" id="sub">Pick a stock, index, future or option, load its chart, click the candles where you would buy and sell, then let the app find the indicator conditions your choices have in common and turn them into a rule you can backtest. Training only.</p>
+</header>
+<main>
+<section class="band">
+ <div class="bar2">
+  <div class="srch"><label for="q" class="vh">Search instrument</label>
+   <input type="search" id="q" placeholder="Search: RELIANCE, NIFTY 50, BANKNIFTY FUT, NIFTY 24000 CE…" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="res" aria-autocomplete="list">
+   <ul class="res" id="res" role="listbox" hidden></ul></div>
+  <div class="ft" id="kinds" role="group" aria-label="Instrument type"><button type="button" data-k="" aria-pressed="true">All</button><button type="button" data-k="stock" aria-pressed="false">Stocks</button><button type="button" data-k="index" aria-pressed="false">Indices</button><button type="button" data-k="future" aria-pressed="false">Futures</button><button type="button" data-k="option" aria-pressed="false">Options</button></div>
+ </div>
+ <div class="bar2">
+  <span class="sel" id="sel">No instrument yet</span>
+  <label>Candles <select id="tf"><option value="1m">1 minute</option><option value="3m">3 minutes</option><option value="5m">5 minutes</option><option value="10m">10 minutes</option><option value="15m">15 minutes</option><option value="30m">30 minutes</option><option value="1h">1 hour</option><option value="2h">2 hours</option><option value="4h">4 hours</option><option value="day" selected>Daily</option><option value="week">Weekly</option><option value="month">Monthly</option></select></label>
+  <label>Duration <select id="dur"><option value="5">5 days</option><option value="30">1 month</option><option value="91">3 months</option><option value="182">6 months</option><option value="365">1 year</option><option value="730" selected>2 years</option><option value="1826">5 years</option><option value="3652">10 years</option><option value="9999">All</option><option value="c">Custom</option></select></label>
+  <label id="cA" hidden>From <input type="date" id="frm"></label><label id="cB" hidden>To <input type="date" id="to"></label>
+  <button type="button" class="bt pri" id="go">Load chart</button>
+ </div>
+ <div class="bar2">
+  <div class="seg2" role="group" aria-label="What a click does"><button type="button" class="buy" data-m="buy" aria-pressed="true">Click = Buy</button><button type="button" class="sell" data-m="sell" aria-pressed="false">Click = Sell</button><button type="button" data-m="del" aria-pressed="false">Click = Remove</button></div>
+  <button type="button" class="bt" id="undo">Undo</button><button type="button" class="bt" id="clr">Clear marks</button>
+  <div class="ind" aria-label="Lines on the chart"><label><input type="checkbox" data-o="sma20" checked>SMA 20</label><label><input type="checkbox" data-o="sma50" checked>SMA 50</label><label><input type="checkbox" data-o="sma200">SMA 200</label><label><input type="checkbox" data-o="ema">EMA 9/21</label><label><input type="checkbox" data-o="bb">Bollinger</label><label><input type="checkbox" id="showR" checked>Rule's trades</label></div>
+ </div>
+ <p class="note" id="ln" aria-live="polite">Search an instrument above, then Load chart. Hover a candle for RSI, MACD, ADX and volume; click it to mark.</p>
+ <div id="ch" role="img" aria-label="Price chart: click a candle to mark a buy or a sell"></div>
+</section>
+<section class="band" style="padding-top:0">
+ <div class="two">
+  <div>
+   <div class="sec"><h2>Your marks <span class="mu" id="mN" style="font-size:15px;font-weight:500"></span></h2><button type="button" class="bt pri" id="an">Find the strategy</button></div>
+   <div class="scroll" style="max-height:340px"><table><thead><tr><th>Candle</th><th>Mark</th><th class="n">Close</th><th class="n">RSI</th><th class="n">vs SMA 50</th><th class="n">Vol ×</th><th></th></tr></thead><tbody id="mT"></tbody></table></div>
+   <p class="note" id="anS" aria-live="polite">Mark at least 2 buys (3–10 work best). Sells are optional: each buy is closed by the next sell after it.</p>
+  </div>
+  <div class="panel"><h3 style="font-size:16px">Saved practice sets</h3><p class="note" style="margin-top:2px">Kept in this browser. Marks save as you go.</p>
+   <div class="scroll" style="max-height:300px;border-top:1px solid var(--rule)"><table><tbody id="sv"></tbody></table></div></div>
+ </div>
+</section>
+<section class="band" id="out" hidden style="padding-top:0">
+ <div class="sec"><h2>The rule behind your marks</h2><span class="note" id="oS"></span></div>
+ <div class="mk" id="oK"></div>
+ <div class="rule" id="oR"></div>
+ <div class="warn" id="oW" hidden></div>
+ <div class="row"><button type="button" class="bt pri" id="toB">Test it on many stocks (Strategy builder)</button><button type="button" class="bt" id="cp">Copy rules (JSON)</button><span class="note" id="cpS" style="margin:0"></span></div>
+ <div class="two" style="margin-top:16px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+  <div><h3 style="font-size:16px">What your buys have in common</h3>
+   <div class="scroll"><table><thead><tr><th>Condition</th><th class="n">Your buys</th><th class="n">All candles</th></tr></thead><tbody id="tB"></tbody></table></div></div>
+  <div><h3 style="font-size:16px">What your sells have in common</h3>
+   <div class="scroll"><table><thead><tr><th>Condition</th><th class="n">Your sells</th><th class="n">All candles</th></tr></thead><tbody id="tS"></tbody></table></div></div>
+ </div>
+ <h3 style="font-size:16px;margin-top:18px">Each mark: the numbers on that candle</h3>
+ <div class="scroll" style="max-height:420px"><table><thead><tr><th>Candle</th><th>Mark</th><th class="n">RSI</th><th class="n">MACD hist</th><th class="n">ADX</th><th class="n">vs SMA 20</th><th class="n">vs SMA 50</th><th class="n">vs SMA 200</th><th class="n">EMA 9 vs 21</th><th class="n">10-candle change</th><th class="n">vs 20-candle high</th><th class="n">Vol ×</th><th>Also true</th></tr></thead><tbody id="tM"></tbody></table></div>
+ <div class="two" style="margin-top:16px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+  <div><h3 style="font-size:16px">Your trades</h3><div class="scroll" style="max-height:320px"><table><thead><tr><th>Buy</th><th>Sell</th><th class="n">Candles</th><th class="n">Return</th><th class="n">Worst dip</th></tr></thead><tbody id="tP"></tbody></table></div></div>
+  <div><h3 style="font-size:16px">The rule's trades on this chart</h3><div class="scroll" style="max-height:320px"><table><thead><tr><th>Entry</th><th>Exit</th><th>Result</th><th class="n">Return</th></tr></thead><tbody id="tR"></tbody></table></div></div>
+ </div>
+ <details class="about"><summary>How the rule is found</summary>
+  <p>About 70 ready-made conditions (price against moving averages, average crossings, RSI, MACD, ADX, stochastic, breakouts of recent highs and lows, Bollinger bands, volume against its average, candle colour and gaps) are checked on every candle. A condition explains your buys when it is true at most of them but on few candles overall (crossings and breakouts get a couple of candles of slack, as a click can be a candle off).</p>
+  <p>The rule is built step by step: each step adds the condition that makes the rule fire closest to your marks (a hit is within the slack shown), and stops when another condition no longer helps much. Exits work the same way on your sells; the stop loss comes from the deepest dips inside your own trades and the time limit from your longest hold. A handful of marks can always be "explained", so treat the rule as a starting idea: test it on many stocks in the Strategy builder before trusting it.</p>
+  <p>Charts of NSE stocks and indices come from the history database (split-adjusted) where it has them; anything else, including futures, options and minute candles, is fetched from Upstox and needs the day's login. Expired futures and options cannot be searched.</p>
+ </details>
+</section>
+</main>
+<script src="/static/lwc.js"></script>
+<script src="/static/charts.js?v=4"></script>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const f2=v=>v==null?'–':Number(v).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const pc=(x,d=1)=>x==null?'–':(x>0?'+':x<0?'−':'')+Math.abs(x).toFixed(d)+'%';
+const cls=v=>v>0?'up':v<0?'dn':'';
+const INTRA=new Set(['1m','3m','5m','10m','15m','30m','1h','2h','4h']);
+const TFN={'1m':'1-minute','3m':'3-minute','5m':'5-minute','10m':'10-minute','15m':'15-minute','30m':'30-minute','1h':'1-hour','2h':'2-hour','4h':'4-hour',day:'daily',week:'weekly',month:'monthly'};
+const DEF_DUR={'1m':5,'3m':5,'5m':30,'10m':30,'15m':91,'30m':91,'1h':182,'2h':365,'4h':365,day:730,week:3652,month:9999};
+const KIND={stock:'Stock',index:'Index',future:'Future',option:'Option'};
+let INS=null,D=null,MARKS=[],HIST=[],MODE='buy',RES=null,CW=null,CWI=null,KF='';
+const iso=d=>d.toISOString().slice(0,10);
+function tnum(k){return k.length>10?Date.UTC(+k.slice(0,4),+k.slice(5,7)-1,+k.slice(8,10),+k.slice(11,13),+k.slice(14,16))/1000:k}
+function tkey(t){if(typeof t!=='number')return typeof t==='object'?`${t.year}-${String(t.month).padStart(2,'0')}-${String(t.day).padStart(2,'0')}`:t;const d=new Date(t*1000);return d.toISOString().slice(0,16).replace('T',' ')}
+function dk(k){if(!k)return '';const d=new Date(k.slice(0,10)+'T00:00:00Z'),s=`${d.getUTCDate()} ${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}`;return k.length>10?s+' '+k.slice(11):s}
+
+// ---------- search ----------
+let sT=null,sel=-1,ITEMS=[];
+$('q').addEventListener('input',()=>{clearTimeout(sT);sT=setTimeout(search,220)});
+$('q').addEventListener('focus',()=>{if(ITEMS.length)openRes(true)});
+$('q').addEventListener('keydown',e=>{const n=ITEMS.length;if(e.key==='ArrowDown'){sel=Math.min(n-1,sel+1);drawRes();e.preventDefault()}else if(e.key==='ArrowUp'){sel=Math.max(0,sel-1);drawRes();e.preventDefault()}else if(e.key==='Enter'){if(sel>=0&&ITEMS[sel])pick(ITEMS[sel]);else if(ITEMS[0])pick(ITEMS[0]);e.preventDefault()}else if(e.key==='Escape')openRes(false)});
+document.addEventListener('click',e=>{if(!e.target.closest('.srch'))openRes(false)});
+$('kinds').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;KF=b.dataset.k;$('kinds').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));search()});
+function openRes(on){$('res').hidden=!on;$('q').setAttribute('aria-expanded',on)}
+async function search(){const q=$('q').value.trim();if(q.length<2){ITEMS=[];openRes(false);return}
+ let j;try{j=await (await fetch(`/api/practice/search?q=${encodeURIComponent(q)}&kind=${KF}`)).json()}catch(e){return}
+ if(j.state!=='ready'){ITEMS=[];$('res').innerHTML=`<li class="info">${esc(j.note||'Loading the instrument list…')}</li>`;openRes(true);if(j.state==='loading')setTimeout(search,3000);return}
+ ITEMS=j.items||[];sel=ITEMS.length?0:-1;drawRes(j.more);openRes(true)}
+function drawRes(more){$('res').innerHTML=ITEMS.length?ITEMS.map((x,i)=>`<li role="option" id="o${i}" data-i="${i}" aria-selected="${i===sel}"><b>${esc(x.label)}</b><span class="tag">${KIND[x.kind]}</span><span class="m">${esc(x.kind==='stock'||x.kind==='index'?x.name:(x.expiry?'expires '+dk(x.expiry):''))}${x.lot?' · lot '+x.lot:''} · ${esc(x.exch)}</span></li>`).join('')+(more?`<li class="info">${more} more: type more of the name, strike or expiry</li>`:''):'<li class="info">Nothing found</li>';
+ if(sel>=0){$('q').setAttribute('aria-activedescendant','o'+sel);const el=$('o'+sel);el&&el.scrollIntoView({block:'nearest'})}}
+$('res').addEventListener('click',e=>{const li=e.target.closest('li[data-i]');if(li)pick(ITEMS[+li.dataset.i])});
+function pick(x){INS=x;$('q').value=x.label;openRes(false);$('sel').textContent=`${x.label} · ${KIND[x.kind]}`;
+ if(x.kind==='option'||x.kind==='future'){if(!INTRA.has($('tf').value)&&$('tf').value!=='day'){$('tf').value='day'}}
+ load()}
+
+// ---------- chart ----------
+$('tf').addEventListener('change',()=>{const v=DEF_DUR[$('tf').value];if($('dur').value!=='c')$('dur').value=String(v)});
+$('dur').addEventListener('change',()=>{const c=$('dur').value==='c';$('cA').hidden=$('cB').hidden=!c;if(c&&!$('frm').value){const t=new Date();$('to').value=iso(t);t.setDate(t.getDate()-365);$('frm').value=iso(t)}});
+$('go').addEventListener('click',load);
+function range(){if($('dur').value==='c')return [$('frm').value,$('to').value||iso(new Date())];const t=new Date(),d=+$('dur').value,a=new Date(t);a.setDate(a.getDate()-(d>=9999?365*27:d));return [iso(a),iso(t)]}
+async function load(){if(!INS){$('ln').textContent='Search and pick an instrument first.';return}
+ const [frm,to]=range(),tf=$('tf').value;$('ln').className='note';$('ln').textContent=`Loading ${TFN[tf]} candles of ${INS.label}…`;$('go').disabled=true;
+ try{const r=await fetch(`/api/practice/candles?key=${encodeURIComponent(INS.key)}&tf=${tf}&frm=${frm}&to=${to}`);const j=await r.json();if(!r.ok)throw new Error(j.error||'Could not load');
+  const same=D&&D.key===INS.key&&D.tf===tf;D={...j,key:INS.key,tf,frm,to,label:INS.label};
+  const keep=load.restore||(same?MARKS:[]);load.restore=null;MARKS=keep.filter(m=>D.rows.some(r=>r[0]===m.time));HIST=[];if(!same)RES=null;
+  $('ln').textContent=`${D.rows.length.toLocaleString('en-IN')} ${TFN[tf]} candles, ${dk(D.rows[0][0])} to ${dk(D.rows[D.rows.length-1][0])}, from ${D.src.startsWith('history')?'the ':''}${D.src}.`;
+  draw();marks();if(!same)$('out').hidden=true;save()}
+ catch(e){$('ln').className='note err';$('ln').textContent=e.message}
+ $('go').disabled=false}
+function chart(){const intra=INTRA.has(D.tf);if(CW&&CWI===intra)return CW;$('ch').innerHTML='';CWI=intra;
+ CW=OC.chart($('ch'),{intraday:intra,bars:200,vol:v=>v>=1e7?(v/1e7).toFixed(2)+' cr':v>=1e5?(v/1e5).toFixed(2)+' L':Math.round(v).toLocaleString('en-IN'),onClick:click});return CW}
+function draw(){if(!D)return;const w=chart(),R=D.rows,O=D.ov,T=R.map(r=>tnum(r[0]));
+ const on=k=>document.querySelector(`[data-o="${k}"]`).checked,L=[];
+ const ln=(id,name,color,arr,dash)=>({id,name,color,width:1.5,dash,data:arr.map((v,i)=>({time:T[i],value:v})).filter(p=>p.value!=null)});
+ if(on('sma20'))L.push(ln('s20','SMA 20','e9',O.sma20));if(on('sma50'))L.push(ln('s50','SMA 50','e21',O.sma50));if(on('sma200'))L.push(ln('s200','SMA 200','mu',O.sma200));
+ if(on('ema')){L.push(ln('e9','EMA 9','gt',O.ema9));L.push(ln('e21','EMA 21','r',O.ema21))}
+ if(on('bb')){L.push(ln('bu','BB upper','mu',O.bbu,true));L.push(ln('bl','BB lower','mu',O.bbl,true))}
+ const mk=MARKS.map(m=>m.side==='buy'?{time:tnum(m.time),position:'belowBar',shape:'arrowUp',color:'g',text:'B',size:1.3}:{time:tnum(m.time),position:'aboveBar',shape:'arrowDown',color:'r',text:'S',size:1.3});
+ const sg=[];
+ if(RES&&$('showR').checked){(RES.chart.trades||[]).forEach(t=>{mk.push({time:tnum(t.entry_date),position:'belowBar',shape:'circle',color:'e9',text:'R'});
+  if(t.exit_date){mk.push({time:tnum(t.exit_date),position:'aboveBar',shape:'square',color:'e9',text:pc(t.ret_pct,1)});sg.push({a:{time:tnum(t.entry_date),value:t.entry},b:{time:tnum(t.exit_date),value:t.exit},color:'e9'})}})}
+ const idx=new Map(R.map((r,i)=>[r[0],i])),mm=new Map(MARKS.map(m=>[m.time,m.side]));
+ w.set({key:D.key+D.tf+D.frm,candles:R.map((r,i)=>({time:T[i],open:r[1],high:r[2],low:r[3],close:r[4],volume:r[5]})),lines:L,markers:mk,segs:sg,
+  info:k=>{const key=typeof k==='number'?tkey(k):k,i=idx.get(key);if(i==null)return '';const s=mm.get(key);
+   return `<span class="m">RSI</span> <b>${O.rsi[i]??'–'}</b> · <span class="m">MACD hist</span> <b>${O.macdh[i]??'–'}</b> · <span class="m">ADX</span> <b>${O.adx[i]??'–'}</b>${O.volx[i]!=null?` · <span class="m">Vol</span> <b>${O.volx[i]}×</b> avg`:''}${s?` · <b class="${s==='buy'?'side-b':'side-s'}">${s==='buy'?'Your buy':'Your sell'}</b>`:''}`}})}
+document.querySelectorAll('.ind input').forEach(x=>x.addEventListener('change',draw));
+document.querySelector('.seg2').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;MODE=b.dataset.m;document.querySelectorAll('.seg2 button').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+function click(p){if(!D)return;const k=tkey(p.time);if(!D.rows.some(r=>r[0]===k))return;HIST.push(JSON.stringify(MARKS));
+ const at=MARKS.findIndex(m=>m.time===k);
+ if(MODE==='del'){if(at<0){HIST.pop();return}MARKS.splice(at,1)}
+ else if(at>=0&&MARKS[at].side===MODE)MARKS.splice(at,1);           // clicking your own mark again removes it
+ else{if(at>=0)MARKS.splice(at,1);MARKS.push({time:k,side:MODE})}
+ MARKS.sort((a,b)=>a.time<b.time?-1:1);draw();marks();save()}
+$('undo').addEventListener('click',()=>{if(!HIST.length)return;MARKS=JSON.parse(HIST.pop());draw();marks();save()});
+$('clr').addEventListener('click',()=>{if(!MARKS.length||!confirm('Remove all marks on this chart?'))return;HIST.push(JSON.stringify(MARKS));MARKS=[];draw();marks();save()});
+function marks(){const idx=D?new Map(D.rows.map((r,i)=>[r[0],i])):new Map(),O=D&&D.ov,nb=MARKS.filter(m=>m.side==='buy').length;
+ $('mN').textContent=MARKS.length?`${nb} buy${nb===1?'':'s'}, ${MARKS.length-nb} sell${MARKS.length-nb===1?'':'s'}`:'';
+ $('mT').innerHTML=MARKS.length?MARKS.slice().reverse().map(m=>{const i=idx.get(m.time),r=D.rows[i],s50=O.sma50[i];
+  return `<tr><td class="nw">${dk(m.time)}</td><td class="${m.side==='buy'?'side-b':'side-s'}">${m.side==='buy'?'Buy':'Sell'}</td><td class="n">${f2(r[4])}</td><td class="n">${O.rsi[i]??'–'}</td><td class="n ${s50?cls(r[4]-s50):''}">${s50?pc((r[4]/s50-1)*100):'–'}</td><td class="n">${O.volx[i]!=null?O.volx[i]+'×':'–'}</td><td><button type="button" class="x" data-t="${esc(m.time)}" aria-label="Remove the mark on ${esc(dk(m.time))}">Remove</button></td></tr>`}).join(''):'<tr><td colspan="7" class="empty">No marks yet: pick Buy or Sell above and click candles on the chart.</td></tr>'}
+$('mT').addEventListener('click',e=>{const b=e.target.closest('button[data-t]');if(!b)return;HIST.push(JSON.stringify(MARKS));MARKS=MARKS.filter(m=>m.time!==b.dataset.t);draw();marks();save()});
+
+// ---------- saved sets (this browser) ----------
+const SK='practice_sets';
+const sets=()=>{try{return JSON.parse(localStorage.getItem(SK)||'[]')}catch(e){return []}};
+function save(){if(!D||!INS)return;const a=sets(),id=`${INS.key}|${D.tf}`,i=a.findIndex(x=>x.id===id),rec={id,ins:INS,tf:D.tf,dur:$('dur').value,frm:D.frm,to:D.to,marks:MARKS,at:new Date().toISOString().slice(0,16).replace('T',' ')};
+ if(i>=0)a.splice(i,1);if(MARKS.length||i>=0)a.unshift(rec);localStorage.setItem(SK,JSON.stringify(a.slice(0,60)));svDraw()}
+function svDraw(){const a=sets();$('sv').innerHTML=a.length?a.map((x,i)=>`<tr><td><b>${esc(x.ins.label)}</b><br><span class="mu" style="font-size:12px">${TFN[x.tf]} · ${x.marks.length} marks · ${esc(x.at)}</span></td><td class="nw" style="text-align:right"><button type="button" class="x" data-l="${i}">Open</button> <button type="button" class="x" data-d="${i}" aria-label="Delete ${esc(x.ins.label)} ${TFN[x.tf]}">Delete</button></td></tr>`).join(''):'<tr><td class="empty">None yet.</td></tr>'}
+$('sv').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const a=sets();
+ if(b.dataset.d!=null){a.splice(+b.dataset.d,1);localStorage.setItem(SK,JSON.stringify(a));svDraw();return}
+ const x=a[+b.dataset.l];if(!x)return;INS=x.ins;$('q').value=x.ins.label;$('sel').textContent=`${x.ins.label} · ${KIND[x.ins.kind]}`;$('tf').value=x.tf;
+ $('dur').value=x.dur||'c';if($('dur').value==='c'||x.dur==='c'){$('dur').value='c';$('frm').value=x.frm;$('to').value=x.to;$('cA').hidden=$('cB').hidden=false}
+ load.restore=x.marks;D=null;load()});
+
+// ---------- analysis ----------
+$('an').addEventListener('click',async()=>{if(!D)return;const b=$('an');b.disabled=true;$('anS').className='note';$('anS').textContent='Checking about 70 conditions at each mark and on every candle…';
+ try{const r=await fetch('/api/practice/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:D.key,tf:D.tf,frm:D.frm,to:D.to,marks:MARKS,label:INS.label})});
+  const j=await r.json();if(!r.ok)throw new Error(j.error||'Could not analyse');RES=j;show();draw();$('anS').textContent='Done: see the rule below. The blue R circles on the chart are where the rule itself would have bought.';$('out').scrollIntoView({behavior:'smooth',block:'start'})}
+ catch(e){$('anS').className='note err';$('anS').textContent=e.message}b.disabled=false});
+function show(){const R=RES,F=R.fit,C=R.chart,s=C.stats||{},u=F.unit;$('out').hidden=false;
+ $('oS').textContent=`From ${R.buys} buys and ${R.sells} sells on ${TFN[R.tf]} candles of ${INS.label}.`;
+ $('oK').innerHTML=[[`${C.caught} of ${R.buys}`,`your buys the rule also took (within ${F.window} ${F.window===1?u.replace(/s$/,''):u})`],[`${C.near} of ${C.entries}`,'rule entries next to one of your buys'],
+  [s.n?s.n:'0','rule trades closed'],[s.n?s.win_pct.toFixed(0)+'%':'–','won'],[s.n?pc(s.avg_ret,2):'–','average per trade, after costs'],[s.pf?s.pf.toFixed(2):'–','profit factor']]
+  .map(([v,k])=>`<div><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('');
+ $('oR').textContent=R.description;
+ const w=[];if(R.buys<4)w.push('With only a few buys almost any rule fits; mark more examples, including ones on other charts, before trusting it.');
+ if(F.entry_precision<0.4)w.push('The rule also fires at many candles you did not mark, so your buys are not explained well by these indicators alone.');
+ if(!R.builder_tf)w.push('The Strategy builder backtests daily, weekly, monthly, 1-hour and 15-minute candles; this rule was found on '+TFN[R.tf]+' candles, so it will be tested on daily ones unless you change the candle size there.');
+ $('oW').hidden=!w.length;$('oW').textContent=w.join(' ');
+ const tr=a=>a.length?a.map(x=>`<tr><td>${esc(x.text)}</td><td class="n"><b>${x.hits} of ${x.of}</b></td><td class="n mu">${x.base_pct.toFixed(0)}%</td></tr>`).join(''):'<tr><td colspan="3" class="empty">Nothing stands out.</td></tr>';
+ $('tB').innerHTML=tr(R.buy_traits);$('tS').innerHTML=R.sells?tr(R.sell_traits):'<tr><td colspan="3" class="empty">No sells marked.</td></tr>';
+ const p=v=>v==null?'–':pc(v,1);
+ $('tM').innerHTML=R.marks.map(m=>`<tr><td class="nw">${dk(m.time)}</td><td class="${m.side==='buy'?'side-b':'side-s'}">${m.side==='buy'?'Buy':'Sell'}</td><td class="n">${m.rsi??'–'}</td><td class="n">${m.macdh??'–'}</td><td class="n">${m.adx??'–'}</td><td class="n">${p(m.vs_sma20)}</td><td class="n">${p(m.vs_sma50)}</td><td class="n">${p(m.vs_sma200)}</td><td class="n">${p(m.ema9_vs_21)}</td><td class="n">${p(m.roc10)}</td><td class="n">${p(m.vs_hi20)}</td><td class="n">${m.volx!=null?m.volx+'×':'–'}</td><td><div class="chips">${m.true.map(t=>`<span>${esc(t)}</span>`).join('')}</div></td></tr>`).join('');
+ $('tP').innerHTML=R.pairs.length?R.pairs.map(x=>`<tr><td class="nw">${dk(x.buy)}</td><td class="nw">${dk(x.sell)}</td><td class="n">${x.bars}</td><td class="n ${cls(x.ret_pct)}">${pc(x.ret_pct,2)}</td><td class="n dn">${pc(x.mae_pct,1)}</td></tr>`).join(''):'<tr><td colspan="5" class="empty">Mark sells after your buys to see your own trades.</td></tr>';
+ const RS={target:'Target',target_gap:'Target (gap)',stop:'Stop',stop_gap:'Stop (gap)',signal:'Exit rule',time:'Time limit',rebalance:'Rebalance'};
+ $('tR').innerHTML=(C.trades||[]).length?C.trades.slice().reverse().map(t=>`<tr><td class="nw">${dk(t.entry_date)}</td><td class="nw">${t.exit_date?dk(t.exit_date):'<span class="mu">open</span>'}</td><td class="nw" title="${esc(t.exit_why||'')}">${t.exit_date?(RS[t.exit_code]||esc(t.exit_code)):'still open'}</td><td class="n ${cls(t.ret_pct)}">${pc(t.ret_pct,2)}</td></tr>`).join(''):'<tr><td colspan="4" class="empty">The rule took no trades on this chart.</td></tr>'}
+$('toB').addEventListener('click',()=>{if(!RES)return;localStorage.setItem('practice_spec',JSON.stringify({spec:RES.spec,tf:RES.builder_tf||'day'}));location.href='/swing#build'});
+$('cp').addEventListener('click',async()=>{if(!RES)return;try{await navigator.clipboard.writeText(JSON.stringify(RES.spec,null,1));$('cpS').textContent='Copied.'}catch(e){$('cpS').textContent='Could not copy here.'}});
+svDraw();marks();
+fetch('/api/practice/search?q=__warm__').catch(()=>{});      // start reading the instrument list early
+</script>
+</body></html>
