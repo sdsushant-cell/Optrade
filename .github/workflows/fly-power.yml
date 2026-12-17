@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: start, stop, egress-ip (allocate a static outbound IP if there is none, then show it), egress-status, order-probe (place and cancel an unfillable test order), real-diag (read-only, today's paper vs real trades) backtest (read-only setup study on recent 1-minute candles) in-diag (read-only, every NSE stocks screen trade) in-backtest (read-only, fixes for the NSE stocks screen on recent candles) htf-backtest (read-only, 15/30/60-minute setups for NSE stocks) strat-lab (read-only, published swing and hourly strategies; market in or us) or lab (run the read-only script live/<symbol>.py) or volume-extend (grow the data volume to <symbol> GB)
+        description: start, stop, pause (stop and keep it stopped, data kept), resume, egress-ip (allocate a static outbound IP if there is none, then show it), egress-status, order-probe (place and cancel an unfillable test order), real-diag (read-only, today's paper vs real trades) backtest (read-only setup study on recent 1-minute candles) in-diag (read-only, every NSE stocks screen trade) in-backtest (read-only, fixes for the NSE stocks screen on recent candles) htf-backtest (read-only, 15/30/60-minute setups for NSE stocks) strat-lab (read-only, published swing and hourly strategies; market in or us) or lab (run the read-only script live/<symbol>.py) or volume-extend (grow the data volume to <symbol> GB)
         default: egress-status
       symbol:
         description: underlying for order-probe (NIFTY, BANKNIFTY, SENSEX or an F&O stock)
@@ -43,7 +43,7 @@ jobs:
             '45 10 * * 1-5'|'15 21 * * *') A=stop;;
             *) A="${{ inputs.action }}";;
           esac
-          case "$A" in start|stop|egress-ip|egress-status|order-probe|real-diag|backtest|in-diag|in-backtest|htf-backtest|strat-lab|lab|volume-extend) ;; *) echo "::error::Unknown action: $A"; exit 1;; esac
+          case "$A" in start|stop|pause|resume|egress-ip|egress-status|order-probe|real-diag|backtest|in-diag|in-backtest|htf-backtest|strat-lab|lab|volume-extend) ;; *) echo "::error::Unknown action: $A"; exit 1;; esac
           echo "ACTION=$A" >> "$GITHUB_ENV"
           echo "Action: $A"
 
@@ -65,6 +65,20 @@ jobs:
           else
             echo "::notice::Stopped. The dashboard wakes it if you open it before the next scheduled start."
           fi
+
+      - name: Pause or resume the app (data volume is kept)
+        if: env.ACTION == 'pause' || env.ACTION == 'resume'
+        run: |
+          ids=$(flyctl machines list --app "$APP" --json | jq -r '.[].id')
+          [ -n "$ids" ] || { echo "::warning::No machines in $APP"; exit 0; }
+          if [ "$ACTION" = pause ]; then AS=false; else AS=true; fi
+          for id in $ids; do
+            flyctl machine update "$id" --app "$APP" --autostart="$AS" --yes || echo "::warning::autostart update failed for $id"
+            if [ "$ACTION" = pause ]; then flyctl machine stop "$id" --app "$APP" || true; else flyctl machine start "$id" --app "$APP" || true; fi
+          done
+          flyctl machines list --app "$APP"
+          flyctl volumes list --app "$APP"
+          echo "::notice::$ACTION done. Volumes are untouched."
 
       - name: Extend the data volume
         if: env.ACTION == 'volume-extend'
