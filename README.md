@@ -76,7 +76,7 @@ On `/swing`, **Build a strategy in plain English** reads your description with a
 
 The app runs only around market hours: `.github/workflows/fly-power.yml` starts the machine at 08:15 IST and stops it at 16:15 IST, starts it again at 18:15 IST for the US session and stops it at 02:45 IST, Monday to Friday (about 80 of 168 hours a week). Opening the dashboard at any other time wakes it; the next scheduled stop puts it back to sleep. Trades and logs are in the database on the volume, so nothing is lost when it stops. Run the workflow by hand with `start` or `stop` to override. Scheduled workflows only run from the default branch, so this file must be on `main`.
 
-The same workflow's `egress-ip` action gives the app a static outbound IP (app-scoped, kept across deploys, billed by Fly), and `egress-status` shows it and the address the app is actually seen from. A broker that requires a whitelisted IP for order APIs gets this address.
+The same workflow's `egress-ip` action gives the app a static outbound IP (app-scoped, kept across deploys, billed by Fly), and `egress-status` shows it and the address the app is actually seen from. A broker that requires a whitelisted IP for order APIs gets this address. `egress-release` gives the address up (done in December 2026 when the app was paused with `pause`; `resume` restarts it, and a new egress IP must then be allocated and registered with Upstox before real orders).
 
 ## Real orders (Nifty and stock options)
 
