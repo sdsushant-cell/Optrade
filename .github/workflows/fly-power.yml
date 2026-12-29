@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: start, stop, pause (stop and keep it stopped, data kept), resume, egress-ip (allocate a static outbound IP if there is none, then show it), egress-status, order-probe (place and cancel an unfillable test order), real-diag (read-only, today's paper vs real trades) backtest (read-only setup study on recent 1-minute candles) in-diag (read-only, every NSE stocks screen trade) in-backtest (read-only, fixes for the NSE stocks screen on recent candles) htf-backtest (read-only, 15/30/60-minute setups for NSE stocks) strat-lab (read-only, published swing and hourly strategies; market in or us) or lab (run the read-only script live/<symbol>.py) or volume-extend (grow the data volume to <symbol> GB)
+        description: start, stop, pause (stop and keep it stopped, data kept), resume, egress-ip (allocate a static outbound IP if there is none, then show it), egress-status, egress-release (give up the static outbound IP), order-probe (place and cancel an unfillable test order), real-diag (read-only, today's paper vs real trades) backtest (read-only setup study on recent 1-minute candles) in-diag (read-only, every NSE stocks screen trade) in-backtest (read-only, fixes for the NSE stocks screen on recent candles) htf-backtest (read-only, 15/30/60-minute setups for NSE stocks) strat-lab (read-only, published swing and hourly strategies; market in or us) or lab (run the read-only script live/<symbol>.py) or volume-extend (grow the data volume to <symbol> GB)
         default: egress-status
       symbol:
         description: underlying for order-probe (NIFTY, BANKNIFTY, SENSEX or an F&O stock)
@@ -43,7 +43,7 @@ jobs:
             '45 10 * * 1-5'|'15 21 * * *') A=stop;;
             *) A="${{ inputs.action }}";;
           esac
-          case "$A" in start|stop|pause|resume|egress-ip|egress-status|order-probe|real-diag|backtest|in-diag|in-backtest|htf-backtest|strat-lab|lab|volume-extend) ;; *) echo "::error::Unknown action: $A"; exit 1;; esac
+          case "$A" in start|stop|pause|resume|egress-ip|egress-status|egress-release|order-probe|real-diag|backtest|in-diag|in-backtest|htf-backtest|strat-lab|lab|volume-extend) ;; *) echo "::error::Unknown action: $A"; exit 1;; esac
           echo "ACTION=$A" >> "$GITHUB_ENV"
           echo "Action: $A"
 
@@ -91,6 +91,21 @@ jobs:
           [ -n "$vid" ] || { echo "::error::No optrade_data volume"; exit 1; }
           flyctl volumes extend "$vid" --size "$GB" --app "$APP" --yes
           flyctl volumes list --app "$APP"
+
+      - name: Release the static egress IP
+        if: env.ACTION == 'egress-release'
+        run: |
+          echo "--- before"; flyctl ips list --app "$APP" || true
+          ips=$(flyctl ips list --app "$APP" | grep -i egress | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}|[0-9a-f]{1,4}(:[0-9a-f]{0,4}){2,7}' | sort -u)
+          [ -n "$ips" ] || { echo "::notice::No egress IP to release."; exit 0; }
+          flyctl ips release-egress --help 2>&1 | head -15 || true
+          for ip in $ips; do
+            echo "--- releasing $ip"
+            flyctl ips release-egress "$ip" --app "$APP" --yes || flyctl ips release-egress "$ip" --app "$APP" || flyctl ips release "$ip" --app "$APP" || echo "::error::Could not release $ip"
+          done
+          echo "--- after"; flyctl ips list --app "$APP" || true
+          if flyctl ips list --app "$APP" | grep -qi egress; then echo "::error::An egress IP is still listed"; exit 1; fi
+          echo "::notice::Static egress IP released."
 
       - name: Static egress IP
         if: env.ACTION == 'egress-ip' || env.ACTION == 'egress-status'
