@@ -6,9 +6,7 @@ on:
       action:
         description: deploy, stop (scale the app to zero machines), or status (read-only check)
         default: deploy
-  push:
-    branches: [main, claude/options-scalping-tool-ui-2sffab]
-    paths: ['live/**', 'index.html', 'Dockerfile', 'fly.toml', '.github/workflows/fly-deploy.yml']
+  # no push trigger: the app is paused on Fly and moving to the VPS (vps.yml)
 
 concurrency: fly-deploy
 
