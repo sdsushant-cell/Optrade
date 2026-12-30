@@ -9,7 +9,9 @@ on:
         default: deploy
   # no push trigger: the app is paused on Fly and runs on the VPS (the vps job below)
 
-concurrency: fly-deploy
+concurrency:
+  group: fly-deploy
+  cancel-in-progress: true
 
 jobs:
   deploy:
