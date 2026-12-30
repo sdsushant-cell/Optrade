@@ -178,6 +178,8 @@ jobs:
           UPSTOX_CLIENT_SECRET: ${{ secrets.UPSTOX_CLIENT_SECRET }}
           DASHBOARD_PASSWORD: ${{ secrets.DASHBOARD_PASSWORD }}
         run: |
+          n=${#DASHBOARD_PASSWORD}
+          [ "$n" -ge 10 ] || { echo "::error::DASHBOARD_PASSWORD has $n characters; the app needs at least 10. Update the secret and run vps-deploy again."; exit 1; }
           rsync -az --delete --exclude .git --exclude data --exclude app.env --exclude 'live/.env' --exclude 'live/.token.json' \
             --exclude 'live/settings.json' --exclude 'live/logs' --exclude 'live/real.json' --exclude 'live/paper.json' ./ vps:$DIR/
           {
@@ -285,7 +287,7 @@ jobs:
       - name: Status
         if: env.ACTION == 'vps-status'
         run: |
-          ssh vps "cd $DIR && docker compose ps && docker compose logs --tail 60 app 2>&1 | grep -viE 'access_token|password|secret' | tail -40"
+          ssh vps "cd $DIR && docker compose ps && docker compose logs --tail 60 app 2>&1 | grep -viE 'access_token' | tail -40"
           echo "--- health"; curl -fsS "https://$SITE/healthz"; echo
 
       - name: Restart
