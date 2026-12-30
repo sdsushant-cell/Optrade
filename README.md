@@ -72,6 +72,20 @@ On `/swing`, **Build a strategy in plain English** reads your description with a
 - **Entry cut-off** (Settings, empty by default): no new EMA entries after this time.
 - The `backtest` action of the fly-power workflow (`live/bt.py`) replays recent 1-minute candles on the Fly machine and compares setups. It is read-only and places no orders.
 
+## Hosting on the VPS
+
+Since December 2026 the app runs on a VPS (Ubuntu 26.04, 2 vCPU, 4 GB, 20 GB disk) at **https://63-142-245-100.sslip.io**, in Docker behind Caddy, which gets the HTTPS certificate; sslip.io maps that name to the server's IP 63.142.245.100. The server is on all the time, so there is no start/stop schedule. The Fly app is paused (`pause` in fly-power.yml) with its data volume kept.
+
+The Deploy workflow (fly-deploy.yml) has the server actions, run by hand:
+- `vps-check`: read-only look at the server.
+- `vps-setup`: once. Docker, a firewall open only for SSH, HTTP and HTTPS, key-only SSH login and automatic security updates. This VPS does not allow swap.
+- `vps-deploy`: copies the branch, writes the env file from the repository secrets, and rebuilds and restarts the app.
+- `vps-migrate`: copies the Fly data volume (SQLite files through the backup API).
+- `vps-restore`: puts that copy back, with an integrity check.
+- `vps-status` and `vps-restart`.
+
+SSH uses the `VPS_SSH_KEY` secret. That key was made on the server, and its public half is in root's authorized_keys. The Upstox app's Redirect URL must be `https://63-142-245-100.sslip.io/callback`, and its static IP must be 63.142.245.100.
+
 ## Running costs on Fly.io
 
 The app runs only around market hours: `.github/workflows/fly-power.yml` starts the machine at 08:15 IST and stops it at 16:15 IST, starts it again at 18:15 IST for the US session and stops it at 02:45 IST, Monday to Friday (about 80 of 168 hours a week). Opening the dashboard at any other time wakes it; the next scheduled stop puts it back to sleep. Trades and logs are in the database on the volume, so nothing is lost when it stops. Run the workflow by hand with `start` or `stop` to override. Scheduled workflows only run from the default branch, so this file must be on `main`.
