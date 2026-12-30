@@ -226,6 +226,7 @@ jobs:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
           id=$(flyctl machines list --app "$APP" --json | jq -r '.[0].id')
+          trap 'flyctl machine stop "$id" --app "$APP" || true' EXIT   # Fly is stopped again even if a step fails
           flyctl machine start "$id" --app "$APP" || true
           for i in $(seq 1 30); do flyctl machine exec "$id" "true" --app "$APP" >/dev/null 2>&1 && break; sleep 5; done
           # consistent copies of the SQLite files (the app may be writing), plus every other file as it is
@@ -248,7 +249,7 @@ jobs:
           print('archive', os.path.getsize('/tmp/data.tgz') // 2**20, 'MB')
           PY
           B=$(gzip -c mig.py | base64 -w0)
-          flyctl machine exec "$id" "sh -c 'echo $B | base64 -d | gunzip > /tmp/mig.py && nice -n 10 python /tmp/mig.py'" --app "$APP" --timeout 900
+          flyctl machine exec "$id" "sh -c 'echo $B | base64 -d | gunzip > /tmp/mig.py && nice -n 10 python /tmp/mig.py'" --app "$APP" --timeout 600
           rm -f data.tgz; flyctl ssh sftp get /tmp/data.tgz data.tgz --app "$APP"
           ls -l data.tgz; tar tzf data.tgz > list.txt; head -40 list.txt; echo "files: $(wc -l < list.txt)"
           flyctl machine exec "$id" "rm -f /tmp/data.tgz /tmp/mig.py" --app "$APP" || true
