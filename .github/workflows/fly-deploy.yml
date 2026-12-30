@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: deploy, stop (scale the app to zero machines), status (read-only check), or for the VPS vps-check, vps-setup, vps-deploy, vps-migrate, vps-status, vps-restart
+        description: deploy, stop (scale the app to zero machines), status (read-only check), or for the VPS vps-check, vps-setup, vps-deploy, vps-migrate, vps-restore, vps-status, vps-restart
         default: deploy
   # no push trigger: the app is paused on Fly and runs on the VPS (the vps job below)
 
@@ -112,6 +112,7 @@ jobs:
   #   vps-setup    once: updates, Docker, firewall (SSH, HTTP, HTTPS only), key-only SSH login, automatic security updates
   #   vps-deploy   copy this branch, write the app's env file, build and (re)start the app and Caddy
   #   vps-migrate  copy every file from the paused Fly data volume to the server (SQLite files via the backup API), then pause Fly again
+  #   vps-restore  put back the data copied by the last vps-migrate (/root/data.tgz on the server), with an integrity check
   #   vps-status   read-only: containers, health, recent app log lines
   #   vps-restart  restart the app container
   vps:
@@ -130,7 +131,7 @@ jobs:
         env:
           KEY: ${{ secrets.VPS_SSH_KEY }}
         run: |
-          case "$ACTION" in vps-check|vps-setup|vps-deploy|vps-migrate|vps-status|vps-restart) ;; *) echo "::error::Unknown action: $ACTION"; exit 1;; esac
+          case "$ACTION" in vps-check|vps-setup|vps-deploy|vps-migrate|vps-restore|vps-status|vps-restart) ;; *) echo "::error::Unknown action: $ACTION"; exit 1;; esac
           [ -n "$KEY" ] || { echo "::error::Add the repository secret VPS_SSH_KEY (the private key made on the server)"; exit 1; }
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
@@ -263,8 +264,23 @@ jobs:
           flyctl machine exec "$id" "rm -f /tmp/data.tgz /tmp/mig.py /tmp/mig.log" --app "$APP" || true
           flyctl machine stop "$id" --app "$APP" || true
           scp data.tgz vps:/root/data.tgz
-          ssh vps "set -e; cd $DIR; mkdir -p data; (docker compose stop app 2>/dev/null || true); [ -n \"\$(ls -A data)\" ] && tar czf /root/data-before-migrate-\$(date +%s).tgz -C data . || true; tar xzf /root/data.tgz -C data; ls -la data; du -sh data; (docker compose start app 2>/dev/null || true)"
+          ssh vps "set -e; cd $DIR; mkdir -p data; (docker compose stop app 2>/dev/null || true); [ -n \"\$(ls -A data)\" ] && tar czf /root/data-before-migrate-\$(date +%s).tgz -C data . || true; rm -f data/*.db data/*.db-wal data/*.db-shm; tar xzf /root/data.tgz -C data; for f in data/*.db; do echo \"\$f: \$(sqlite3 \$f \"pragma integrity_check\" | head -3)\"; done; ls -la data; du -sh data; (docker compose start app 2>/dev/null || true)"
           echo "::notice::Data copied from Fly; the Fly machine is stopped again."
+
+      - name: Restore the last migrated data
+        if: env.ACTION == 'vps-restore'
+        run: |
+          ssh vps 'bash -s' <<'EOF'
+          set -e
+          cd /opt/optrade; [ -f /root/data.tgz ] || { echo "::error::no /root/data.tgz"; exit 1; }
+          docker compose stop app
+          rm -f data/*.db data/*.db-wal data/*.db-shm
+          tar xzf /root/data.tgz -C data
+          for f in data/*.db; do echo "$f: $(sqlite3 "$f" 'pragma integrity_check' | head -3)"; done
+          sqlite3 data/history.db "select count(*) || ' symbols' from symbols" || true
+          sqlite3 data/optrade.db "select name from sqlite_master where type='table'" | tr '\n' ' '; echo
+          docker compose start app; sleep 20; docker compose ps
+          EOF
 
       - name: Status
         if: env.ACTION == 'vps-status'
