@@ -37,6 +37,7 @@ import strategy as st
 from swing import Scanner, nifty500
 import datastore
 import practice
+import optbuild
 from broker import RealTrader
 from usengine import USApp
 from inengine import INApp
@@ -390,6 +391,8 @@ DL.busy = lambda: str(SCAN.status).startswith("Loading")
 SCAN.hist = HIST                         # the swing scanner reads daily candles from the history database first
 INSTR = practice.Instruments(DATA)
 PCANDLES = practice.Candles(HIST, lambda: DL.rest)
+OBM = optbuild.Market(INSTR, lambda: DL.rest, HIST)
+OBSAVED = optbuild.Saved(DATA / "builder_strategies.json")
 
 
 @asynccontextmanager
@@ -740,6 +743,116 @@ def practice_analyze(body: dict):
         log.exception("practice analyze")
         return JSONResponse({"error": f"Could not analyse: {str(e)[:200]}"}, 500)
     return Response(json.dumps(r, default=float), media_type="application/json")
+
+
+# ---------- strategy builder (analysis only, no orders) ----------
+@api.get("/builder")
+def builder_page():
+    return FileResponse(HERE.parent / "builder.html")
+
+
+@api.get("/api/builder/unds")
+def builder_unds():
+    INSTR.ensure()
+    return {"state": INSTR.state, "note": INSTR.note, "items": OBM.underlyings(), "live": bool(DL.rest)}
+
+
+@api.get("/api/builder/expiries")
+def builder_expiries(und: str = ""):
+    und = und.upper()[:30]
+    return {"und": und, "expiries": OBM.expiries(und), "futures": OBM.futures(und), "spot_key": OBM.spot_key(und)}
+
+
+@api.get("/api/builder/chain")
+def builder_chain(und: str = "", expiry: str = ""):
+    try:
+        dt.date.fromisoformat(expiry[:10])
+    except ValueError:
+        return JSONResponse({"error": "Pick an expiry"}, 400)
+    return Response(json.dumps(OBM.chain(und.upper()[:30], expiry[:10]), default=float), media_type="application/json")
+
+
+@api.get("/api/builder/quote")
+def builder_quote(keys: str = "", unds: str = ""):
+    ks = [k for k in keys.split(",") if k][:200]
+    spot = {u: OBM.spot_key(u) for u in unds.upper().split(",") if u}
+    q = OBM.ltp(ks + [k for k in spot.values() if k])
+    return {"live": bool(DL.rest), "ltp": {k: q[k] for k in ks if k in q}, "spots": {u: q.get(k) for u, k in spot.items() if k and q.get(k)}}
+
+
+@api.post("/api/builder/analyze")
+def builder_analyze(body: dict):
+    try:
+        legs = optbuild.clean_legs(body.get("legs"))
+        unds = list(dict.fromkeys(l["und"] for l in legs))
+        stats = OBM.stats(unds)
+        r = optbuild.analyze(body, stats)
+        r["hist"] = stats
+    except Exception as e:
+        log.exception("builder analyze")
+        return JSONResponse({"error": f"Could not analyse: {str(e)[:200]}"}, 500)
+    return Response(json.dumps(r, default=float), media_type="application/json")
+
+
+@api.post("/api/builder/template")
+def builder_template(body: dict):
+    try:
+        ch = OBM.chain(str(body.get("und", "")).upper()[:30], str(body.get("expiry", ""))[:10])
+        legs = optbuild.template(ch, str(body.get("name", "")), int(body.get("width") or 1), max(1, int(body.get("lots") or 1)))
+    except (ValueError, TypeError) as e:
+        return JSONResponse({"error": str(e)}, 400)
+    return Response(json.dumps({"legs": legs, "spot": ch.get("spot")}, default=float), media_type="application/json")
+
+
+@api.get("/api/builder/templates")
+def builder_templates():
+    return {"items": [{"id": k, "name": v[0], "legs": len(v[1])} for k, v in optbuild.TEMPLATES.items()]}
+
+
+@api.post("/api/builder/margin")
+def builder_margin(body: dict):
+    rest = DL.rest
+    if not rest:
+        return JSONResponse({"error": "Log in with Upstox to ask Upstox for the margin"}, 409)
+    ins = []
+    for l in optbuild.clean_legs(body.get("legs")):
+        if l["key"] and l["kind"] in ("option", "future"):
+            ins.append({"instrument_key": l["key"], "quantity": int(l["qty"]), "transaction_type": "BUY" if l["side"] > 0 else "SELL", "product": "D"})
+    if not ins:
+        return JSONResponse({"error": "Only option and future legs from the instrument list have a margin"}, 400)
+    try:
+        r = rest.s.post(optbuild_api() + "/v2/charges/margin", json={"instruments": ins[:20]}, timeout=20)
+        j = r.json()
+        if r.status_code >= 400:
+            msg = "; ".join(e.get("message", "") for e in j.get("errors") or []) or r.text[:200]
+            return JSONResponse({"error": f"Upstox: {msg}"}, 400)
+        d = j.get("data") or {}
+        return {"required": d.get("required_margin"), "final": d.get("final_margin"), "legs": len(ins), "capped": len(ins) > 20}
+    except Exception as e:
+        return JSONResponse({"error": f"Upstox margin: {str(e)[:200]}"}, 502)
+
+
+def optbuild_api() -> str:
+    from upstox import API
+    return API
+
+
+@api.get("/api/builder/saved")
+def builder_saved():
+    return {"items": OBSAVED.all()}
+
+
+@api.post("/api/builder/saved")
+def builder_save(body: dict):
+    try:
+        return {"items": OBSAVED.put(body)}
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, 400)
+
+
+@api.delete("/api/builder/saved")
+def builder_unsave(name: str = ""):
+    return {"items": OBSAVED.delete(name[:60])}
 
 
 @api.get("/data")

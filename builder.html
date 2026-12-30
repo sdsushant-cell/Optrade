@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strategy builder: options, futures and stocks</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+/* Same desk as the scalper: green band, dense tables, every pick with its reason and its track record */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#e6f2ea);--mu:light-dark(#56655c,#94aa9d);--mist:light-dark(#eafaf2,#0d2119);--rule:light-dark(#d3e5da,#1e3a2c);--g:#00a862;--gt:light-dark(#00773f,#3fd68f);--r:light-dark(#cf2338,#ff6b7b);--bink:#03140b;--e9:light-dark(#0a5cff,#6fa0ff);--e21:light-dark(#a35a00,#ffb347)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;margin:0}
+.band{padding-block:clamp(18px,3vw,32px);padding-inline:max(4vw,16px)}
+.top{background:var(--g);color:var(--bink)}
+.hd{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;justify-content:space-between}
+h1{font-size:clamp(28px,4vw,42px);font-weight:700;line-height:1.05}
+h2{font-size:22px;font-weight:700;line-height:1.1}
+h3{font-size:18px;font-weight:700}
+.sub{margin:4px 0 0;font-size:14px;max-width:70em}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.top a{color:var(--bink);font-weight:600}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1.5px solid var(--bink);background:transparent;color:inherit;cursor:pointer}
+button:hover{background:rgba(3,20,11,.08)}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--e9);outline-offset:2px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));margin-top:20px;border-top:2px solid var(--bink)}
+.kpi{padding:10px 12px 4px 0;border-right:1px solid rgba(3,20,11,.25)}
+.kpi:last-child{border-right:0}
+.kpi b{display:block;font:700 clamp(22px,2.6vw,30px)/1.1 "Space Grotesk",sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kpi span{font-size:13px}
+.stat{font-size:14px;font-weight:600}
+.up{color:var(--gt)}.dn{color:var(--r)}.mu{color:var(--mu)}
+.sec{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:baseline;justify-content:space-between;margin-bottom:10px}
+.sec .note{margin:0}
+.note{font-size:13px;color:var(--mu);margin:8px 0 0}
+.scroll{overflow:auto;border-top:2px solid var(--ink)}
+.tall{max-height:560px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;font-size:13px;color:var(--mu);border-bottom:1px solid var(--rule);padding:6px 8px;position:sticky;top:0;background:var(--bg);white-space:nowrap}
+td{border-bottom:1px solid var(--rule);padding:8px;vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.w{min-width:22em;font-size:13px;color:var(--mu)}
+td.nw{white-space:nowrap}
+tbody tr.pick{cursor:pointer}
+tbody tr.pick:hover{background:var(--mist)}
+tbody tr[aria-selected=true]{background:color-mix(in srgb,var(--g) 14%,var(--bg))}
+.sym{font-weight:600}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 8px;border-radius:10px;border:1px solid var(--rule);white-space:nowrap}
+.tag.c{background:color-mix(in srgb,var(--g) 18%,var(--bg))}
+textarea{font:15px/1.45 Inter,sans-serif;width:100%;min-height:96px;padding:10px 12px;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);resize:vertical}
+textarea.code{font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;min-height:260px}
+.bt{border-color:var(--ink)}.bt.pri{background:var(--ink);color:var(--bg)}
+.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:10px}
+.warn{border-left:4px solid var(--e21);padding:8px 12px;background:var(--mist);font-size:14px;margin:10px 0}
+.err{color:var(--r);font-weight:600}
+.ex{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.sg{margin-top:10px}.sgh{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.ft{display:flex;flex-wrap:wrap;gap:4px}.ft button{min-height:30px;font-size:12px;padding:0 10px;border-color:var(--rule);font-weight:600}.ft button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-top:8px}
+.cards button{display:flex;flex-direction:column;align-items:stretch;gap:4px;text-align:left;padding:10px 12px;min-height:0;height:auto;border:1px solid var(--rule);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;cursor:pointer}
+.cards button:hover,.cards button:focus-visible{border-color:var(--g);background:var(--mist)}
+.cards .k{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--gt)}
+.cards .t{font-weight:700;font-size:14px}.cards .p{font-size:13px;line-height:1.4}.cards .w{font-size:12px;color:var(--mu);line-height:1.4}
+.ex button{min-height:34px;font-size:13px;font-weight:500;border-color:var(--rule);padding:0 10px;text-align:left}
+.mk{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));border-top:2px solid var(--ink);margin:12px 0}
+.mk div{padding:8px 10px 6px 0}.mk b{display:block;font:700 22px/1.1 "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}.mk span{font-size:13px;color:var(--mu)}
+details summary{cursor:pointer;font-weight:600;min-height:32px}
+.tag.b{background:color-mix(in srgb,var(--e9) 14%,var(--bg))}.tag.m{background:color-mix(in srgb,var(--g) 30%,var(--bg))}.tag.p{background:color-mix(in srgb,var(--e21) 16%,var(--bg))}
+.empty{color:var(--mu);padding:14px 8px}
+.two{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:start}
+.panel{background:var(--mist);border:1px solid var(--rule);border-radius:10px;padding:16px}
+.fig{position:relative;min-height:420px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:12px Inter,sans-serif;fill:var(--mu)}
+.leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mu);margin:6px 0 8px}
+.leg i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
+.rows{display:grid;grid-template-columns:auto auto;gap:4px 12px;margin:12px 0 0;font-size:14px}
+.rows dt{color:var(--mu)}.rows dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.flt{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px}
+.flt label{display:flex;align-items:center;gap:8px;font-size:14px;min-height:40px}
+select,input[type=search],input[type=number]{font:15px Inter,sans-serif;min-height:40px;padding:4px 10px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+input[type=number]{width:9em}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
+.more{margin-top:10px;border-color:var(--ink)}
+.foot{font-size:13px;color:var(--mu);border-top:1px solid var(--rule)}
+@media(max-width:900px){.two{grid-template-columns:minmax(0,1fr)}.fig{min-height:340px}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}}
+
+/* ---------- app shell: compact header, screen nav, tabs ---------- */
+.band{padding-block:14px;padding-inline:max(2vw,12px)}
+.app{background:var(--g);color:var(--bink);padding:0 max(2vw,12px)}
+.bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;min-height:50px;padding:4px 0}
+.brand{font:700 18px/1 "Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;color:var(--bink);text-decoration:none;margin-right:4px}
+.nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;max-width:100%}
+.nav a{color:var(--bink);text-decoration:none;font-weight:600;font-size:14px;padding:6px 12px;border-radius:999px;white-space:nowrap}
+.nav a:hover{background:rgba(3,20,11,.1)}
+.nav a[aria-current=page]{background:var(--bink);color:#eafaf2}
+.nav a:focus-visible{outline:3px solid var(--bink);outline-offset:1px}
+.bar .ctl{margin-left:auto;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.app button{min-height:36px;font-size:14px;padding:0 12px}
+.app .seg button{min-width:44px}
+.app .kpis{display:flex;margin:0;border-top:1px solid rgba(3,20,11,.25);overflow-x:auto;scrollbar-width:thin;grid-template-columns:none}
+.app .kpi{flex:1 0 auto;padding:6px 14px 6px 0;margin-right:14px;border-right:1px solid rgba(3,20,11,.2)}
+.app .kpi:last-child{border-right:0;margin-right:0}
+.app .kpi b{font-size:clamp(16px,1.6vw,20px)}
+.app .kpi span{font-size:12px;white-space:nowrap}
+.app .sub{margin:0;padding:3px 0 6px;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;max-width:none}
+.app .sub.open{white-space:normal}
+.tabs{position:sticky;top:0;z-index:15;display:flex;gap:2px;padding:0 max(2vw,12px);background:var(--bg);border-bottom:1px solid var(--rule);overflow-x:auto;scrollbar-width:none}
+.tabs button{border:0;border-radius:0;min-height:44px;padding:0 14px;font-size:14px;font-weight:600;color:var(--mu);background:none;border-bottom:3px solid transparent;white-space:nowrap;flex:0 0 auto}
+.tabs button:hover{background:var(--mist);color:var(--ink)}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--g)}
+.tabs button:focus-visible{outline-offset:-3px}
+.tabs .cnt{font-weight:500;font-size:12px;color:var(--mu);margin-left:5px;font-variant-numeric:tabular-nums}
+details.about{font-size:12.5px;color:var(--mu);border-top:1px solid var(--rule);padding-top:10px;margin-top:18px}
+details.about summary{font-weight:600;cursor:pointer;min-height:28px}
+details.about p{margin:6px 0 0;max-width:80em}
+@media(max-width:600px){.bar{gap:4px 8px}.bar .nav{order:3;flex-basis:100%}.bar .ctl{order:2}.brand{font-size:16px}.nav a{padding:6px 9px;font-size:13px}.tabs button{padding:0 10px}}
+.fig{min-height:max(380px,calc(100svh - 240px))}
+.scroll.tall{max-height:calc(100svh - 260px)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+.ctlrow{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;margin:6px 0 14px}
+.ctlrow fieldset{border:0;padding:0;margin:0;display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center}
+.ctlrow legend{font-size:13px;color:var(--mu);margin-bottom:4px;padding:0}
+.ctlrow label{display:flex;gap:6px;align-items:center}
+.prog{height:10px;background:var(--mist);border:1px solid var(--rule);border-radius:6px;overflow:hidden;margin:10px 0 4px}
+.prog>i{display:block;height:100%;background:var(--g);width:0}
+.errs{font-size:13px;color:var(--mu);max-height:160px;overflow:auto;margin:6px 0 0;padding-left:18px}
+.srch{position:relative;flex:1 1 320px;max-width:560px}
+.srch input{width:100%}
+.res{position:absolute;left:0;right:0;top:calc(100% + 2px);z-index:30;background:var(--bg);border:1px solid var(--rule);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);max-height:360px;overflow:auto;margin:0;padding:4px 0;list-style:none}
+.res li{padding:7px 12px;cursor:pointer;display:flex;gap:8px;align-items:baseline;font-size:14px}
+.res li[aria-selected=true],.res li:hover{background:var(--mist)}
+.res li .m{color:var(--mu);font-size:12px;margin-left:auto;white-space:nowrap}
+.res li.info{cursor:default;color:var(--mu);font-size:13px}
+@media(max-width:600px){.res li{flex-wrap:wrap}.res li .m{margin-left:0;flex-basis:100%}
+ .band{padding-block:10px}.bar2{gap:6px 8px;margin:6px 0}.bar2 .bt,.seg2 button{min-height:38px;padding:0 10px;font-size:14px}
+ .bar2 label{font-size:14px;gap:4px}.bar2 select{min-height:38px;padding:2px 6px;font-size:14px}.sel{font-size:16px;flex-basis:100%}
+ .ft button{min-height:30px;padding:0 8px}.ind{font-size:12px;gap:0 10px}.ind label{min-height:30px}.ind input{width:16px;height:16px}
+ #ch{height:64svh}#ln{margin:4px 0}}
+.seg2{display:inline-flex;border:1.5px solid var(--ink);border-radius:8px;overflow:hidden}
+.seg2 button{border:0;border-radius:0;min-height:40px;padding:0 14px;border-right:1px solid var(--rule)}
+.seg2 button:last-child{border-right:0}
+.seg2 button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg2 button.buy[aria-pressed=true]{background:var(--g);color:var(--bink)}
+.seg2 button.sell[aria-pressed=true]{background:var(--r);color:#fff}
+.sel{font-weight:700;font-size:18px;font-family:"Space Grotesk",system-ui,sans-serif}
+#ch{position:relative;width:100%;height:max(400px,calc(100svh - 330px))}
+.ind{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px}.ind label{display:flex;gap:6px;align-items:center;min-height:32px}
+.ind input{width:18px;height:18px}
+input[type=date]{font:15px Inter,sans-serif;min-height:40px;padding:4px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--bg);color:var(--ink)}
+.side-b{color:var(--gt);font-weight:700}.side-s{color:var(--r);font-weight:700}
+td .x{min-height:30px;padding:0 10px;font-size:13px;border-color:var(--rule)}
+.chips{display:flex;flex-wrap:wrap;gap:4px}.chips span{font-size:12px;border:1px solid var(--rule);border-radius:10px;padding:1px 8px;white-space:nowrap}
+.rule{font-size:15px;border-left:4px solid var(--g);padding:8px 12px;background:var(--mist);margin:10px 0}
+.bar2{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0}
+
+/* ---------- builder ---------- */
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px 24px;align-items:start}
+@media(max-width:1000px){.grid2{grid-template-columns:minmax(0,1fr)}}
+.chain{max-height:520px}
+.chain table{font-size:13px}
+.chain td,.chain th{padding:4px 6px}
+.chain td.k{font-weight:700;text-align:center;background:var(--mist);font-variant-numeric:tabular-nums}
+.chain tr.atm td.k{background:color-mix(in srgb,var(--g) 30%,var(--bg))}
+.chain td.itm{background:color-mix(in srgb,var(--e21) 9%,var(--bg))}
+.chain th{text-align:center}
+.bs{display:inline-flex;gap:3px}
+.bs button{min-height:28px;min-width:28px;padding:0 6px;font-size:12px;border-radius:5px;border-color:var(--rule)}
+.bs button.b{color:var(--gt);border-color:color-mix(in srgb,var(--g) 60%,var(--rule))}
+.bs button.s{color:var(--r);border-color:color-mix(in srgb,var(--r) 50%,var(--rule))}
+.bs button:hover{background:var(--mist)}
+.spotrow td{background:color-mix(in srgb,var(--e9) 12%,var(--bg));font-size:12px;text-align:center;padding:2px;font-weight:600}
+.legs input[type=number]{width:6.5em;min-height:34px;padding:2px 6px}
+.legs input.w{width:8em}
+.legs td{vertical-align:middle}
+.legs tr.off td{opacity:.45}
+.sidebtn{min-height:30px;min-width:34px;padding:0 8px;font-size:13px;font-weight:700;border-radius:6px}
+.sidebtn.B{background:var(--g);color:var(--bink);border-color:var(--g)}
+.sidebtn.S{background:var(--r);color:#fff;border-color:var(--r)}
+.legs .lab{font-weight:600;white-space:nowrap}
+.legs .und{font-size:12px;color:var(--mu)}
+.pchart{position:relative;width:100%;height:min(460px,62svh);touch-action:pan-y;user-select:none}
+.pchart canvas{position:absolute;inset:0;width:100%;height:100%}
+.tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--rule);border-radius:8px;padding:6px 10px;font-size:12.5px;box-shadow:0 6px 18px rgba(0,0,0,.18);white-space:nowrap;z-index:5;font-variant-numeric:tabular-nums}
+.tip b{font-weight:600}
+.kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));border-top:2px solid var(--ink);margin:4px 0 12px}
+.kp div{padding:8px 10px 6px 0;border-bottom:1px solid var(--rule)}
+.kp b{display:block;font:700 19px/1.15 "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}
+.kp span{font-size:12px;color:var(--mu)}
+.heat td{text-align:right;font-size:12px;padding:4px 6px;font-variant-numeric:tabular-nums}
+.heat th{font-size:12px;text-align:right}
+.unds input{width:7.5em;min-height:34px}
+.mini{font-size:12px;color:var(--mu)}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:8px 0}
+.toolbar button{min-height:38px;padding:0 12px;font-size:14px}
+.toolbar select,.toolbar input{min-height:38px}
+.pill{font-size:12px;font-weight:600;padding:2px 10px;border-radius:999px;border:1px solid var(--rule)}
+.pill.on{background:var(--g);color:var(--bink);border-color:var(--g)}
+.lgd{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12.5px;color:var(--mu);margin:4px 0}
+.lgd i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px;border-radius:2px}
+input[type=range]{accent-color:var(--g);width:150px}
+h2.s{font-size:18px;margin:18px 0 8px}
+</style></head><body>
+<header class="app">
+ <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/">Options</a><a id="inL" href="/in">NSE stocks</a><a id="usL" href="/us">US stocks</a><a id="swL" href="/swing">Swing</a><a id="prL" href="/practice">Practice</a><a id="bdL" href="/builder" aria-current="page">Builder</a><a id="dtL" href="/data">Data</a></nav>
+  <div class="ctl"><span id="live" class="pill">offline</span><label class="stat"><input type="checkbox" id="auto" checked> Live prices</label></div></div>
+ <div class="kpis" id="kpis" aria-live="polite">
+  <div class="kpi"><b id="kMP">–</b><span>Max profit</span></div><div class="kpi"><b id="kML">–</b><span>Max loss</span></div>
+  <div class="kpi"><b id="kBE">–</b><span>Breakeven</span></div><div class="kpi"><b id="kPOP">–</b><span>Chance of profit</span></div>
+  <div class="kpi"><b id="kPR">–</b><span>Net premium</span></div><div class="kpi"><b id="kNOW">–</b><span>P&amp;L now</span></div>
+  <div class="kpi"><b id="kDL">–</b><span>Delta, ₹ per 1%</span></div><div class="kpi"><b id="kTH">–</b><span>Theta, ₹ a day</span></div>
+  <div class="kpi"><b id="kVG">–</b><span>Vega, ₹ per IV pt</span></div><div class="kpi"><b id="kMG">–</b><span>Margin</span></div>
+ </div>
+ <p class="sub">Build a strategy from options, futures and stocks, on one underlying or several. Analysis only: nothing here places an order.</p>
+</header>
+
+<main class="band">
+ <div class="grid2">
+  <section aria-labelledby="hA">
+   <h2 id="hA" class="s" style="margin-top:0">Add legs</h2>
+   <div class="toolbar">
+    <label>Underlying <input id="und" list="undList" placeholder="NIFTY, BANKNIFTY, RELIANCE…" autocomplete="off" style="width:13em"></label>
+    <datalist id="undList"></datalist>
+    <label>Expiry <select id="exp"></select></label>
+    <span id="spotTxt" class="stat"></span>
+   </div>
+   <div class="toolbar" id="futs"></div>
+   <div class="toolbar">
+    <label>Ready-made <select id="tpl"></select></label>
+    <label>Width <select id="tw"><option value="1">1 strike</option><option value="2">2 strikes</option><option value="3">3 strikes</option><option value="5">5 strikes</option></select></label>
+    <label>Lots <input id="tl" type="number" min="1" value="1" style="width:5em"></label>
+    <button id="tAdd" class="bt">Add shape</button>
+   </div>
+   <div class="scroll chain" id="chainBox"><p class="empty">Pick an underlying to see its option chain.</p></div>
+   <div class="toolbar"><button id="allK" class="bt" hidden>Show all strikes</button><span id="chNote" class="note"></span></div>
+   <div class="toolbar">
+    <div class="srch"><label class="vh" for="q">Any instrument</label><input id="q" type="search" placeholder="Or search any option, future or stock, e.g. TCS 4000 CE, HDFCBANK FUT, INFY" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="qres"><ul id="qres" class="res" role="listbox" hidden></ul></div>
+   </div>
+  </section>
+
+  <section aria-labelledby="hP">
+   <h2 id="hP" class="s" style="margin-top:0">Payoff</h2>
+   <div class="toolbar">
+    <label>X axis <select id="ref"></select></label>
+    <label>Range ± <select id="rng"><option>3</option><option>5</option><option selected>10</option><option>15</option><option>20</option><option>30</option><option>50</option></select> %</label>
+    <label>Value on <input id="tgt" type="date"></label>
+    <button id="tNow" class="bt">Today</button><button id="tExp" class="bt">Expiry</button>
+   </div>
+   <div class="toolbar"><label>IV change <input id="ivs" type="range" min="-20" max="20" step="1" value="0"> <b id="ivsT">0</b> pts</label></div>
+   <div class="lgd"><span><i style="background:var(--ink)"></i>At first expiry</span><span><i style="background:var(--e9)"></i>On the date picked</span><span><i style="background:var(--e21)"></i>Today</span><span><i style="background:color-mix(in srgb,var(--e9) 25%,transparent);height:10px"></i>1 and 2 standard deviations</span></div>
+   <div class="pchart" id="pc"><canvas id="cv" aria-label="Payoff chart" role="img"></canvas><div class="tip" id="tip" hidden></div></div>
+   <div id="warn"></div>
+  </section>
+ </div>
+
+ <section aria-labelledby="hL">
+  <div class="sec"><h2 id="hL" class="s">Legs <span id="nLegs" class="mini"></span></h2>
+   <div class="toolbar"><button id="rf" class="bt">Refresh prices</button><button id="ent" class="bt">Entry = current price</button><button id="mg" class="bt">Margin from Upstox</button><button id="clr" class="bt">Clear all</button></div></div>
+  <div class="scroll legs"><table><thead><tr><th>On</th><th>Side</th><th>Instrument</th><th class="n">Lots</th><th class="n">Qty</th><th class="n">Entry</th><th class="n">Now</th><th class="n">IV %</th><th class="n">Delta</th><th class="n">Theta</th><th class="n">Vega</th><th class="n">P&amp;L</th><th></th></tr></thead><tbody id="legBody"><tr><td colspan="13" class="empty">No legs yet. Use B or S on the chain, a ready-made shape, or the search.</td></tr></tbody></table></div>
+ </section>
+
+ <section aria-labelledby="hU">
+  <h2 id="hU" class="s">Underlyings</h2>
+  <p class="note" style="margin-top:0">Every underlying moves by its beta times the move of the x-axis one. Beta, volatility and correlation come from a year of daily closes in the history database where it has them; change the price or the beta here to try other cases.</p>
+  <div class="scroll unds"><table><thead><tr><th>Underlying</th><th class="n">Price</th><th class="n">Beta to x axis</th><th class="n">Volatility used</th><th class="n">1 s.d. to expiry</th><th class="n">Delta (units)</th><th class="n">Breakeven prices</th></tr></thead><tbody id="undBody"></tbody></table></div>
+  <div id="heatBox"></div>
+ </section>
+
+ <section aria-labelledby="hS">
+  <h2 id="hS" class="s">Saved strategies</h2>
+  <div class="toolbar"><label>Name <input id="sName" type="search" placeholder="e.g. Nifty hedge with Reliance" style="width:18em"></label><button id="sv" class="bt pri">Save</button>
+   <label>Open <select id="sList"><option value="">–</option></select></label><button id="ld" class="bt">Load</button><button id="dl" class="bt">Delete</button><span id="sMsg" class="note"></span></div>
+  <p class="note">Saved strategies keep their entry prices, so loading one later shows how it would have done since. They are kept on the server, so your phone and computer see the same list.</p>
+ </section>
+
+ <details class="about"><summary>How the numbers are worked out</summary>
+  <p>Options are priced with Black-Scholes at a flat 6.5% rate; each option's implied volatility is solved from its price (entry price when there is no live price). The IV change slider adds the same points to every option. Futures move one for one with their underlying, keeping today's premium as a ratio; stocks are their price.</p>
+  <p>"At first expiry" values every leg at 15:30 on the earliest expiry among the legs: options expiring then are worth their intrinsic value, later ones keep their remaining time value. Max profit and loss are over the chart's range, and "Unlimited" when the payoff is still rising or falling far beyond it. Prices cannot fall below zero, so the loss on a short put stops at the strike.</p>
+  <p>The chance of profit is a simulation of 20,000 correlated price paths to the first expiry, each underlying at its volatility (the median implied volatility of its options, else its history, else 20%), with the correlations of daily returns over the last year (0.6 when unknown). With two underlyings the grid shows independent moves of each, valued on the date picked.</p>
+  <p>Margin is Upstox's own figure for these legs as delivery-product orders, with hedge benefit; it needs the Upstox login. Nothing on this screen places an order.</p>
+ </details>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const fmt = (v, d = 0) => v == null || !isFinite(v) ? "–" : Number(v).toLocaleString("en-IN", {maximumFractionDigits: d, minimumFractionDigits: d});
+const rs = v => v == null || !isFinite(v) ? "–" : (v < 0 ? "−₹" : "₹") + fmt(Math.abs(v));
+const pc = v => v == null ? "–" : (v > 0 ? "+" : "") + fmt(v, 2) + "%";
+const cls = v => v > 0 ? "up" : v < 0 ? "dn" : "";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+async function api(path, opt) {
+  const r = await fetch(path, opt);
+  if (r.status === 401) { location.href = "/login"; throw new Error("login"); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+const post = (path, body) => api(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+
+const S = {legs: [], unds: {}, ref: "", range: 10, target: "", ivs: 0, res: null, live: false, chain: null, allK: false, seq: 0, firstExp: null};
+const LS = "builder_state_v1";
+function persist() {
+  try { localStorage.setItem(LS, JSON.stringify({legs: S.legs, unds: S.unds, ref: S.ref, range: S.range, ivs: S.ivs, und: $("und").value})); } catch (e) {}
+}
+function restore() {
+  try {
+    const j = JSON.parse(localStorage.getItem(LS) || "null"); if (!j) return;
+    S.legs = j.legs || []; S.unds = j.unds || {}; S.ref = j.ref || ""; S.range = j.range || 10; S.ivs = j.ivs || 0;
+    $("rng").value = String(S.range); $("ivs").value = S.ivs; $("ivsT").textContent = S.ivs;
+    if (j.und) $("und").value = j.und;
+  } catch (e) {}
+}
+let nid = 1;
+const qty = l => (Number(l.lots) || 0) * (Number(l.lot) || 1);
+
+// ---------- underlyings, expiries, chain ----------
+let UNDS = [];
+async function loadUnds() {
+  for (let i = 0; i < 40; i++) {
+    const j = await api("/api/builder/unds");
+    setLive(j.live);
+    if (j.state === "ready") {
+      UNDS = j.items;
+      $("undList").innerHTML = UNDS.map(u => `<option value="${esc(u.und)}">${u.index ? "Index" : "Stock"}, lot ${u.lot}</option>`).join("");
+      return;
+    }
+    $("chainBox").innerHTML = `<p class="empty">${esc(j.note || "Reading the instrument list…")}</p>`;
+    await new Promise(r => setTimeout(r, 3000));
+  }
+}
+function setLive(on) { S.live = !!on; const p = $("live"); p.textContent = on ? "live" : "offline: type prices"; p.classList.toggle("on", !!on); }
+async function pickUnd() {
+  const u = $("und").value.trim().toUpperCase(); if (!u) return;
+  const j = await api("/api/builder/expiries?und=" + encodeURIComponent(u));
+  $("exp").innerHTML = j.expiries.map(e => `<option value="${e}">${dlabel(e)}</option>`).join("") || `<option value="">No options</option>`;
+  const unit = UNDS.find(x => x.und === u);
+  $("futs").innerHTML = j.futures.slice(0, 3).map((f, i) => `<span class="bs" data-i="${i}"><b class="mini" style="align-self:center;margin-right:4px">FUT ${dlabel(f.expiry)}</b><button class="b" data-side="B">B</button><button class="s" data-side="S">S</button></span>`).join(" ")
+    + (j.spot_key && j.spot_key.startsWith("NSE_EQ") ? ` <span class="bs" data-stock="1"><b class="mini" style="align-self:center;margin-right:4px">Stock</b><button class="b" data-side="B">B</button><button class="s" data-side="S">S</button></span>` : "");
+  $("futs").querySelectorAll(".bs").forEach(el => el.querySelectorAll("button").forEach(b => b.onclick = () => {
+    if (el.dataset.stock) addLeg({kind: "stock", und: u, label: u, key: j.spot_key, lot: unit?.lot || 1}, b.dataset.side);
+    else addLeg(j.futures[+el.dataset.i], b.dataset.side);
+  }));
+  persist();
+  await loadChain();
+}
+const dlabel = e => e ? new Date(e + "T00:00:00").toLocaleDateString("en-IN", {day: "2-digit", month: "short", year: "2-digit"}) : "";
+async function loadChain() {
+  const u = $("und").value.trim().toUpperCase(), e = $("exp").value;
+  if (!u || !e) return;
+  $("chNote").textContent = "Loading…";
+  try {
+    const c = await api(`/api/builder/chain?und=${encodeURIComponent(u)}&expiry=${e}`);
+    S.chain = c; setLive(c.live || S.live);
+    if (c.spot) { const x = S.unds[u] = S.unds[u] || {}; if (!x.manual) x.spot = c.spot; }
+    drawChain();
+    $("chNote").textContent = c.note || (c.live ? `Lot ${c.lot}. Prices from Upstox; B adds a buy leg, S a sell leg.` : "");
+  } catch (err) { $("chNote").textContent = err.message; }
+}
+function drawChain() {
+  const c = S.chain; if (!c) return;
+  const rows = c.rows, spot = c.spot || S.unds[c.und]?.spot;
+  let atm = 0;
+  if (spot) atm = rows.reduce((b, r, i) => Math.abs(r.strike - spot) < Math.abs(rows[b].strike - spot) ? i : b, 0);
+  else atm = Math.floor(rows.length / 2);
+  const span = S.allK ? 1e9 : 12;
+  const show = rows.map((r, i) => [r, i]).filter(([r, i]) => Math.abs(i - atm) <= span);
+  $("allK").hidden = rows.length <= 25; $("allK").textContent = S.allK ? "Fewer strikes" : `Show all ${rows.length} strikes`;
+  const side = (r, o) => {
+    const x = r[o]; if (!x) return `<td></td><td></td><td></td><td></td>`;
+    const itm = spot && (o === "CE" ? r.strike < spot : r.strike > spot) ? " itm" : "";
+    const oi = x.oi != null ? fmt(x.oi / 1e5, 1) + "L" : "";
+    const cells = [`<td class="n${itm}">${oi}</td>`, `<td class="n${itm}">${x.iv != null ? fmt(x.iv, 1) : ""}</td>`, `<td class="n${itm}"><b>${x.ltp != null ? fmt(x.ltp, 2) : "–"}</b></td>`,
+      `<td class="${itm.trim()}"><span class="bs"><button class="b" data-k="${r.strike}" data-o="${o}" data-side="B" aria-label="Buy ${r.strike} ${o}">B</button><button class="s" data-k="${r.strike}" data-o="${o}" data-side="S" aria-label="Sell ${r.strike} ${o}">S</button></span></td>`];
+    return o === "CE" ? cells.join("") : cells.reverse().join("");
+  };
+  let h = `<table><thead><tr><th>OI</th><th>IV</th><th>Call</th><th></th><th>Strike</th><th></th><th>Put</th><th>IV</th><th>OI</th></tr></thead><tbody>`;
+  let spotDone = !spot;
+  for (const [r, i] of show) {
+    if (!spotDone && r.strike > spot) { h += `<tr class="spotrow"><td colspan="9">${esc(c.und)} ${fmt(spot, 2)}</td></tr>`; spotDone = true; }
+    h += `<tr class="${i === atm ? "atm" : ""}">${side(r, "CE")}<td class="k">${fmt(r.strike, r.strike % 1 ? 1 : 0)}</td>${side(r, "PE")}</tr>`;
+  }
+  h += "</tbody></table>";
+  $("chainBox").innerHTML = h;
+  $("chainBox").querySelectorAll("button[data-k]").forEach(b => b.onclick = () => {
+    const r = rows.find(x => x.strike == b.dataset.k); addLeg(r[b.dataset.o], b.dataset.side);
+  });
+  const ck = c.und + c.expiry + S.allK;
+  if (S.chainKey !== ck) { S.chainKey = ck; const a = $("chainBox").querySelector("tr.atm"); if (a) $("chainBox").scrollTop = a.offsetTop - $("chainBox").clientHeight / 2; }
+  $("spotTxt").textContent = spot ? `${c.und} ${fmt(spot, 2)}` : "";
+}
+
+// ---------- legs ----------
+function addLeg(it, side, lots) {
+  if (!it) return;
+  const l = {id: nid++, key: it.key || "", label: it.label || it.und, kind: it.kind, und: (it.und || "").toUpperCase(), opt: it.opt || null, strike: it.strike || null,
+    expiry: it.expiry || null, side: side === "S" ? "S" : "B", lots: lots || Number($("tl").value) || 1, lot: it.lot || 1, ltp: it.ltp ?? null, entry: it.ltp ?? null};
+  if (l.kind === "stock") { l.lot = 1; l.lots = it.lot || 1; }
+  if (!l.und) return;
+  S.legs.push(l);
+  if (!S.ref) S.ref = l.und;
+  renderLegs(); refreshPrices(); schedule();
+}
+function renderLegs() {
+  if ($("legBody").contains(document.activeElement) && document.activeElement.tagName === "INPUT" && document.activeElement.type !== "checkbox") { S.pendLegs = true; return; }
+  S.pendLegs = false;
+  $("nLegs").textContent = S.legs.length ? `${S.legs.filter(l => !l.off).length} of ${S.legs.length} on` : "";
+  if (!S.legs.length) { $("legBody").innerHTML = `<tr><td colspan="13" class="empty">No legs yet. Use B or S on the chain, a ready-made shape, or the search.</td></tr>`; return; }
+  const out = S.res && S.res.ok ? S.res.legs : [];
+  let k = 0;
+  $("legBody").innerHTML = S.legs.map((l, i) => {
+    const r = !l.off ? out[k++] : null;
+    const pnl = l.ltp != null && l.entry != null ? (l.ltp - l.entry) * qty(l) * (l.side === "B" ? 1 : -1) : null;
+    const sub = l.kind === "option" ? `${l.und} ${dlabel(l.expiry)} ${l.strike} ${l.opt}` : l.kind === "future" ? `${l.und} future ${dlabel(l.expiry)}` : `${l.und} shares`;
+    return `<tr class="${l.off ? "off" : ""}" data-i="${i}">
+     <td><input type="checkbox" data-f="on" ${l.off ? "" : "checked"} aria-label="Include leg"></td>
+     <td><button class="sidebtn ${l.side}" data-f="side" aria-label="Buy or sell">${l.side}</button></td>
+     <td><div class="lab">${esc(l.label)}</div><div class="und">${esc(sub)}</div></td>
+     <td class="n"><input type="number" min="1" step="1" data-f="lots" value="${l.lots}" aria-label="${l.kind === "stock" ? "Shares" : "Lots"}"></td>
+     <td class="n">${fmt(qty(l))}</td>
+     <td class="n"><input type="number" step="0.05" data-f="entry" value="${l.entry ?? ""}" aria-label="Entry price"></td>
+     <td class="n">${l.ltp != null ? fmt(l.ltp, 2) : "–"}</td>
+     <td class="n">${r && r.iv ? fmt(r.iv, 1) : "–"}</td>
+     <td class="n">${r ? fmt(r.delta, 1) : "–"}</td>
+     <td class="n ${cls(r?.theta)}">${r ? fmt(r.theta) : "–"}</td>
+     <td class="n">${r ? fmt(r.vega) : "–"}</td>
+     <td class="n ${cls(pnl)}">${pnl != null ? rs(pnl) : "–"}</td>
+     <td><button class="x" data-f="del" aria-label="Remove leg">✕</button></td></tr>`;
+  }).join("");
+}
+$("legBody").addEventListener("click", e => {
+  const tr = e.target.closest("tr[data-i]"); if (!tr) return; const l = S.legs[+tr.dataset.i]; const f = e.target.dataset.f;
+  if (f === "side") { l.side = l.side === "B" ? "S" : "B"; }
+  else if (f === "del") { S.legs.splice(+tr.dataset.i, 1); }
+  else if (f === "on") { l.off = !e.target.checked; }
+  else return;
+  renderLegs(); schedule();
+});
+$("legBody").addEventListener("change", e => {
+  const tr = e.target.closest("tr[data-i]"); if (!tr) return; const l = S.legs[+tr.dataset.i]; const f = e.target.dataset.f;
+  if (f === "lots") l.lots = Math.max(1, Math.round(Number(e.target.value) || 1));
+  else if (f === "entry") l.entry = e.target.value === "" ? null : Number(e.target.value);
+  else return;
+  renderLegs(); schedule();
+});
+let qBusy = false;
+async function refreshPrices() {
+  if (qBusy || !S.legs.length) return; qBusy = true;
+  try {
+    const unds = [...new Set(S.legs.map(l => l.und))];
+    const j = await api(`/api/builder/quote?keys=${encodeURIComponent(S.legs.map(l => l.key).filter(Boolean).join(","))}&unds=${encodeURIComponent(unds.join(","))}`);
+    setLive(j.live);
+    let ch = false;
+    for (const l of S.legs) { const p = j.ltp[l.key]; if (p != null && p !== l.ltp) { l.ltp = p; if (l.entry == null) l.entry = p; ch = true; } }
+    for (const [u, p] of Object.entries(j.spots)) { const x = S.unds[u] = S.unds[u] || {}; if (!x.manual && x.spot !== p) { x.spot = p; ch = true; } }
+    if (ch) { renderLegs(); schedule(); }
+  } catch (e) {} finally { qBusy = false; }
+}
+
+// ---------- analysis ----------
+let tmr = null;
+function schedule() { persist(); clearTimeout(tmr); tmr = setTimeout(run, 250); }
+async function run() {
+  const on = S.legs.filter(l => !l.off);
+  if (!on.length) { S.res = null; draw(); kpis(); renderUnds(); renderLegs(); return; }
+  const spots = {}, betas = {};
+  for (const [u, x] of Object.entries(S.unds)) { if (x.spot) spots[u] = x.spot; if (x.beta != null && x.betaManual) betas[u] = x.beta; }
+  const body = {legs: on.map(l => ({key: l.key, label: l.label, kind: l.kind, und: l.und, opt: l.opt, strike: l.strike, expiry: l.expiry, side: l.side, qty: qty(l), entry: l.entry, ltp: l.ltp, lot: l.lot})),
+    spots, betas, ref: S.ref, range: S.range, target: S.target || "expiry", iv_shift: S.ivs};
+  const my = ++S.seq;
+  try {
+    const r = await post("/api/builder/analyze", body);
+    if (my !== S.seq) return;
+    S.res = r;
+    if (r.ok) {
+      S.firstExp = r.first_expiry;
+      for (const u of r.unds) { const x = S.unds[u] = S.unds[u] || {}; if (!x.spot) x.spot = r.spots[u]; if (!x.betaManual) x.beta = r.betas[u]; }
+      if (!r.unds.includes(S.ref)) S.ref = r.ref;
+      const t = $("tgt"); const today = new Date().toISOString().slice(0, 10);
+      t.min = today; if (r.first_expiry) t.max = r.first_expiry; if (!S.target) t.value = r.first_expiry || today;
+    }
+  } catch (e) { S.res = {ok: false, error: e.message}; }
+  draw(); kpis(); renderUnds(); renderLegs(); refs();
+}
+function refs() {
+  const unds = S.res?.ok ? S.res.unds : [...new Set(S.legs.map(l => l.und))];
+  const cur = $("ref").value;
+  const h = unds.map(u => `<option value="${esc(u)}" ${u === S.ref ? "selected" : ""}>${esc(u)}</option>`).join("");
+  if ($("ref").innerHTML !== h) $("ref").innerHTML = h;
+}
+function kpis() {
+  const r = S.res, s = r?.ok ? r.summary : null;
+  const set = (id, v) => { $(id).textContent = v; };
+  if (!s) { ["kMP", "kML", "kBE", "kPOP", "kPR", "kNOW", "kDL", "kTH", "kVG"].forEach(id => set(id, "–")); $("warn").innerHTML = r && !r.ok && r.error ? `<p class="warn">${esc(r.error)}</p>` : ""; return; }
+  set("kMP", s.unlimited_profit ? "Unlimited" : rs(s.max_profit), "up");
+  set("kML", s.unlimited_loss ? "Unlimited" : rs(s.max_loss), "dn");
+  const be = s.breakevens[r.ref] || [];
+  set("kBE", be.length ? be.map(v => fmt(v, 0)).join(" / ") : "none in range");
+  set("kPOP", s.pop != null ? fmt(s.pop, 0) + "%" : "–");
+  set("kPR", s.premium ? (s.premium > 0 ? "Credit " : "Debit ") + rs(Math.abs(s.premium)) : "–");
+  set("kNOW", rs(s.pnl_now), cls(s.pnl_now));
+  set("kDL", rs(s.delta_rs_1pct), cls(s.delta_rs_1pct));
+  set("kTH", rs(s.theta), cls(s.theta));
+  set("kVG", rs(s.vega), cls(s.vega));
+  $("warn").innerHTML = (r.warnings || []).map(w => `<p class="warn">${esc(w)}</p>`).join("") +
+    (s.reward_risk ? `<p class="note">Reward to risk ${fmt(s.reward_risk, 2)}. Expected P&amp;L at the first expiry in the simulation: ${rs(s.ev)}.</p>` : s.ev != null ? `<p class="note">Expected P&amp;L at the first expiry in the simulation: ${rs(s.ev)}.</p>` : "");
+}
+function renderUnds() {
+  if ($("undBody").contains(document.activeElement) && document.activeElement.tagName === "INPUT") { S.pendUnds = true; return; }
+  S.pendUnds = false;
+  const r = S.res;
+  if (!r?.ok) { $("undBody").innerHTML = ""; $("heatBox").innerHTML = ""; return; }
+  const s = r.summary, h = r.hist || {};
+  $("undBody").innerHTML = r.unds.map(u => {
+    const x = S.unds[u] || {}, hb = (h.beta || {})[`${u}|${r.ref}`];
+    return `<tr data-u="${esc(u)}"><td class="sym">${esc(u)}${u === r.ref ? ' <span class="tag c">x axis</span>' : ""}</td>
+     <td class="n"><input type="number" step="0.05" data-f="spot" value="${x.spot ?? r.spots[u]}" aria-label="${esc(u)} price"> ${x.manual ? '<button class="x" data-f="auto" title="Use the live price">live</button>' : ""}</td>
+     <td class="n">${u === r.ref ? "1" : `<input type="number" step="0.05" data-f="beta" value="${fmt(r.betas[u], 2).replace(/,/g, "")}" aria-label="${esc(u)} beta"> <span class="mini">${hb != null ? "history " + fmt(hb, 2) : "no history: 1"}</span>`}</td>
+     <td class="n">${s.vol_pct && s.vol_pct[u] != null ? fmt(s.vol_pct[u], 1) + "%" : "–"} ${(h.vol || {})[u] != null ? `<span class="mini">history ${fmt(h.vol[u] * 100, 1)}%</span>` : ""}</td>
+     <td class="n">${s.sigma_pct[u] != null ? "±" + fmt(s.sigma_pct[u], 2) + "%" : "–"}</td>
+     <td class="n">${fmt(s.delta[u], 1)}</td>
+     <td class="n">${(s.breakevens[u] || []).map(v => fmt(v, 2)).join(", ") || "–"}</td></tr>`;
+  }).join("");
+  const g = r.grid;
+  if (!g) { $("heatBox").innerHTML = ""; return; }
+  const mx = Math.max(1, ...g.pnl.flat().map(Math.abs));
+  const col = v => v >= 0 ? `color-mix(in srgb,var(--g) ${Math.round(8 + 55 * v / mx)}%,var(--bg))` : `color-mix(in srgb,var(--r) ${Math.round(8 + 55 * -v / mx)}%,var(--bg))`;
+  let t = `<h2 class="s">${esc(g.a)} and ${esc(g.b)} moving on their own</h2><p class="note" style="margin-top:0">P&amp;L on ${esc(r.target)}: rows are ${esc(g.a)}'s move, columns ${esc(g.b)}'s.</p><div class="scroll heat"><table><thead><tr><th>${esc(g.a)} \\ ${esc(g.b)}</th>${g.moves.map(m => `<th>${pc(m).replace(".00", "")}</th>`).join("")}</tr></thead><tbody>`;
+  g.pnl.forEach((row, i) => { t += `<tr><th>${pc(g.moves[i]).replace(".00", "")}</th>${row.map(v => `<td style="background:${col(v)}">${fmt(v)}</td>`).join("")}</tr>`; });
+  $("heatBox").innerHTML = t + "</tbody></table></div>";
+}
+$("undBody").addEventListener("change", e => {
+  const tr = e.target.closest("tr[data-u]"); if (!tr) return; const u = tr.dataset.u; const x = S.unds[u] = S.unds[u] || {};
+  if (e.target.dataset.f === "spot") { x.spot = Number(e.target.value) || null; x.manual = true; }
+  if (e.target.dataset.f === "beta") { x.beta = Number(e.target.value); x.betaManual = isFinite(x.beta); }
+  schedule();
+});
+$("undBody").addEventListener("click", e => {
+  if (e.target.dataset.f !== "auto") return; const u = e.target.closest("tr").dataset.u; S.unds[u].manual = false; S.unds[u].spot = null; refreshPrices(); schedule();
+});
+
+// ---------- payoff chart ----------
+const probe = document.createElement("i"); probe.style.display = "none"; document.body.appendChild(probe);
+const CC = {};
+// canvas cannot read light-dark() colours: resolve each variable to rgb through a hidden element
+const css = n => { if (CC[n]) return CC[n]; probe.style.color = `var(${n})`; return CC[n] = getComputedStyle(probe).color; };
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { for (const k in CC) delete CC[k]; draw(); });
+let geo = null;
+function draw() {
+  const cv = $("cv"), box = $("pc"), dpr = window.devicePixelRatio || 1;
+  const W = box.clientWidth, H = box.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const r = S.res; geo = null;
+  c.font = "12px Inter,sans-serif"; c.fillStyle = css("--mu");
+  if (!r?.ok) { c.fillText(r?.error || "Add legs to see the payoff", 16, 28); return; }
+  const xs = r.x, ye = r.expiry_pnl, yt = r.target_pnl, yn = r.now_pnl, px = r.prices[r.ref];
+  const L = 70, R = 12, T = 12, B = 38;
+  let lo = Math.min(...ye, ...yt), hi = Math.max(...ye, ...yt);
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const X = i => L + (W - L - R) * i / (xs.length - 1), Y = v => T + (H - T - B) * (hi - v) / (hi - lo);
+  geo = {X, Y, L, R, T, B, W, H};
+  // sigma bands
+  const sg = r.summary.sigma_pct[r.ref];
+  if (sg) for (const k of [2, 1]) {
+    const a = xs.findIndex(v => v >= -k * sg), b = xs.findLastIndex(v => v <= k * sg);
+    if (a >= 0 && b > a) { c.fillStyle = alpha(css("--e9"), k === 1 ? 0.14 : 0.07); c.fillRect(X(a), T, X(b) - X(a), H - T - B); }
+  }
+  // grid and y labels
+  c.strokeStyle = css("--rule"); c.lineWidth = 1; c.fillStyle = css("--mu"); c.textAlign = "right"; c.textBaseline = "middle";
+  const step = nice((hi - lo) / 6);
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) { const y = Y(v); c.beginPath(); c.moveTo(L, y); c.lineTo(W - R, y); c.stroke(); c.fillText(short(v), L - 6, y); }
+  // x labels: reference price and move
+  c.textAlign = "center"; c.textBaseline = "top";
+  const nx = Math.max(3, Math.floor((W - L - R) / 90));
+  for (let j = 0; j <= nx; j++) { const i = Math.round(j * (xs.length - 1) / nx); c.fillText(fmt(px[i], px[i] < 1000 ? 1 : 0), X(i), H - B + 6); c.fillText(pc(xs[i]).replace(".00", ""), X(i), H - B + 21); }
+  // area under expiry curve, green above zero and red below
+  const y0 = Y(0);
+  const area = () => { c.beginPath(); c.moveTo(X(0), y0); ye.forEach((v, i) => c.lineTo(X(i), Y(v))); c.lineTo(X(xs.length - 1), y0); c.closePath(); };
+  c.save(); c.beginPath(); c.rect(L, T, W - L - R, y0 - T); c.clip(); area(); c.fillStyle = alpha(css("--g"), 0.2); c.fill(); c.restore();
+  c.save(); c.beginPath(); c.rect(L, y0, W - L - R, H - B - y0); c.clip(); area(); c.fillStyle = alpha(css("--r"), 0.16); c.fill(); c.restore();
+  c.strokeStyle = css("--ink"); c.lineWidth = 1.2; c.beginPath(); c.moveTo(L, y0); c.lineTo(W - R, y0); c.stroke();
+  const line = (ys, color, w, dash) => { c.strokeStyle = color; c.lineWidth = w; c.setLineDash(dash || []); c.beginPath(); ys.forEach((v, i) => i ? c.lineTo(X(i), Y(v)) : c.moveTo(X(i), Y(v))); c.stroke(); c.setLineDash([]); };
+  if (r.target !== new Date().toISOString().slice(0, 10)) line(yn, css("--e21"), 1.5, [5, 4]);
+  line(yt, css("--e9"), 2);
+  line(ye, css("--ink"), 2.4);
+  // spot line and breakevens
+  const i0 = xs.findIndex(v => v >= 0);
+  c.strokeStyle = css("--mu"); c.setLineDash([2, 3]); c.beginPath(); c.moveTo(X(i0), T); c.lineTo(X(i0), H - B); c.stroke(); c.setLineDash([]);
+  c.fillStyle = css("--ink"); c.textBaseline = "bottom";
+  for (const b of r.summary.breakevens_pct) {
+    const i = xs.findIndex(v => v >= b); if (i < 0) continue;
+    c.beginPath(); c.arc(X(i), y0, 4, 0, 7); c.fill();
+    c.fillText(fmt(r.spots[r.ref] * (1 + b / 100), 0), X(i), y0 - 6);
+  }
+  if (S.hover != null) hoverAt(S.hover);
+}
+function alpha(rgb, a) { const m = rgb.match(/[\d.]+/g) || [0, 0, 0]; return `rgba(${m[0]},${m[1]},${m[2]},${a})`; }
+function nice(x) { const p = Math.pow(10, Math.floor(Math.log10(x))); const m = x / p; return (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p; }
+function short(v) { const a = Math.abs(v); const s = a >= 1e7 ? fmt(a / 1e7, 2) + "Cr" : a >= 1e5 ? fmt(a / 1e5, 1) + "L" : a >= 1e3 ? fmt(a / 1e3, 1) + "k" : fmt(a); return (v < 0 ? "−" : "") + s; }
+function hoverAt(px) {
+  const r = S.res; if (!geo || !r?.ok) return;
+  const n = r.x.length, i = Math.max(0, Math.min(n - 1, Math.round((px - geo.L) / (geo.W - geo.L - geo.R) * (n - 1))));
+  S.hover = px;
+  const c = $("cv").getContext("2d");
+  c.strokeStyle = css("--mu"); c.lineWidth = 1; c.beginPath(); c.moveTo(geo.X(i), geo.T); c.lineTo(geo.X(i), geo.H - geo.B); c.stroke();
+  for (const [ys, col] of [[r.expiry_pnl, "--ink"], [r.target_pnl, "--e9"]]) { c.fillStyle = css(col); c.beginPath(); c.arc(geo.X(i), geo.Y(ys[i]), 4, 0, 7); c.fill(); }
+  const t = $("tip");
+  t.innerHTML = `<div><b>${pc(r.x[i])}</b> move of ${esc(r.ref)}</div>` + r.unds.map(u => `<div>${esc(u)} ${fmt(r.prices[u][i], 2)}</div>`).join("") +
+    `<div>At expiry: <b class="${cls(r.expiry_pnl[i])}">${rs(r.expiry_pnl[i])}</b></div><div>On ${esc(r.target)}: <b class="${cls(r.target_pnl[i])}">${rs(r.target_pnl[i])}</b></div>`;
+  t.hidden = false;
+  const x = geo.X(i), w = t.offsetWidth;
+  t.style.left = (x + 12 + w > geo.W ? x - 12 - w : x + 12) + "px"; t.style.top = geo.T + 4 + "px";
+}
+const pcv = $("pc");
+pcv.addEventListener("pointermove", e => { const b = pcv.getBoundingClientRect(); S.hover = e.clientX - b.left; draw(); });
+pcv.addEventListener("pointerdown", e => { const b = pcv.getBoundingClientRect(); S.hover = e.clientX - b.left; draw(); });
+pcv.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") { S.hover = null; $("tip").hidden = true; draw(); } });
+window.addEventListener("resize", () => draw());
+
+// ---------- search any instrument ----------
+let qt = null, qItems = [];
+$("q").addEventListener("input", () => { clearTimeout(qt); qt = setTimeout(search, 200); });
+async function search() {
+  const q = $("q").value.trim(), ul = $("qres");
+  if (!q) { ul.hidden = true; $("q").setAttribute("aria-expanded", "false"); return; }
+  const j = await api("/api/practice/search?kind=stock,option,future&q=" + encodeURIComponent(q));
+  qItems = j.items || [];
+  ul.innerHTML = j.state !== "ready" ? `<li class="info">${esc(j.note)}</li>` : qItems.length ? qItems.map((it, i) => `<li role="option" data-i="${i}"><b>${esc(it.label)}</b><span class="m">${esc(it.kind)}${it.lot ? ", lot " + it.lot : ""}</span>
+     <span class="bs"><button class="b" data-i="${i}" data-side="B">B</button><button class="s" data-i="${i}" data-side="S">S</button></span></li>`).join("") : `<li class="info">Nothing found</li>`;
+  ul.hidden = false; $("q").setAttribute("aria-expanded", "true");
+}
+$("qres").addEventListener("click", e => {
+  const b = e.target.closest("button[data-i]"); const li = e.target.closest("li[data-i]"); if (!li) return;
+  const it = qItems[+li.dataset.i];
+  const item = it.kind === "stock" ? {kind: "stock", und: it.label, label: it.label, key: it.key, lot: (UNDS.find(u => u.und === it.label) || {}).lot || 1} : it;
+  addLeg(item, b ? b.dataset.side : "B");
+  $("qres").hidden = true; $("q").value = "";
+});
+document.addEventListener("click", e => { if (!e.target.closest(".srch")) $("qres").hidden = true; });
+
+// ---------- controls ----------
+document.addEventListener("focusout", () => setTimeout(() => { if (S.pendLegs) renderLegs(); if (S.pendUnds) renderUnds(); }, 0));
+$("und").addEventListener("change", pickUnd);
+$("exp").addEventListener("change", loadChain);
+$("allK").onclick = () => { S.allK = !S.allK; drawChain(); };
+$("ref").onchange = () => { S.ref = $("ref").value; schedule(); };
+$("rng").onchange = () => { S.range = Number($("rng").value); schedule(); };
+$("ivs").oninput = () => { S.ivs = Number($("ivs").value); $("ivsT").textContent = S.ivs; schedule(); };
+$("tgt").onchange = () => { S.target = $("tgt").value; schedule(); };
+$("tNow").onclick = () => { S.target = "now"; $("tgt").value = new Date().toISOString().slice(0, 10); schedule(); };
+$("tExp").onclick = () => { S.target = ""; if (S.firstExp) $("tgt").value = S.firstExp; schedule(); };
+$("rf").onclick = refreshPrices;
+$("ent").onclick = () => { S.legs.forEach(l => { if (l.ltp != null) l.entry = l.ltp; }); renderLegs(); schedule(); };
+$("clr").onclick = () => { if (!S.legs.length || confirm("Remove every leg?")) { S.legs = []; S.ref = ""; S.res = null; $("kMG").textContent = "–"; renderLegs(); schedule(); } };
+$("mg").onclick = async () => {
+  $("kMG").textContent = "…";
+  try {
+    const j = await post("/api/builder/margin", {legs: S.legs.filter(l => !l.off).map(l => ({key: l.key, kind: l.kind, und: l.und, opt: l.opt, strike: l.strike, expiry: l.expiry, side: l.side, qty: qty(l)}))});
+    $("kMG").textContent = rs(j.final ?? j.required) + (j.capped ? "*" : "");
+  } catch (e) { $("kMG").textContent = "–"; alert(e.message); }
+};
+async function loadTemplates() {
+  const j = await api("/api/builder/templates");
+  $("tpl").innerHTML = j.items.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
+}
+$("tAdd").onclick = async () => {
+  const u = $("und").value.trim().toUpperCase(), e = $("exp").value;
+  if (!u || !e) { alert("Pick an underlying and an expiry first"); return; }
+  try {
+    const j = await post("/api/builder/template", {und: u, expiry: e, name: $("tpl").value, width: Number($("tw").value), lots: Number($("tl").value) || 1});
+    if (j.spot) { const x = S.unds[u] = S.unds[u] || {}; if (!x.manual) x.spot = j.spot; }
+    j.legs.forEach(l => addLeg(l, l.side, l.lots));
+  } catch (err) { alert(err.message); }
+};
+
+// ---------- saved ----------
+let SAVED = [];
+async function loadSaved() { const j = await api("/api/builder/saved"); SAVED = j.items; fillSaved(); }
+function fillSaved() { $("sList").innerHTML = `<option value="">–</option>` + SAVED.map(s => `<option value="${esc(s.name)}">${esc(s.name)} (${esc(s.saved.slice(0, 10))}, ${s.legs.length} legs)</option>`).join(""); }
+$("sv").onclick = async () => {
+  try {
+    const j = await post("/api/builder/saved", {name: $("sName").value, legs: S.legs, settings: {ref: S.ref, range: S.range, iv_shift: S.ivs}});
+    SAVED = j.items; fillSaved(); $("sMsg").textContent = "Saved.";
+  } catch (e) { $("sMsg").textContent = e.message; }
+};
+$("ld").onclick = () => {
+  const s = SAVED.find(x => x.name === $("sList").value); if (!s) return;
+  S.legs = s.legs.map(l => Object.assign({}, l, {id: nid++, ltp: null})); S.ref = s.settings?.ref || ""; S.range = s.settings?.range || S.range; $("rng").value = String(S.range);
+  $("sName").value = s.name; $("sMsg").textContent = `Loaded; entry prices are from ${s.saved.slice(0, 10)}.`;
+  renderLegs(); refreshPrices(); schedule();
+};
+$("dl").onclick = async () => {
+  const n = $("sList").value; if (!n || !confirm(`Delete "${n}"?`)) return;
+  const j = await api("/api/builder/saved?name=" + encodeURIComponent(n), {method: "DELETE"}); SAVED = j.items; fillSaved();
+};
+
+// ---------- start ----------
+restore(); renderLegs(); schedule();
+loadTemplates(); loadSaved();
+loadUnds().then(() => { if ($("und").value) pickUnd(); });
+setInterval(() => { if ($("auto").checked && S.live && !document.hidden) { refreshPrices(); if (S.chain) loadChain(); } }, 5000);
+</script>
+</body></html>

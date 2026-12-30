@@ -72,6 +72,26 @@ On `/swing`, **Build a strategy in plain English** reads your description with a
 - **Entry cut-off** (Settings, empty by default): no new EMA entries after this time.
 - The `backtest` action of the fly-power workflow (`live/bt.py`) replays recent 1-minute candles on the Fly machine and compares setups. It is read-only and places no orders.
 
+## Strategy builder
+
+The Builder screen (`/builder`, `live/optbuild.py`) analyses a strategy made of option, future and stock legs, on one
+underlying or several (say a Nifty iron condor with a short Reliance future). It is analysis only and places no orders.
+
+- **Adding legs:** B or S on the option chain (live prices, IV and OI from Upstox's option-chain API, or strikes only
+  without the login); the future and stock buttons; 16 ready-made shapes (straddles, strangles, spreads, condors,
+  butterflies, ratio spreads, jade lizard); or a search for any listed option, future or stock.
+- **Payoff:** at the first expiry, on any date before it, and today, with a ±1 and 2 standard deviation band. An
+  IV-change slider shifts every option's volatility. Black-Scholes at a flat 6.5% rate, with each option's IV
+  solved from its price.
+- **Several underlyings:** the x axis is one underlying's move, and the others move by their beta to it. Beta,
+  volatility and correlation come from a year of daily closes in history.db, and any of them can be overridden. With
+  two underlyings, a grid shows each moving on its own.
+- **Figures:** max profit and loss (or Unlimited), breakevens, net premium, P&L now, and Greeks per leg and in total
+  (delta in ₹ per 1% move). The chance of profit is from 20,000 correlated price paths. Margin comes from Upstox's
+  margin API, with hedge benefit.
+- **Saving:** strategies are saved on the server (`builder_strategies.json` in the data folder) with their entry
+  prices, so a strategy loaded later shows how it has done since.
+
 ## Hosting on the VPS
 
 Since December 2026 the app runs on a VPS (Ubuntu 26.04, 2 vCPU, 4 GB, 20 GB disk) at **https://63-142-245-100.sslip.io**, in Docker behind Caddy, which gets the HTTPS certificate; sslip.io maps that name to the server's IP 63.142.245.100. The server is on all the time, so there is no start/stop schedule. The Fly app is paused (`pause` in fly-power.yml) with its data volume kept.
