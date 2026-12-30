@@ -155,8 +155,8 @@ jobs:
           if ! command -v docker >/dev/null; then curl -fsSL https://get.docker.com | sh; fi
           systemctl enable --now docker
           timedatectl set-timezone Asia/Kolkata || true
-          # swap guards the 4 GB of memory during big backtests
-          if ! swapon --show | grep -q .; then fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab; fi
+          # swap guards the 4 GB of memory during big backtests (this VPS does not allow swap; the file is then removed)
+          if ! swapon --show | grep -q .; then fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab || { echo 'swap not allowed on this server'; rm -f /swapfile; }; fi
           ufw allow 22/tcp; ufw allow 80/tcp; ufw allow 443/tcp; ufw --force enable
           # key-only SSH login (the key that ran this step keeps working)
           printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n' > /etc/ssh/sshd_config.d/10-optrade.conf
