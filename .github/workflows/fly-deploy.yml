@@ -249,10 +249,18 @@ jobs:
           print('archive', os.path.getsize('/tmp/data.tgz') // 2**20, 'MB')
           PY
           B=$(gzip -c mig.py | base64 -w0)
-          flyctl machine exec "$id" "sh -c 'echo $B | base64 -d | gunzip > /tmp/mig.py && nice -n 10 python /tmp/mig.py'" --app "$APP" --timeout 600
+          # runs in the background on Fly (one exec call may not last long enough), then waits for its last line
+          flyctl machine exec "$id" "sh -c 'rm -f /tmp/mig.log /tmp/data.tgz; echo $B | base64 -d | gunzip > /tmp/mig.py && (nohup nice -n 10 python /tmp/mig.py > /tmp/mig.log 2>&1; echo EXIT \$? >> /tmp/mig.log) > /dev/null 2>&1 &'" --app "$APP" --timeout 60
+          for i in $(seq 1 120); do
+            sleep 15
+            log=$(flyctl machine exec "$id" "cat /tmp/mig.log" --app "$APP" --timeout 30 2>/dev/null || true)
+            case "$log" in *"EXIT "*) break;; esac
+          done
+          echo "$log"
+          case "$log" in *"EXIT 0"*) ;; *) echo "::error::The archive on Fly did not finish"; exit 1;; esac
           rm -f data.tgz; flyctl ssh sftp get /tmp/data.tgz data.tgz --app "$APP"
           ls -l data.tgz; tar tzf data.tgz > list.txt; head -40 list.txt; echo "files: $(wc -l < list.txt)"
-          flyctl machine exec "$id" "rm -f /tmp/data.tgz /tmp/mig.py" --app "$APP" || true
+          flyctl machine exec "$id" "rm -f /tmp/data.tgz /tmp/mig.py /tmp/mig.log" --app "$APP" || true
           flyctl machine stop "$id" --app "$APP" || true
           scp data.tgz vps:/root/data.tgz
           ssh vps "set -e; cd $DIR; mkdir -p data; (docker compose stop app 2>/dev/null || true); [ -n \"\$(ls -A data)\" ] && tar czf /root/data-before-migrate-\$(date +%s).tgz -C data . || true; tar xzf /root/data.tgz -C data; ls -la data; du -sh data; (docker compose start app 2>/dev/null || true)"
