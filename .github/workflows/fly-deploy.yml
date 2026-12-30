@@ -1,4 +1,5 @@
-name: Deploy scalper to Fly.io
+name: Deploy (VPS server; Fly.io paused)
+run-name: "${{ startsWith(inputs.action, 'vps-') && 'VPS server' || 'Fly.io' }}: ${{ inputs.action }}"
 
 on:
   workflow_dispatch:
