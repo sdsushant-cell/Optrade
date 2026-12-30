@@ -4,14 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: deploy, stop (scale the app to zero machines), or status (read-only check)
+        description: deploy, stop (scale the app to zero machines), status (read-only check), or for the VPS vps-check, vps-setup, vps-deploy, vps-migrate, vps-status, vps-restart
         default: deploy
-  # no push trigger: the app is paused on Fly and moving to the VPS (vps.yml)
+  # no push trigger: the app is paused on Fly and runs on the VPS (the vps job below)
 
 concurrency: fly-deploy
 
 jobs:
   deploy:
+    if: ${{ !startsWith(inputs.action, 'vps-') }}
     runs-on: ubuntu-latest
     env:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
@@ -101,3 +102,167 @@ jobs:
           done
           case "$s" in *Error*) echo "::warning::App started but reports: $s";; *) echo "::notice::App status: $s";; esac
           flyctl logs --app "$APP" --no-tail 2>&1 | grep -E "INFO|WARNING|ERROR|Error|Traceback|raise|Exception" | grep -viE "logged in to upstox as" | tail -30 || true
+
+  # Runs the app on the VPS (63.142.245.100) in Docker, behind Caddy for HTTPS. The site name uses sslip.io, which
+  # maps 63-142-245-100.sslip.io to the server's IP, so Caddy can get a Let's Encrypt certificate without a domain.
+  # Every step connects with the deploy key in the VPS_SSH_KEY secret (made on the server, its public half in
+  # /root/.ssh/authorized_keys). Secrets reach the server over SSH stdin and are never printed.
+  #
+  #   vps-check    read-only: OS, CPU, memory, disk, Docker, what is running
+  #   vps-setup    once: updates, Docker, firewall (SSH, HTTP, HTTPS only), key-only SSH login, automatic security updates
+  #   vps-deploy   copy this branch, write the app's env file, build and (re)start the app and Caddy
+  #   vps-migrate  copy every file from the paused Fly data volume to the server (SQLite files via the backup API), then pause Fly again
+  #   vps-status   read-only: containers, health, recent app log lines
+  #   vps-restart  restart the app container
+  vps:
+    if: startsWith(inputs.action, 'vps-')
+    runs-on: ubuntu-latest
+    env:
+      HOST: 63.142.245.100
+      SITE: 63-142-245-100.sslip.io
+      DIR: /opt/optrade
+      APP: optrade-scalper-88w3q
+      ACTION: ${{ inputs.action }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: SSH key
+        env:
+          KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          case "$ACTION" in vps-check|vps-setup|vps-deploy|vps-migrate|vps-status|vps-restart) ;; *) echo "::error::Unknown action: $ACTION"; exit 1;; esac
+          [ -n "$KEY" ] || { echo "::error::Add the repository secret VPS_SSH_KEY (the private key made on the server)"; exit 1; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -T 15 "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          printf 'Host vps\n  HostName %s\n  User root\n  IdentityFile ~/.ssh/id_ed25519\n  ServerAliveInterval 30\n' "$HOST" > ~/.ssh/config
+          ssh vps true && echo "SSH OK"
+
+      - name: Check (read-only)
+        if: env.ACTION == 'vps-check' || env.ACTION == 'vps-status'
+        run: |
+          ssh vps 'set +e; . /etc/os-release; echo "OS: $PRETTY_NAME"; uname -r; nproc; free -h; df -h /; echo "--- docker"; docker --version 2>&1; docker ps -a 2>&1; echo "--- outbound IP"; curl -s https://api.ipify.org; echo'
+
+      - name: Setup (once)
+        if: env.ACTION == 'vps-setup'
+        run: |
+          ssh vps 'bash -s' <<'EOF'
+          set -e
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          apt-get -yq -o Dpkg::Options::=--force-confold upgrade
+          apt-get install -yq ca-certificates curl ufw unattended-upgrades rsync sqlite3
+          if ! command -v docker >/dev/null; then curl -fsSL https://get.docker.com | sh; fi
+          systemctl enable --now docker
+          timedatectl set-timezone Asia/Kolkata || true
+          # swap guards the 4 GB of memory during big backtests
+          if ! swapon --show | grep -q .; then fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab; fi
+          ufw allow 22/tcp; ufw allow 80/tcp; ufw allow 443/tcp; ufw --force enable
+          # key-only SSH login (the key that ran this step keeps working)
+          printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin prohibit-password\n' > /etc/ssh/sshd_config.d/10-optrade.conf
+          systemctl reload ssh 2>/dev/null || systemctl reload sshd
+          dpkg-reconfigure -f noninteractive unattended-upgrades
+          mkdir -p /opt/optrade/data
+          echo "setup done"; docker --version; ufw status
+          EOF
+
+      - name: Deploy
+        if: env.ACTION == 'vps-deploy'
+        env:
+          UPSTOX_USERNAME: ${{ secrets.UPSTOX_USERNAME }}
+          UPSTOX_PASSWORD: ${{ secrets.UPSTOX_PASSWORD }}
+          UPSTOX_PIN_CODE: ${{ secrets.UPSTOX_PIN_CODE }}
+          UPSTOX_TOTP_SECRET: ${{ secrets.UPSTOX_TOTP_SECRET }}
+          UPSTOX_CLIENT_ID: ${{ secrets.UPSTOX_CLIENT_ID }}
+          UPSTOX_CLIENT_SECRET: ${{ secrets.UPSTOX_CLIENT_SECRET }}
+          DASHBOARD_PASSWORD: ${{ secrets.DASHBOARD_PASSWORD }}
+        run: |
+          rsync -az --delete --exclude .git --exclude data --exclude app.env --exclude 'live/.env' --exclude 'live/.token.json' \
+            --exclude 'live/settings.json' --exclude 'live/logs' --exclude 'live/real.json' --exclude 'live/paper.json' ./ vps:$DIR/
+          {
+            for v in UPSTOX_USERNAME UPSTOX_PASSWORD UPSTOX_PIN_CODE UPSTOX_TOTP_SECRET UPSTOX_CLIENT_ID UPSTOX_CLIENT_SECRET DASHBOARD_PASSWORD; do
+              [ -n "${!v}" ] && printf '%s=%s\n' "$v" "${!v}"
+            done
+            printf 'UPSTOX_REDIRECT_URI=https://%s/callback\nUPSTOX_OAUTH_REDIRECT=https://%s/callback\n' "$SITE" "$SITE"
+            printf 'HOST=0.0.0.0\nPORT=8000\nDATA_DIR=/data\nTZ=Asia/Kolkata\nUPSTOX_LOGIN=oauth\n'
+          } | ssh vps "umask 077; cat > $DIR/app.env"
+          ssh vps "cat > $DIR/Caddyfile" <<EOF
+          $SITE {
+            encode gzip
+            reverse_proxy app:8000
+          }
+          EOF
+          ssh vps "cat > $DIR/compose.yml" <<'EOF'
+          services:
+            app:
+              build: .
+              env_file: app.env
+              volumes: ["./data:/data"]
+              restart: unless-stopped
+              logging: {driver: json-file, options: {max-size: "20m", max-file: "5"}}
+            caddy:
+              image: caddy:2
+              ports: ["80:80", "443:443"]
+              volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy_data:/data", "caddy_config:/config"]
+              restart: unless-stopped
+              depends_on: [app]
+          volumes:
+            caddy_data: {}
+            caddy_config: {}
+          EOF
+          ssh vps "cd $DIR && mkdir -p data && docker compose up -d --build --remove-orphans && docker image prune -f >/dev/null && docker compose ps"
+          for i in $(seq 1 30); do s=$(curl -fsS "https://$SITE/healthz" 2>/dev/null) && break; sleep 5; done
+          echo "::notice::Deployed. https://$SITE  health: ${s:-no answer yet}"
+
+      - name: Install flyctl
+        if: env.ACTION == 'vps-migrate'
+        run: |
+          curl -fsSL https://fly.io/install.sh | sh
+          echo "$HOME/.fly/bin" >> "$GITHUB_PATH"
+
+      - name: Migrate the data from Fly
+        if: env.ACTION == 'vps-migrate'
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          id=$(flyctl machines list --app "$APP" --json | jq -r '.[0].id')
+          flyctl machine start "$id" --app "$APP" || true
+          for i in $(seq 1 30); do flyctl machine exec "$id" "true" --app "$APP" >/dev/null 2>&1 && break; sleep 5; done
+          # consistent copies of the SQLite files (the app may be writing), plus every other file as it is
+          cat > mig.py <<'PY'
+          import sqlite3, pathlib, tarfile, os, shutil
+          d = pathlib.Path('/data'); out = pathlib.Path('/tmp/mig'); shutil.rmtree(out, ignore_errors=True); out.mkdir()
+          skip = set()
+          for p in d.rglob('*.db'):
+              q = out / p.relative_to(d); q.parent.mkdir(parents=True, exist_ok=True)
+              s = sqlite3.connect(p); t = sqlite3.connect(q); s.backup(t); t.close(); s.close()
+              skip |= {p, p.with_name(p.name + '-wal'), p.with_name(p.name + '-shm')}
+              print('db', p.relative_to(d), q.stat().st_size // 2**20, 'MB')
+          with tarfile.open('/tmp/data.tgz', 'w:gz') as z:
+              for p in d.rglob('*'):
+                  if p.is_file() and p not in skip and 'numba-cache' not in p.parts:
+                      z.add(p, str(p.relative_to(d)))
+              for p in out.rglob('*.db'):
+                  z.add(p, str(p.relative_to(out)))
+          shutil.rmtree(out, ignore_errors=True)
+          print('archive', os.path.getsize('/tmp/data.tgz') // 2**20, 'MB')
+          PY
+          B=$(gzip -c mig.py | base64 -w0)
+          flyctl machine exec "$id" "sh -c 'echo $B | base64 -d | gunzip > /tmp/mig.py && nice -n 10 python /tmp/mig.py'" --app "$APP" --timeout 900
+          rm -f data.tgz; flyctl ssh sftp get /tmp/data.tgz data.tgz --app "$APP"
+          ls -l data.tgz; tar tzf data.tgz > list.txt; head -40 list.txt; echo "files: $(wc -l < list.txt)"
+          flyctl machine exec "$id" "rm -f /tmp/data.tgz /tmp/mig.py" --app "$APP" || true
+          flyctl machine stop "$id" --app "$APP" || true
+          scp data.tgz vps:/root/data.tgz
+          ssh vps "set -e; cd $DIR; mkdir -p data; (docker compose stop app 2>/dev/null || true); [ -n \"\$(ls -A data)\" ] && tar czf /root/data-before-migrate-\$(date +%s).tgz -C data . || true; tar xzf /root/data.tgz -C data; ls -la data; du -sh data; (docker compose start app 2>/dev/null || true)"
+          echo "::notice::Data copied from Fly; the Fly machine is stopped again."
+
+      - name: Status
+        if: env.ACTION == 'vps-status'
+        run: |
+          ssh vps "cd $DIR && docker compose ps && docker compose logs --tail 60 app 2>&1 | grep -viE 'access_token|password|secret' | tail -40"
+          echo "--- health"; curl -fsS "https://$SITE/healthz"; echo
+
+      - name: Restart
+        if: env.ACTION == 'vps-restart'
+        run: ssh vps "cd $DIR && docker compose restart app && docker compose ps"
