@@ -94,7 +94,7 @@ underlying or several (say a Nifty iron condor with a short Reliance future). It
 - **Strategy chart** (tab beside Payoff): the legs' combined price over today (3-minute bars, refreshed every minute),
   5 days, 1 month, 3 months or a year, from each contract's real Upstox candles (sells add, buys subtract, weighted by
   lots: a short straddle shows call + put; beside options, futures and stocks are left out as they have no premium), or
-  the same as net premium in ₹; each leg's own price as a dashed line with its price, change, high and low; the underlyings below
+  the same as net premium in ₹; each leg listed with its price, change, high and low; the underlyings below
   (`POST /api/builder/chart`).
 - **If I had entered earlier:** replays the legs from today or a past date (up to 400 days back; 5-minute bars for today) with each contract's real
   Upstox candles (15-minute bars up to 10 days back, 1-hour up to 80, daily beyond), every leg entered at that day's
