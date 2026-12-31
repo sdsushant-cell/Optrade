@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: deploy, stop (scale the app to zero machines), status (read-only check), or for the VPS vps-check, vps-setup, vps-deploy, vps-migrate, vps-restore, vps-status, vps-restart
+        description: deploy, stop (scale the app to zero machines), status (read-only check), or for the VPS vps-check, vps-setup, vps-deploy, vps-migrate, vps-restore, vps-status, vps-restart, vps-xprobe (read-only check of Upstox expired-contract data)
         default: deploy
   # no push trigger: the app is paused on Fly and runs on the VPS (the vps job below)
 
@@ -134,7 +134,7 @@ jobs:
         env:
           KEY: ${{ secrets.VPS_SSH_KEY }}
         run: |
-          case "$ACTION" in vps-check|vps-setup|vps-deploy|vps-migrate|vps-restore|vps-status|vps-restart) ;; *) echo "::error::Unknown action: $ACTION"; exit 1;; esac
+          case "$ACTION" in vps-check|vps-setup|vps-deploy|vps-migrate|vps-restore|vps-status|vps-restart|vps-xprobe) ;; *) echo "::error::Unknown action: $ACTION"; exit 1;; esac
           [ -n "$KEY" ] || { echo "::error::Add the repository secret VPS_SSH_KEY (the private key made on the server)"; exit 1; }
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$KEY" | tr -d '\r' > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
@@ -292,6 +292,10 @@ jobs:
         run: |
           ssh vps "cd $DIR && docker compose ps && docker compose logs --tail 60 app 2>&1 | grep -viE 'access_token' | tail -40"
           echo "--- health"; curl -fsS "https://$SITE/healthz"; echo
+
+      - name: Expired-contract data check (read-only)
+        if: env.ACTION == 'vps-xprobe'
+        run: ssh vps "cd $DIR && docker compose exec -T app python live/xprobe.py"
 
       - name: Restart
         if: env.ACTION == 'vps-restart'
