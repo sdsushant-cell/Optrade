@@ -44,6 +44,11 @@ KINDS = ("index", "stock", "future", "option")
 
 
 # ---------- instruments ----------
+IDX_BY_KEY = {"NSE_INDEX|Nifty 50": "NIFTY", "NSE_INDEX|Nifty Bank": "BANKNIFTY", "NSE_INDEX|Nifty Fin Service": "FINNIFTY",
+              "NSE_INDEX|NIFTY MID SELECT": "MIDCPNIFTY", "NSE_INDEX|Nifty Next 50": "NIFTYNXT50", "BSE_INDEX|SENSEX": "SENSEX",
+              "BSE_INDEX|BANKEX": "BANKEX", "BSE_INDEX|SNSX50": "SENSEX50"}
+
+
 class Instruments:
     def __init__(self, data: Path):
         self.data = data
@@ -96,6 +101,7 @@ class Instruments:
                     out.append([x.get("trading_symbol") or x.get("name") or key, "index", key, exch, x.get("name") or "", 0, 0, "", 0, x.get("name") or ""])
                 elif seg in ("NSE_FO", "BSE_FO") and typ in ("CE", "PE", "FUT") and (x.get("expiry") or 0) >= now_ms:
                     und = x.get("underlying_symbol") or x.get("name") or ""
+                    und = IDX_BY_KEY.get(x.get("underlying_key") or "", und)   # e.g. Sensex options are named SENSEX whatever the file calls them
                     out.append([x.get("trading_symbol") or key, "option" if typ != "FUT" else "future", key, exch, und, int(x.get("expiry") or 0),
                                 float(x.get("strike_price") or 0), typ if typ != "FUT" else "", int(x.get("lot_size") or 0), x.get("name") or ""])
         return out

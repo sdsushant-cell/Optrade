@@ -222,8 +222,10 @@ h2.s{font-size:18px;margin:18px 0 8px}
  <div class="grid2">
   <section aria-labelledby="hA">
    <h2 id="hA" class="s" style="margin-top:0">Add legs</h2>
+   <div class="ft" id="quick" aria-label="Quick pick" style="margin-bottom:8px"></div>
    <div class="toolbar">
-    <label>Underlying <input id="und" list="undList" placeholder="NIFTY, BANKNIFTY, RELIANCE…" autocomplete="off" style="width:13em"></label>
+    <label>Pick <select id="undSel" style="max-width:15em"><option value="">Index or F&amp;O stock…</option></select></label>
+    <label>Underlying <input id="und" list="undList" placeholder="or type: SENSEX, RELIANCE…" autocomplete="off" style="width:13em"></label>
     <datalist id="undList"></datalist>
     <label>Expiry <select id="exp"></select></label>
     <span id="spotTxt" class="stat"></span>
@@ -327,6 +329,13 @@ async function loadUnds() {
     if (j.state === "ready") {
       UNDS = j.items;
       $("undList").innerHTML = UNDS.map(u => `<option value="${esc(u.und)}">${u.index ? "Index" : "Stock"}, lot ${u.lot}</option>`).join("");
+      const opt = u => `<option value="${esc(u.und)}">${esc(u.und)} · lot ${u.lot}${u.exch === "BSE" ? " · BSE" : ""}</option>`;
+      const idx = UNDS.filter(u => u.index), stk = UNDS.filter(u => !u.index);
+      $("undSel").innerHTML = `<option value="">Index or F&amp;O stock (${UNDS.length})…</option>`
+        + `<optgroup label="Indices (${idx.length})">${idx.map(opt).join("")}</optgroup>`
+        + `<optgroup label="F&amp;O stocks (${stk.length})">${stk.map(opt).join("")}</optgroup>`;
+      $("quick").innerHTML = idx.slice(0, 7).map(u => `<button data-u="${esc(u.und)}" aria-pressed="false">${esc(u.und)}</button>`).join("");
+      markQuick();
       return;
     }
     $("chainBox").innerHTML = `<p class="empty">${esc(j.note || "Reading the instrument list…")}</p>`;
@@ -334,8 +343,16 @@ async function loadUnds() {
   }
 }
 function setLive(on) { S.live = !!on; const p = $("live"); p.textContent = on ? "live" : "offline: type prices"; p.classList.toggle("on", !!on); }
+function markQuick() {
+  const u = $("und").value.trim().toUpperCase();
+  $("quick").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.u === u));
+  $("undSel").value = UNDS.some(x => x.und === u) ? u : "";
+}
+$("quick").addEventListener("click", e => { const b = e.target.closest("button[data-u]"); if (!b) return; $("und").value = b.dataset.u; pickUnd(); });
+$("undSel").addEventListener("change", e => { if (!e.target.value) return; $("und").value = e.target.value; pickUnd(); });
 async function pickUnd() {
   const u = $("und").value.trim().toUpperCase(); if (!u) return;
+  $("und").value = u; markQuick();
   const j = await api("/api/builder/expiries?und=" + encodeURIComponent(u));
   $("exp").innerHTML = j.expiries.map(e => `<option value="${e}">${dlabel(e)}</option>`).join("") || `<option value="">No options</option>`;
   const unit = UNDS.find(x => x.und === u);

@@ -180,9 +180,16 @@ class Market:
             seen: dict[str, dict] = {}
             for r in self.rows():
                 if r[1] == "option" and r[4]:
-                    s = seen.setdefault(r[4], {"und": r[4], "lot": r[8], "exch": r[3], "index": r[4].upper() in IDX_SPOT})
+                    if r[3] == "BSE" and r[4].upper() not in IDX_SPOT:
+                        continue                   # BSE stock options: thin; the NSE contract is the one to trade
+                    s = seen.setdefault(r[4], {"und": r[4], "lot": r[8], "exch": r[3], "index": r[4].upper() in IDX_SPOT,
+                                               "name": r[9], "fut": False})
                     s["lot"] = s["lot"] or r[8]
-            return sorted(seen.values(), key=lambda d: (not d["index"], d["und"]))
+            for r in self.rows():
+                if r[1] == "future" and r[4] in seen:
+                    seen[r[4]]["fut"] = True
+            order = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "MIDCPNIFTY", "BANKEX", "NIFTYNXT50", "SENSEX50"]
+            return sorted(seen.values(), key=lambda d: (not d["index"], order.index(d["und"].upper()) if d["und"].upper() in order else 99, d["und"]))
         return self._cached(("unds", self.instr.day), 3600, build) if self.rows() else []
 
     def expiries(self, und: str) -> list[str]:
