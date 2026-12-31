@@ -89,6 +89,13 @@ underlying or several (say a Nifty iron condor with a short Reliance future). It
 - **Figures:** max profit and loss (or Unlimited), breakevens, net premium, P&L now, and Greeks per leg and in total
   (delta in ₹ per 1% move). The chance of profit is from 20,000 correlated price paths. Margin comes from Upstox's
   margin API, with hedge benefit.
+- **Picking an underlying:** quick buttons for the indices with options (Nifty, Bank Nifty, Sensex, Fin Nifty,
+  Midcap Nifty, Bankex, Nifty Next 50) and a list of every index and NSE F&O stock with its lot size.
+- **If I had entered earlier:** replays the legs from a past date (up to 400 days back) with each contract's real
+  Upstox candles (15-minute bars up to 10 days back, 1-hour up to 80, daily beyond), every leg entered at that day's
+  open or close and held until now. It shows the P&L curve, best, worst, deepest fall from a high, each leg's
+  entry, range and P&L, and the underlyings' move. Only contracts still trading have prices, so all legs are entered
+  on the first day they all traded (`POST /api/builder/replay`).
 - **Saving:** strategies are saved on the server (`builder_strategies.json` in the data folder) with their entry
   prices, so a strategy loaded later shows how it has done since.
 

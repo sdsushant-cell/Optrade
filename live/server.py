@@ -809,6 +809,21 @@ def builder_templates():
     return {"items": [{"id": k, "name": v[0], "legs": len(v[1])} for k, v in optbuild.TEMPLATES.items()]}
 
 
+@api.post("/api/builder/replay")
+def builder_replay(body: dict):
+    """What the strategy would have made if entered on a past date, from each leg's real Upstox candles."""
+    try:
+        r = optbuild.replay(body, PCANDLES.get, OBM.spot_key)
+    except PermissionError as e:
+        return JSONResponse({"error": str(e)}, 409)
+    except Exception as e:
+        log.exception("builder replay")
+        return JSONResponse({"error": f"Could not replay: {str(e)[:200]}"}, 500)
+    if not r.get("ok"):
+        return JSONResponse({"error": r.get("error")}, 400)
+    return Response(json.dumps(r, default=float), media_type="application/json")
+
+
 @api.post("/api/builder/margin")
 def builder_margin(body: dict):
     rest = DL.rest

@@ -204,6 +204,9 @@ td .x{min-height:30px;padding:0 10px;font-size:13px;border-color:var(--rule)}
 .lgd i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px;border-radius:2px}
 input[type=range]{accent-color:var(--g);width:150px}
 h2.s{font-size:18px;margin:18px 0 8px}
+#rpLegs td{white-space:nowrap}
+.rpch{height:300px;border:1px solid var(--rule);border-radius:8px;margin-top:10px}.rpch.sm{height:200px;margin-top:0}.rpch>div{height:100%}
+.rpk{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:10px}.rpk div{display:flex;flex-direction:column}.rpk b{font-size:20px}.rpk span{font-size:13px;color:var(--mu)}
 </style></head><body>
 <header class="app">
  <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/">Options</a><a id="inL" href="/in">NSE stocks</a><a id="usL" href="/us">US stocks</a><a id="swL" href="/swing">Swing</a><a id="prL" href="/practice">Practice</a><a id="bdL" href="/builder" aria-current="page">Builder</a><a id="dtL" href="/data">Data</a></nav>
@@ -272,6 +275,26 @@ h2.s{font-size:18px;margin:18px 0 8px}
   <div id="heatBox"></div>
  </section>
 
+ <section aria-labelledby="hR">
+  <h2 id="hR" class="s">If I had entered earlier</h2>
+  <p class="note" style="margin-top:0">Replays the legs that are on, using each contract's real Upstox prices since the date picked: every leg bought or sold at that day's open (or close), held until now.</p>
+  <div class="toolbar">
+   <label>Entered on <input id="rpFrom" type="date"></label>
+   <div class="ft" id="rpQuick"><button data-d="3">3 days ago</button><button data-d="7">1 week</button><button data-d="14">2 weeks</button><button data-d="30">1 month</button></div>
+   <label>At <select id="rpAt"><option value="open">that day's open</option><option value="close">that day's close</option></select></label>
+   <button id="rpGo" class="bt pri">Replay</button>
+  </div>
+  <div id="rpMsg"></div>
+  <div id="rpOut" hidden>
+   <div class="rpk" id="rpK"></div>
+   <div class="rpch"><div id="rpPnl"></div></div>
+   <h3 class="mini" style="margin:14px 0 4px">Underlying move since entry</h3>
+   <div class="rpch sm"><div id="rpUnd"></div></div>
+   <div class="scroll"><table><thead><tr><th>Leg</th><th>Side</th><th class="n">Qty</th><th class="n">Entry</th><th class="n">Low</th><th class="n">High</th><th class="n">Now</th><th class="n">P&amp;L</th></tr></thead><tbody id="rpLegs"></tbody></table></div>
+   <p class="note">Only contracts still trading can be replayed (Upstox keeps prices for live contracts), so for weekly options pick a date after they were listed. Prices are bar closes, without brokerage or slippage.</p>
+  </div>
+ </section>
+
  <section aria-labelledby="hS">
   <h2 id="hS" class="s">Saved strategies</h2>
   <div class="toolbar"><label>Name <input id="sName" type="search" placeholder="e.g. Nifty hedge with Reliance" style="width:18em"></label><button id="sv" class="bt pri">Save</button>
@@ -287,6 +310,8 @@ h2.s{font-size:18px;margin:18px 0 8px}
  </details>
 </main>
 
+<script src="/static/lwc.js"></script>
+<script src="/static/charts.js?v=6"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -722,5 +747,44 @@ restore(); renderLegs(); schedule();
 loadTemplates(); loadSaved();
 loadUnds().then(() => { if ($("und").value) pickUnd(); });
 setInterval(() => { if ($("auto").checked && S.live && !document.hidden) { refreshPrices(); if (S.chain) loadChain(); } }, 5000);
+
+// ---------- replay from a past date ----------
+const RP = {pnl: null, und: null, intra: null};
+function rpDate(days) { const d = new Date(); d.setDate(d.getDate() - days); return d.toISOString().slice(0, 10); }
+$("rpFrom").value = rpDate(7); $("rpFrom").max = rpDate(1);
+$("rpQuick").addEventListener("click", e => { const b = e.target.closest("button[data-d]"); if (!b) return; $("rpFrom").value = rpDate(+b.dataset.d); replay(); });
+$("rpGo").addEventListener("click", () => replay());
+const tsec = k => k.length > 10 ? Date.UTC(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10), +k.slice(11, 13), +k.slice(14, 16)) / 1000 : k;
+function rpCharts(intra) {
+  if (RP.intra === intra && RP.pnl) return;
+  for (const id of ["rpPnl", "rpUnd"]) { const el = $(id), n = el.cloneNode(false); el.replaceWith(n); }
+  RP.pnl = OC.chart($("rpPnl"), {kind: "line", intraday: intra, fit: true, fmt: v => rs(v)});
+  RP.und = OC.chart($("rpUnd"), {kind: "line", intraday: intra, fit: true, fmt: v => (v > 0 ? "+" : "") + v.toFixed(2) + "%"});
+  RP.intra = intra;
+}
+async function replay() {
+  const on = S.legs.filter(l => !l.off && l.key);
+  if (!on.length) { $("rpMsg").innerHTML = `<p class="warn">Add legs first.</p>`; return; }
+  $("rpMsg").innerHTML = `<p class="note">Fetching prices from Upstox…</p>`; $("rpGo").disabled = true;
+  try {
+    const r = await post("/api/builder/replay", {from: $("rpFrom").value, at: $("rpAt").value,
+      legs: on.map(l => ({key: l.key, label: l.label, kind: l.kind, und: l.und, opt: l.opt, strike: l.strike, expiry: l.expiry, side: l.side, qty: qty(l), lot: l.lot}))});
+    const s = r.summary, intra = r.tf !== "day";
+    $("rpMsg").innerHTML = r.notes.map(n => `<p class="warn">${esc(n)}</p>`).join("");
+    $("rpOut").hidden = false; rpCharts(intra);
+    const T = r.times.map(tsec), when = t => intra ? `${t.slice(8, 10)}/${t.slice(5, 7)} ${t.slice(11, 16)}` : dlabel(t.slice(0, 10));
+    $("rpK").innerHTML = [[rs(s.pnl_now), "P&L now", cls(s.pnl_now)], [rs(s.best), "Best, " + when(s.best_at), ""], [rs(s.worst), "Worst, " + when(s.worst_at), ""],
+      [rs(s.max_dd), "Deepest fall from a high", ""], [rs(s.premium), s.premium >= 0 ? "Premium received" : "Premium paid", ""], [dlabel(r.start.slice(0, 10)) + (intra ? " " + r.start.slice(11, 16) : ""), "Entered", ""]]
+      .map(([v, l, c]) => `<div><b class="${c}">${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
+    RP.pnl.set({key: "p" + r.start + r.times.length + r.pnl[r.pnl.length - 1], lines: [
+      {id: "p", name: "Strategy P&L", color: s.pnl_now >= 0 ? "g" : "r", width: 2.5, data: T.map((t, i) => ({time: t, value: r.pnl[i]}))}]});
+    const pal = ["ink", "e9", "e21", "mu"];
+    RP.und.set({key: "u" + r.start + r.times.length, lines: Object.entries(r.unds).map(([u, x], i) => ({id: u, name: `${u} (from ${fmt(x.start, 2)})`, color: pal[i % 4], width: 1.8, data: T.map((t, j) => ({time: t, value: x.pct[j]}))}))});
+    $("rpLegs").innerHTML = r.legs.map(l => `<tr><td>${esc(l.label)}</td><td>${l.side === "B" ? "Buy" : "Sell"}</td><td class="n">${fmt(l.qty)}</td><td class="n">${fmt(l.entry, 2)}</td><td class="n">${fmt(l.low, 2)}</td><td class="n">${fmt(l.high, 2)}</td><td class="n">${fmt(l.last, 2)}</td><td class="n ${cls(l.pnl)}">${rs(l.pnl)}</td></tr>`).join("")
+      + `<tr><td colspan="7"><b>Total</b></td><td class="n ${cls(s.pnl_now)}"><b>${rs(s.pnl_now)}</b></td></tr>`;
+  } catch (e) {
+    $("rpMsg").innerHTML = `<p class="warn">${esc(e.message)}</p>`;
+  } finally { $("rpGo").disabled = false; }
+}
 </script>
 </body></html>

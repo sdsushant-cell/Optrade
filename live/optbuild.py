@@ -611,3 +611,97 @@ class Saved:
             tmp.write_text(json.dumps(cur))
             tmp.replace(self.path)
         return cur
+
+
+# ---------- replay: how the strategy would have done if entered on a past date ----------
+def replay_tf(frm: dt.date, today: dt.date) -> str:
+    days = (today - frm).days
+    return "15m" if days <= 10 else "1h" if days <= 80 else "day"
+
+
+def replay(body: dict, get_candles, spot_key) -> dict:
+    """Real Upstox candles for each leg's own contract since `from`; P&L of the legs bought/sold at that day's first price.
+    get_candles(key, tf, frm, to) -> (rows [[t,o,h,l,c,v]], src); spot_key(und) -> instrument key."""
+    legs = [l for l in clean_legs(body.get("legs")) if l["key"]]
+    if not legs:
+        return {"ok": False, "error": "Add at least one leg (option, future or stock) first"}
+    today = now_ist().date()
+    try:
+        frm = dt.date.fromisoformat(str(body.get("from", ""))[:10])
+    except ValueError:
+        return {"ok": False, "error": "Pick the date you would have entered on"}
+    if frm >= today:
+        return {"ok": False, "error": "Pick a date before today"}
+    if (today - frm).days > 400:
+        return {"ok": False, "error": "Pick a date within the last 400 days"}
+    at_close = str(body.get("at", "open")) == "close"
+    tf = replay_tf(frm, today)
+    notes, series = [], []
+    for l in legs:
+        try:
+            rows, _ = get_candles(l["key"], tf, frm, today)
+        except PermissionError:
+            raise
+        except Exception as e:
+            return {"ok": False, "error": f"{l['label'] or l['key']}: {str(e)[:150]}"}
+        rows = [r for r in rows if r[0][:10] >= frm.isoformat()]
+        if not rows:
+            return {"ok": False, "error": f"Upstox has no prices for {l['label'] or l['key']} since {frm.isoformat()}. "
+                                          "Weekly options are usually listed only a few weeks before expiry; pick a later date."}
+        series.append(rows)
+    # all legs entered together, at the first bar where every leg was trading
+    start = max(s[0][0] for s in series)
+    if start[:10] > frm.isoformat():
+        late = [l["label"] for l, s in zip(legs, series) if s[0][0] == start]
+        notes.append(f"Entered on {start[:10]}, the first day all legs were trading ({', '.join(late[:3])} started then).")
+    if at_close and len(start) > 10:                # intraday bars: enter at that day's last bar
+        day = start[:10]
+        start = max(max((r[0] for r in s if r[0][:10] == day), default=start) for s in series)
+    times = sorted({r[0] for s in series for r in s if r[0] >= start})
+    out_legs, cols = [], []
+    for l, s in zip(legs, series):
+        i0 = next(i for i, r in enumerate(s) if r[0] >= start)
+        first = s[i0]
+        entry = first[4] if at_close else (first[1] or first[4])
+        by = {r[0]: r[4] for r in s[i0:]}
+        col, last = [], entry
+        for t in times:
+            last = by.get(t, last)
+            col.append(last)
+        cols.append(col)
+        mult = l["side"] * l["qty"]
+        out_legs.append({"label": l["label"] or l["key"], "side": "B" if l["side"] > 0 else "S", "qty": l["qty"], "kind": l["kind"],
+                         "entry": round(entry, 2), "last": round(col[-1], 2), "pnl": round(mult * (col[-1] - entry), 2),
+                         "high": round(max(col), 2), "low": round(min(col), 2)})
+    pnl = [round(sum(l["side"] * l["qty"] * (c[i] - ol["entry"]) for l, c, ol in zip(legs, cols, out_legs)), 2) for i in range(len(times))]
+    premium = round(-sum(l["side"] * l["qty"] * ol["entry"] for l, ol in zip(legs, out_legs) if l["kind"] == "option"), 2)
+    unds = {}
+    for u in dict.fromkeys(l["und"] for l in legs):
+        k = spot_key(u)
+        if not k:
+            continue
+        try:
+            rows, _ = get_candles(k, tf, frm, today)
+        except Exception as e:
+            notes.append(f"No {u} prices: {str(e)[:80]}")
+            continue
+        after = [r for r in rows if r[0] >= start]
+        if not after:
+            continue
+        base = after[0][4] if at_close else (after[0][1] or after[0][4])
+        by, last, col = {r[0]: r[4] for r in after}, base, []
+        for t in times:
+            last = by.get(t, last)
+            col.append(round((last / base - 1) * 100, 2) if base else None)
+        unds[u] = {"pct": col, "start": round(base, 2) if base else None, "last": round(last, 2) if last else None}
+    peak, dd = -1e18, 0.0
+    for v in pnl:
+        peak = max(peak, v)
+        dd = min(dd, v - peak)
+    ib, iw = max(range(len(pnl)), key=pnl.__getitem__), min(range(len(pnl)), key=pnl.__getitem__)
+    expired = [l["label"] for l in legs if l.get("expiry") and l["expiry"] < today.isoformat()]
+    if expired:
+        notes.append("Expired legs are valued at their last traded price: " + ", ".join(expired[:3]))
+    return {"ok": True, "tf": tf, "start": start, "times": times, "pnl": pnl, "legs": out_legs, "unds": unds, "notes": notes,
+            "summary": {"pnl_now": pnl[-1], "best": pnl[ib], "best_at": times[ib], "worst": pnl[iw], "worst_at": times[iw],
+                        "max_dd": round(dd, 2), "premium": premium, "bars": len(times), "at": "close" if at_close else "open"}}
