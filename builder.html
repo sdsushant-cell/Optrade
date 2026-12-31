@@ -204,6 +204,7 @@ td .x{min-height:30px;padding:0 10px;font-size:13px;border-color:var(--rule)}
 .lgd i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px;border-radius:2px}
 input[type=range]{accent-color:var(--g);width:150px}
 h2.s{font-size:18px;margin:18px 0 8px}
+.lks{display:flex;flex-direction:column;gap:2px;margin-top:8px;font-size:14px}.lk i{display:inline-block;width:18px;border-top:2.5px dashed;vertical-align:middle;margin-right:6px}.lk .n{font-weight:600;margin-left:6px}.lk .mu{font-size:12px}
 .ptabs{display:flex;gap:4px;border-bottom:1px solid var(--rule);margin-bottom:10px}
 .ptabs button{font:600 20px Inter,sans-serif;border:0;border-radius:0;background:none;color:var(--mu);padding:0 6px;min-height:44px;border-bottom:3px solid transparent}
 .ptabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--g)}.ptabs button:hover{background:var(--mist)}
@@ -257,12 +258,13 @@ h2.s{font-size:18px;margin:18px 0 8px}
    </div>
    <div id="paneC" role="tabpanel" aria-labelledby="hC" hidden>
     <div class="toolbar"><div class="ft" id="scRng"><button data-r="1d" aria-pressed="true">Today</button><button data-r="5d" aria-pressed="false">5 days</button><button data-r="1m" aria-pressed="false">1 month</button><button data-r="3m" aria-pressed="false">3 months</button><button data-r="1y" aria-pressed="false">1 year</button></div>
-     <label>Show <select id="scShow"><option value="combo">Combined price</option><option value="value">Net premium ₹</option></select></label><button id="scGo" class="bt">Refresh</button></div>
+     <label>Show <select id="scShow"><option value="combo">Combined price</option><option value="value">Net premium ₹</option></select></label><label><input type="checkbox" id="scLegs" checked> Each leg</label><button id="scGo" class="bt">Refresh</button></div>
     <div class="rpk" id="scK"></div>
+    <div class="lks" id="scLegK"></div>
     <div class="rpch"><div id="scCh"></div></div>
     <h3 class="mini" style="margin:12px 0 4px">Underlying</h3>
     <div class="rpch sm"><div id="scUnd"></div></div>
-    <p class="note" id="scNote">The legs' combined price from each contract's real Upstox candles: sells add and buys subtract, weighted by lots, so a short straddle shows call + put (a credit), a bull call spread a negative number (the debit). Net premium ₹ is the same for the quantities held: what you would receive (positive) or pay (negative) to open it at that moment.</p>
+    <p class="note" id="scNote">The legs' combined price from each contract's real Upstox candles: sells add and buys subtract, weighted by lots, so a short straddle shows call + put (a credit), a bull call spread a negative number (the debit). Dashed lines are each leg's own price. Beside options, futures and stocks are listed but left out of the combined price, as they have no premium. Net premium ₹ is the same for the quantities held: what you would receive (positive) or pay (negative) to open it at that moment.</p>
     <div id="scMsg"></div>
    </div>
    <div id="paneP" role="tabpanel" aria-labelledby="hP">
@@ -817,7 +819,7 @@ function tab(which) {
 $("hP").onclick = () => tab("hP"); $("hC").onclick = () => tab("hC");
 document.querySelector(".ptabs").addEventListener("keydown", e => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const n = $("hP").getAttribute("aria-selected") === "true" ? "hC" : "hP"; tab(n); $(n).focus(); } });
 $("scRng").addEventListener("click", e => { const b = e.target.closest("button[data-r]"); if (!b) return; SC.r = b.dataset.r; $("scRng").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); scLoad(); });
-$("scShow").onchange = () => SC.last && scDraw(SC.last); $("scGo").onclick = () => scLoad();
+$("scShow").onchange = $("scLegs").onchange = () => SC.last && scDraw(SC.last); $("scGo").onclick = () => scLoad();
 function scCharts(intra) {
   if (SC.intra === intra && SC.w) return;
   for (const id of ["scCh", "scUnd"]) { const el = $(id), n = el.cloneNode(false); el.replaceWith(n); }
@@ -845,7 +847,17 @@ function scDraw(r) {
     [(now - first >= 0 ? "+" : "−") + (v ? rs(Math.abs(now - first)).replace("−", "") : fmt(Math.abs(now - first), 2)), "Change since " + when(s.first_time), ""],
     [f(Math.max(...vals)), "High", ""], [f(Math.min(...vals)), "Low", ""]]
     .map(([a, b]) => `<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join("");
-  SC.w.set({key: "sc" + SC.r + v + r.times[0] + r.times.length + now, lines: [{id: "c", name: v ? "Net premium ₹" : "Combined price", color: "e9", width: 2.2, data: T.map((t, i) => ({time: t, value: arr[i]}))}]});
+  // each leg's own price (or its ₹ premium, credit positive), dashed, beside the combined line
+  const LP = ["e21", "g", "r", "gt", "mu", "ink"], anyOpt = r.legs.some(l => l.kind === "option");
+  const legLines = [];
+  r.legs.forEach((l, i) => {
+    l.color = LP[i % LP.length]; l.plotted = $("scLegs").checked && l.in_combo;
+    const m = v ? (l.side === "S" ? 1 : -1) * l.qty : 1;
+    if (l.plotted) legLines.push({id: "l" + i, name: `${l.side} ${l.name}`, color: l.color, width: 1.4, dash: true, data: T.map((t, j) => ({time: t, value: l.prices[j] == null ? null : l.prices[j] * m}))});
+  });
+  SC.w.set({key: "sc" + SC.r + v + $("scLegs").checked + r.times[0] + r.times.length + now, lines: [{id: "c", name: v ? "Net premium ₹" : "Combined price", color: "e9", width: 2.6, data: T.map((t, i) => ({time: t, value: arr[i]}))}, ...legLines]});
+  $("scLegK").innerHTML = r.legs.map(l => { const ch = l.now != null && l.first != null ? l.now - l.first : null;
+    return `<span class="lk"><i style="border-color:${l.plotted ? `var(--${l.color})` : "transparent"}"></i><b>${esc(l.side === "B" ? "Buy" : "Sell")} ${esc(l.name)}</b>${l.lots !== 1 ? ` ×${fmt(l.lots, 2).replace(/\.00$/, "")}` : ""} <span class="n">${fmt(l.now, 2)}</span> <span class="${cls(ch)}">${ch == null ? "" : (ch >= 0 ? "+" : "−") + fmt(Math.abs(ch), 2)}</span> <span class="mu">H ${fmt(l.high, 2)} L ${fmt(l.low, 2)}</span>${l.in_combo ? "" : ` <span class="mu">(not in the combined price or drawn: a future or stock has no premium)</span>`}</span>`; }).join("");
   const pal = ["ink", "e21", "g", "mu"];
   const ents = Object.entries(r.unds), many = ents.length > 1;
   const conv = a => { const b = a.find(x => x != null); return many ? a.map(x => x == null || !b ? null : (x / b - 1) * 100) : a; };
