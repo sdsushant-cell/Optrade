@@ -93,7 +93,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
 .app{background:var(--g);color:var(--bink);padding:0 max(2vw,12px)}
 .bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;min-height:50px;padding:4px 0}
 .brand{font:700 18px/1 "Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;color:var(--bink);text-decoration:none;margin-right:4px}
-.nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;max-width:100%}
+.nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;max-width:100%}.nav a{flex:0 0 auto}@media(max-width:600px){.nav{flex-wrap:wrap;overflow:visible}}
 .nav a{color:var(--bink);text-decoration:none;font-weight:600;font-size:14px;padding:6px 12px;border-radius:999px;white-space:nowrap}
 .nav a:hover{background:rgba(3,20,11,.1)}
 .nav a[aria-current=page]{background:var(--bink);color:#eafaf2}
@@ -159,7 +159,7 @@ td .x{min-height:30px;padding:0 10px;font-size:13px;border-color:var(--rule)}
 .bar2{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:10px 0}
 </style></head><body>
 <header class="app">
- <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a href="/">Options</a><a href="/in">NSE stocks</a><a href="/us">US stocks</a><a href="/swing">Swing</a><a href="/practice" aria-current="page">Practice</a><a href="/builder">Builder</a><a href="/data">Data</a></nav>
+ <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a href="/">Options</a><a href="/in">NSE stocks</a><a href="/us">US stocks</a><a href="/swing">Swing</a><a href="/practice" aria-current="page">Practice</a><a href="/builder">Builder</a><a href="/data">Data</a><a id="loL" href="/logout" rel="nofollow" title="Log out of this dashboard on this device">Log out</a></nav>
   <div class="ctl"><span class="stat" id="st" aria-live="polite">Practice only: nothing is ordered</span></div>
  </div>
  <h1 class="vh">Practice: mark trades on a chart and find the rule behind them</h1>

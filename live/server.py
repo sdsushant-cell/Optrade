@@ -438,6 +438,14 @@ def login_page():
     return HTMLResponse(LOGIN % "")
 
 
+@api.get("/logout")
+def logout():
+    """Ends the dashboard session on this device (other devices and the Upstox login are not touched)."""
+    r = RedirectResponse("/login", 303)
+    r.delete_cookie("optrade", httponly=True, samesite="strict", secure=os.getenv("COOKIE_SECURE", "1") == "1")
+    return r
+
+
 @api.post("/login")
 def login(password: str = Form("")):
     if PASSWORD and hmac.compare_digest(password.encode(), PASSWORD.encode()):

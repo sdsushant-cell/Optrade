@@ -93,7 +93,7 @@ input[type=checkbox]{width:20px;height:20px;accent-color:var(--g)}
 .app{background:var(--g);color:var(--bink);padding:0 max(2vw,12px)}
 .bar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;min-height:50px;padding:4px 0}
 .brand{font:700 18px/1 "Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;color:var(--bink);text-decoration:none;margin-right:4px}
-.nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;max-width:100%}
+.nav{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;max-width:100%}.nav a{flex:0 0 auto}@media(max-width:600px){.nav{flex-wrap:wrap;overflow:visible}}
 .nav a{color:var(--bink);text-decoration:none;font-weight:600;font-size:14px;padding:6px 12px;border-radius:999px;white-space:nowrap}
 .nav a:hover{background:rgba(3,20,11,.1)}
 .nav a[aria-current=page]{background:var(--bink);color:#eafaf2}
@@ -213,7 +213,7 @@ h2.s{font-size:18px;margin:18px 0 8px}
 .rpk{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:10px}.rpk div{display:flex;flex-direction:column}.rpk b{font-size:20px}.rpk span{font-size:13px;color:var(--mu)}
 </style></head><body>
 <header class="app">
- <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/">Options</a><a id="inL" href="/in">NSE stocks</a><a id="usL" href="/us">US stocks</a><a id="swL" href="/swing">Swing</a><a id="prL" href="/practice">Practice</a><a id="bdL" href="/builder" aria-current="page">Builder</a><a id="dtL" href="/data">Data</a></nav>
+ <div class="bar"><a class="brand" href="/">Optrade</a><nav class="nav" aria-label="Screens"><a id="opL" href="/">Options</a><a id="inL" href="/in">NSE stocks</a><a id="usL" href="/us">US stocks</a><a id="swL" href="/swing">Swing</a><a id="prL" href="/practice">Practice</a><a id="bdL" href="/builder" aria-current="page">Builder</a><a id="dtL" href="/data">Data</a><a id="loL" href="/logout" rel="nofollow" title="Log out of this dashboard on this device">Log out</a></nav>
   <div class="ctl"><span id="live" class="pill">offline</span><label class="stat"><input type="checkbox" id="auto" checked> Live prices</label></div></div>
  <div class="kpis" id="kpis" aria-live="polite">
   <div class="kpi"><b id="kMP">–</b><span>Max profit</span></div><div class="kpi"><b id="kML">–</b><span>Max loss</span></div>
