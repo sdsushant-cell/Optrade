@@ -204,7 +204,7 @@ td .x{min-height:30px;padding:0 10px;font-size:13px;border-color:var(--rule)}
 .lgd i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px;border-radius:2px}
 input[type=range]{accent-color:var(--g);width:150px}
 h2.s{font-size:18px;margin:18px 0 8px}
-.lks{display:flex;flex-direction:column;gap:2px;margin-top:8px;font-size:14px}.lk .n{font-weight:600;margin-left:6px}.lk .mu{font-size:12px}
+.lks{margin-top:8px;font-size:14px}.lks td{white-space:nowrap}.lk .n{font-weight:600;margin-left:6px}.lk .mu{font-size:12px}
 .ptabs{display:flex;gap:4px;border-bottom:1px solid var(--rule);margin-bottom:10px}
 .ptabs button{font:600 20px Inter,sans-serif;border:0;border-radius:0;background:none;color:var(--mu);padding:0 6px;min-height:44px;border-bottom:3px solid transparent}
 .ptabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--g)}.ptabs button:hover{background:var(--mist)}
@@ -264,7 +264,7 @@ h2.s{font-size:18px;margin:18px 0 8px}
     <div class="rpch"><div id="scCh"></div></div>
     <h3 class="mini" style="margin:12px 0 4px">Underlying</h3>
     <div class="rpch sm"><div id="scUnd"></div></div>
-    <p class="note" id="scNote">The legs' combined price from each contract's real Upstox candles: sells add and buys subtract, weighted by quantity (lots × lot size), so legs on Nifty (lot 65) and Sensex (lot 20) count as they do in money. A short straddle shows call + put (a credit), a bull call spread a negative number (the debit). The price is per the smallest leg's quantity: combined × that quantity is the net premium in ₹, and its change × that quantity is the P&L. Each leg's own price, change, high and low are listed above the chart. Beside options, futures and stocks are listed but left out of the combined price, as they have no premium. Net premium ₹ is the same for the quantities held: what you would receive (positive) or pay (negative) to open it at that moment.</p>
+    <p class="note" id="scNote">Combined price: sells add, buys subtract, each leg weighted by its quantity (lots × lot size), so Nifty and Sensex legs count as they do in money. A credit is positive, a debit negative. Hover the chart to see each leg's price at that moment. Futures and stocks beside options are listed but not in the combined price (they have no premium).</p>
     <div id="scMsg"></div>
    </div>
    <div id="paneP" role="tabpanel" aria-labelledby="hP">
@@ -844,14 +844,21 @@ function scDraw(r) {
   const f = x => v ? rs(x) : fmt(x, 2), when = t => intra ? (SC.r === "1d" ? t.slice(11, 16) : `${t.slice(8, 10)}/${t.slice(5, 7)} ${t.slice(11, 16)}`) : dlabel(t.slice(0, 10));
   const vals = arr.filter(x => x != null), first = vals[0], now = vals[vals.length - 1];
   $("scK").innerHTML = [[f(now), (v ? (now >= 0 ? "Net premium ₹ (credit)" : "Net premium ₹ (debit)") : r.credit ? "Combined price (credit)" : "Combined price (debit)") + ", " + when(s.last_time), ""],
-    [(now - first >= 0 ? "+" : "−") + (v ? rs(Math.abs(now - first)).replace("−", "") : fmt(Math.abs(now - first), 2)), "Change since " + when(s.first_time), ""],
     [rs((first - now) * (v ? 1 : r.unit_qty)), "P&L if opened " + when(s.first_time), cls(first - now)],
     [f(Math.max(...vals)), "High", ""], [f(Math.min(...vals)), "Low", ""]]
     .map(([a, b, c]) => `<div><b class="${c || ""}">${esc(a)}</b><span>${esc(b)}</span></div>`).join("")
-    + (v ? "" : `<div><b>× ${fmt(r.unit_qty)}</b><span>Units per point: combined × ${fmt(r.unit_qty)} = net premium ₹</span></div>`);
-  SC.w.set({key: "sc" + SC.r + v + r.times[0] + r.times.length + now, lines: [{id: "c", name: v ? "Net premium ₹" : "Combined price", color: "e9", width: 2.6, data: T.map((t, i) => ({time: t, value: arr[i]}))}]});
-  $("scLegK").innerHTML = r.legs.map(l => { const ch = l.now != null && l.first != null ? l.now - l.first : null;
-    return `<span class="lk"><b>${esc(l.side === "B" ? "Buy" : "Sell")} ${esc(l.name)}</b> <span class="mu">${fmt(l.lots, 2).replace(/\.00$/, "")} lot${l.lots === 1 ? "" : "s"} × ${fmt(l.lot)} = ${fmt(l.qty)}${l.in_combo && l.weight !== 1 ? `, weight ${fmt(l.weight, 2).replace(/\.00$/, "")}` : ""}</span> <span class="n">${fmt(l.now, 2)}</span> <span class="${cls(ch)}">${ch == null ? "" : (ch >= 0 ? "+" : "−") + fmt(Math.abs(ch), 2)}</span> <span class="mu">H ${fmt(l.high, 2)} L ${fmt(l.low, 2)}</span>${l.in_combo ? "" : ` <span class="mu">(not in the combined price: a future or stock has no premium)</span>`}</span>`; }).join("");
+    + (v ? "" : `<div><b>₹${fmt(r.unit_qty)}</b><span>per 1 point of combined price</span></div>`);
+  const idx = new Map(T.map((t, i) => [t, i]));
+  const info = k => { const i = idx.get(k); if (i == null) return "";
+    return r.legs.map(l => l.prices[i] == null ? "" : `<span><span class="m">${l.side === "B" ? "Buy" : "Sell"} ${esc(l.name)}</span> <b>${fmt(l.prices[i], 2)}</b></span>`).join(""); };
+  SC.w.set({key: "sc" + SC.r + v + r.times[0] + r.times.length + now, info, lines: [{id: "c", name: v ? "Net premium ₹" : "Combined price", color: "e9", width: 2.6, data: T.map((t, i) => ({time: t, value: arr[i]}))}]});
+  // legs: a plain table, P&L in ₹ for the quantity held since the start of the range
+  const since = when(s.first_time);
+  r.legs.forEach(l => { const ch = l.now != null && l.first != null ? l.now - l.first : null; l.ch = ch; l.pnl = ch == null ? null : ch * l.qty * (l.side === "B" ? 1 : -1); });
+  const tot = r.legs.reduce((a, l) => a + (l.pnl || 0), 0);
+  $("scLegK").innerHTML = `<div class="scroll"><table><thead><tr><th>Leg</th><th class="n">P&amp;L since ${esc(since)}</th><th class="n">Price now</th><th class="n">Change</th><th class="n">Lots × lot size</th><th class="n">High</th><th class="n">Low</th></tr></thead><tbody>`
+    + r.legs.map(l => `<tr><td><b>${l.side === "B" ? "Buy" : "Sell"}</b> ${esc(l.name)}${l.in_combo ? "" : ` <span class="mu">(not in combined price)</span>`}</td><td class="n ${cls(l.pnl)}"><b>${rs(l.pnl)}</b></td><td class="n">${fmt(l.now, 2)}</td><td class="n ${cls(l.ch)}">${l.ch == null ? "–" : (l.ch >= 0 ? "+" : "−") + fmt(Math.abs(l.ch), 2)}</td><td class="n">${fmt(l.lots, 2).replace(/\.00$/, "")} × ${fmt(l.lot)} = ${fmt(l.qty)}</td><td class="n">${fmt(l.high, 2)}</td><td class="n">${fmt(l.low, 2)}</td></tr>`).join("")
+    + `<tr><td><b>Total</b></td><td class="n ${cls(tot)}"><b>${rs(tot)}</b></td><td colspan="5"></td></tr></tbody></table></div>`;
   const pal = ["ink", "e21", "g", "mu"];
   const ents = Object.entries(r.unds), many = ents.length > 1;
   const conv = a => { const b = a.find(x => x != null); return many ? a.map(x => x == null || !b ? null : (x / b - 1) * 100) : a; };
