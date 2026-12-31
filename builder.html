@@ -264,7 +264,7 @@ h2.s{font-size:18px;margin:18px 0 8px}
     <div class="rpch"><div id="scCh"></div></div>
     <h3 class="mini" style="margin:12px 0 4px">Underlying</h3>
     <div class="rpch sm"><div id="scUnd"></div></div>
-    <p class="note" id="scNote">The legs' combined price from each contract's real Upstox candles: sells add and buys subtract, weighted by lots, so a short straddle shows call + put (a credit), a bull call spread a negative number (the debit). Each leg's own price, change, high and low are listed above the chart. Beside options, futures and stocks are listed but left out of the combined price, as they have no premium. Net premium ₹ is the same for the quantities held: what you would receive (positive) or pay (negative) to open it at that moment.</p>
+    <p class="note" id="scNote">The legs' combined price from each contract's real Upstox candles: sells add and buys subtract, weighted by quantity (lots × lot size), so legs on Nifty (lot 65) and Sensex (lot 20) count as they do in money. A short straddle shows call + put (a credit), a bull call spread a negative number (the debit). The price is per the smallest leg's quantity: combined × that quantity is the net premium in ₹, and its change × that quantity is the P&L. Each leg's own price, change, high and low are listed above the chart. Beside options, futures and stocks are listed but left out of the combined price, as they have no premium. Net premium ₹ is the same for the quantities held: what you would receive (positive) or pay (negative) to open it at that moment.</p>
     <div id="scMsg"></div>
    </div>
    <div id="paneP" role="tabpanel" aria-labelledby="hP">
@@ -845,11 +845,13 @@ function scDraw(r) {
   const vals = arr.filter(x => x != null), first = vals[0], now = vals[vals.length - 1];
   $("scK").innerHTML = [[f(now), (v ? (now >= 0 ? "Net premium ₹ (credit)" : "Net premium ₹ (debit)") : r.credit ? "Combined price (credit)" : "Combined price (debit)") + ", " + when(s.last_time), ""],
     [(now - first >= 0 ? "+" : "−") + (v ? rs(Math.abs(now - first)).replace("−", "") : fmt(Math.abs(now - first), 2)), "Change since " + when(s.first_time), ""],
+    [rs((first - now) * (v ? 1 : r.unit_qty)), "P&L if opened " + when(s.first_time), cls(first - now)],
     [f(Math.max(...vals)), "High", ""], [f(Math.min(...vals)), "Low", ""]]
-    .map(([a, b]) => `<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join("");
+    .map(([a, b, c]) => `<div><b class="${c || ""}">${esc(a)}</b><span>${esc(b)}</span></div>`).join("")
+    + (v ? "" : `<div><b>× ${fmt(r.unit_qty)}</b><span>Units per point: combined × ${fmt(r.unit_qty)} = net premium ₹</span></div>`);
   SC.w.set({key: "sc" + SC.r + v + r.times[0] + r.times.length + now, lines: [{id: "c", name: v ? "Net premium ₹" : "Combined price", color: "e9", width: 2.6, data: T.map((t, i) => ({time: t, value: arr[i]}))}]});
   $("scLegK").innerHTML = r.legs.map(l => { const ch = l.now != null && l.first != null ? l.now - l.first : null;
-    return `<span class="lk"><b>${esc(l.side === "B" ? "Buy" : "Sell")} ${esc(l.name)}</b>${l.lots !== 1 ? ` ×${fmt(l.lots, 2).replace(/\.00$/, "")}` : ""} <span class="n">${fmt(l.now, 2)}</span> <span class="${cls(ch)}">${ch == null ? "" : (ch >= 0 ? "+" : "−") + fmt(Math.abs(ch), 2)}</span> <span class="mu">H ${fmt(l.high, 2)} L ${fmt(l.low, 2)}</span>${l.in_combo ? "" : ` <span class="mu">(not in the combined price: a future or stock has no premium)</span>`}</span>`; }).join("");
+    return `<span class="lk"><b>${esc(l.side === "B" ? "Buy" : "Sell")} ${esc(l.name)}</b> <span class="mu">${fmt(l.lots, 2).replace(/\.00$/, "")} lot${l.lots === 1 ? "" : "s"} × ${fmt(l.lot)} = ${fmt(l.qty)}${l.in_combo && l.weight !== 1 ? `, weight ${fmt(l.weight, 2).replace(/\.00$/, "")}` : ""}</span> <span class="n">${fmt(l.now, 2)}</span> <span class="${cls(ch)}">${ch == null ? "" : (ch >= 0 ? "+" : "−") + fmt(Math.abs(ch), 2)}</span> <span class="mu">H ${fmt(l.high, 2)} L ${fmt(l.low, 2)}</span>${l.in_combo ? "" : ` <span class="mu">(not in the combined price: a future or stock has no premium)</span>`}</span>`; }).join("");
   const pal = ["ink", "e21", "g", "mu"];
   const ents = Object.entries(r.unds), many = ents.length > 1;
   const conv = a => { const b = a.find(x => x != null); return many ? a.map(x => x == null || !b ? null : (x / b - 1) * 100) : a; };

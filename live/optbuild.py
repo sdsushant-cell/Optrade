@@ -740,9 +740,12 @@ def strategy_chart(body: dict, get_candles, spot_key) -> dict:
     times = sorted({r[0] for s in series for r in s if r[0] >= start})
     if not times:
         return {"ok": False, "error": "No common prices for these legs in this range"}
-    lots = [max(1.0, l["qty"] / max(l["lot"], 1)) for l in legs]
-    unit = min(lots)
-    w = [l["side"] * -1 * (n / unit) for l, n in zip(legs, lots)]       # credit positive: sells add, buys subtract
+    # weights by quantity (lots x lot size), so legs on instruments with different lot sizes count as they do in money:
+    # combined price x unit_qty = net premium in ₹, and its change x unit_qty = the P&L
+    any_opt = any(l["kind"] == "option" for l in legs)
+    inc = [l["kind"] == "option" or not any_opt for l in legs]          # futures and stocks have no premium: left out beside options
+    unit_qty = min(l["qty"] for l, k in zip(legs, inc) if k)
+    w = [l["side"] * -1 * (l["qty"] / unit_qty) for l in legs]          # credit positive: sells add, buys subtract
     cols = []
     for s in series:
         by = {r[0]: r[4] for r in s}
@@ -752,8 +755,6 @@ def strategy_chart(body: dict, get_candles, spot_key) -> dict:
             last = by.get(t, last)
             col.append(last)
         cols.append(col)
-    any_opt = any(l["kind"] == "option" for l in legs)
-    inc = [l["kind"] == "option" or not any_opt for l in legs]          # futures and stocks have no premium: left out beside options
     combo, value = [], []
     for i in range(len(times)):
         if any(c[i] is None for c, k in zip(cols, inc) if k):
@@ -791,11 +792,11 @@ def strategy_chart(body: dict, get_candles, spot_key) -> dict:
     for l, c, wi in zip(legs, cols, w):
         v = [x for x in c if x is not None]
         leg_out.append({"name": short(l), "label": l["label"], "kind": l["kind"], "in_combo": l["kind"] == "option" or not any_opt, "side": "B" if l["side"] > 0 else "S",
-                        "lots": round(abs(wi), 2), "qty": l["qty"], "prices": [round(x, 2) if x is not None else None for x in c],
+                        "weight": round(abs(wi), 4), "lots": round(l["qty"] / max(l["lot"], 1), 2), "lot": l["lot"], "qty": l["qty"], "prices": [round(x, 2) if x is not None else None for x in c],
                         "now": round(v[-1], 2) if v else None, "first": round(v[0], 2) if v else None,
                         "high": round(max(v), 2) if v else None, "low": round(min(v), 2) if v else None})
     return {"ok": True, "tf": tf, "range": rng, "times": times, "combo": combo, "value": value, "unds": unds, "legs": leg_out,
-            "weights": [round(abs(x), 2) for x in w], "credit": credit,
+            "weights": [round(abs(x), 4) for x in w], "unit_qty": unit_qty, "credit": credit,
             "summary": {"now": vals[-1] if vals else None, "open": first, "high": max(vals) if vals else None,
                         "low": min(vals) if vals else None, "change": round(vals[-1] - first, 2) if vals and first is not None else None,
                         "last_time": times[-1], "first_time": times[0]}}
