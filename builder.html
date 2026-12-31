@@ -204,6 +204,9 @@ td .x{min-height:30px;padding:0 10px;font-size:13px;border-color:var(--rule)}
 .lgd i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px;border-radius:2px}
 input[type=range]{accent-color:var(--g);width:150px}
 h2.s{font-size:18px;margin:18px 0 8px}
+.ptabs{display:flex;gap:4px;border-bottom:1px solid var(--rule);margin-bottom:10px}
+.ptabs button{font:600 20px Inter,sans-serif;border:0;border-radius:0;background:none;color:var(--mu);padding:0 6px;min-height:44px;border-bottom:3px solid transparent}
+.ptabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--g)}.ptabs button:hover{background:var(--mist)}
 #rpLegs td{white-space:nowrap}
 .rpch{height:300px;border:1px solid var(--rule);border-radius:8px;margin-top:10px}.rpch.sm{height:200px;margin-top:0}.rpch>div{height:100%}
 .rpk{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:10px}.rpk div{display:flex;flex-direction:column}.rpk b{font-size:20px}.rpk span{font-size:13px;color:var(--mu)}
@@ -248,7 +251,21 @@ h2.s{font-size:18px;margin:18px 0 8px}
   </section>
 
   <section aria-labelledby="hP">
-   <h2 id="hP" class="s" style="margin-top:0">Payoff</h2>
+   <div class="ptabs" role="tablist" aria-label="Chart">
+    <h2 class="s" style="margin:0"><button role="tab" id="hP" aria-selected="true" aria-controls="paneP">Payoff</button></h2>
+    <h2 class="s" style="margin:0"><button role="tab" id="hC" aria-selected="false" aria-controls="paneC" tabindex="-1">Strategy chart</button></h2>
+   </div>
+   <div id="paneC" role="tabpanel" aria-labelledby="hC" hidden>
+    <div class="toolbar"><div class="ft" id="scRng"><button data-r="1d" aria-pressed="true">Today</button><button data-r="5d" aria-pressed="false">5 days</button><button data-r="1m" aria-pressed="false">1 month</button><button data-r="3m" aria-pressed="false">3 months</button><button data-r="1y" aria-pressed="false">1 year</button></div>
+     <label>Show <select id="scShow"><option value="combo">Combined price</option><option value="value">Net premium ₹</option></select></label><button id="scGo" class="bt">Refresh</button></div>
+    <div class="rpk" id="scK"></div>
+    <div class="rpch"><div id="scCh"></div></div>
+    <h3 class="mini" style="margin:12px 0 4px">Underlying</h3>
+    <div class="rpch sm"><div id="scUnd"></div></div>
+    <p class="note" id="scNote">The legs' combined price from each contract's real Upstox candles: sells add and buys subtract, weighted by lots, so a short straddle shows call + put (a credit), a bull call spread a negative number (the debit). Net premium ₹ is the same for the quantities held: what you would receive (positive) or pay (negative) to open it at that moment.</p>
+    <div id="scMsg"></div>
+   </div>
+   <div id="paneP" role="tabpanel" aria-labelledby="hP">
    <div class="toolbar">
     <label>X axis <select id="ref"></select></label>
     <label>Range ± <select id="rng"><option>3</option><option>5</option><option selected>10</option><option>15</option><option>20</option><option>30</option><option>50</option></select> %</label>
@@ -259,6 +276,7 @@ h2.s{font-size:18px;margin:18px 0 8px}
    <div class="lgd"><span><i style="background:var(--ink)"></i>At first expiry</span><span><i style="background:var(--e9)"></i>On the date picked</span><span><i style="background:var(--e21)"></i>Today</span><span><i style="background:color-mix(in srgb,var(--e9) 25%,transparent);height:10px"></i>1 and 2 standard deviations</span></div>
    <div class="pchart" id="pc"><canvas id="cv" aria-label="Payoff chart" role="img"></canvas><div class="tip" id="tip" hidden></div></div>
    <div id="warn"></div>
+   </div>
   </section>
  </div>
 
@@ -280,7 +298,7 @@ h2.s{font-size:18px;margin:18px 0 8px}
   <p class="note" style="margin-top:0">Replays the legs that are on, using each contract's real Upstox prices since the date picked: every leg bought or sold at that day's open (or close), held until now.</p>
   <div class="toolbar">
    <label>Entered on <input id="rpFrom" type="date"></label>
-   <div class="ft" id="rpQuick"><button data-d="3">3 days ago</button><button data-d="7">1 week</button><button data-d="14">2 weeks</button><button data-d="30">1 month</button></div>
+   <div class="ft" id="rpQuick"><button data-d="0">Today</button><button data-d="3">3 days ago</button><button data-d="7">1 week</button><button data-d="14">2 weeks</button><button data-d="30">1 month</button></div>
    <label>At <select id="rpAt"><option value="open">that day's open</option><option value="close">that day's close</option></select></label>
    <button id="rpGo" class="bt pri">Replay</button>
   </div>
@@ -505,7 +523,8 @@ async function refreshPrices() {
 
 // ---------- analysis ----------
 let tmr = null;
-function schedule() { persist(); clearTimeout(tmr); tmr = setTimeout(run, 250); }
+let sctmr = null;
+function schedule() { persist(); clearTimeout(tmr); tmr = setTimeout(run, 250); if (!$("paneC").hidden) { clearTimeout(sctmr); sctmr = setTimeout(scLoad, 900); } }
 async function run() {
   const on = S.legs.filter(l => !l.off);
   if (!on.length) { S.res = null; draw(); kpis(); renderUnds(); renderLegs(); return; }
@@ -751,7 +770,7 @@ setInterval(() => { if ($("auto").checked && S.live && !document.hidden) { refre
 // ---------- replay from a past date ----------
 const RP = {pnl: null, und: null, intra: null};
 function rpDate(days) { const d = new Date(); d.setDate(d.getDate() - days); return d.toISOString().slice(0, 10); }
-$("rpFrom").value = rpDate(7); $("rpFrom").max = rpDate(1);
+$("rpFrom").value = rpDate(7); $("rpFrom").max = rpDate(0);
 $("rpQuick").addEventListener("click", e => { const b = e.target.closest("button[data-d]"); if (!b) return; $("rpFrom").value = rpDate(+b.dataset.d); replay(); });
 $("rpGo").addEventListener("click", () => replay());
 const tsec = k => k.length > 10 ? Date.UTC(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10), +k.slice(11, 13), +k.slice(14, 16)) / 1000 : k;
@@ -785,6 +804,52 @@ async function replay() {
   } catch (e) {
     $("rpMsg").innerHTML = `<p class="warn">${esc(e.message)}</p>`;
   } finally { $("rpGo").disabled = false; }
+}
+
+// ---------- payoff / strategy chart tabs ----------
+const SC = {r: "1d", w: null, u: null, intra: null, last: null, t: null};
+function tab(which) {
+  for (const [b, p] of [["hP", "paneP"], ["hC", "paneC"]]) {
+    const on = b === which; $(b).setAttribute("aria-selected", on); $(b).tabIndex = on ? 0 : -1; $(p).hidden = !on;
+  }
+  if (which === "hC") scLoad(); else { clearInterval(SC.t); SC.t = null; draw(); }
+}
+$("hP").onclick = () => tab("hP"); $("hC").onclick = () => tab("hC");
+document.querySelector(".ptabs").addEventListener("keydown", e => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { const n = $("hP").getAttribute("aria-selected") === "true" ? "hC" : "hP"; tab(n); $(n).focus(); } });
+$("scRng").addEventListener("click", e => { const b = e.target.closest("button[data-r]"); if (!b) return; SC.r = b.dataset.r; $("scRng").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); scLoad(); });
+$("scShow").onchange = () => SC.last && scDraw(SC.last); $("scGo").onclick = () => scLoad();
+function scCharts(intra) {
+  if (SC.intra === intra && SC.w) return;
+  for (const id of ["scCh", "scUnd"]) { const el = $(id), n = el.cloneNode(false); el.replaceWith(n); }
+  SC.w = OC.chart($("scCh"), {kind: "line", intraday: intra, fit: true, fmt: v => fmt(v, 2)});
+  SC.u = OC.chart($("scUnd"), {kind: "line", intraday: intra, fit: true, fmt: v => fmt(v, 2)});
+  SC.intra = intra;
+}
+async function scLoad() {
+  clearInterval(SC.t); SC.t = null;
+  const on = S.legs.filter(l => !l.off && l.key);
+  if (!on.length) { $("scMsg").innerHTML = `<p class="warn">Add legs first.</p>`; return; }
+  $("scMsg").innerHTML = `<p class="note">Fetching prices from Upstox…</p>`;
+  try {
+    const r = await post("/api/builder/chart", {range: SC.r, legs: on.map(l => ({key: l.key, label: l.label, kind: l.kind, und: l.und, opt: l.opt, strike: l.strike, expiry: l.expiry, side: l.side, qty: qty(l), lot: l.lot}))});
+    $("scMsg").innerHTML = ""; SC.last = r; scDraw(r);
+    if (SC.r === "1d") SC.t = setInterval(() => { if (!$("paneC").hidden && !document.hidden) scLoad(); }, 60000);
+  } catch (e) { $("scMsg").innerHTML = `<p class="warn">${esc(e.message)}</p>`; }
+}
+function scDraw(r) {
+  const intra = r.tf !== "day"; scCharts(intra);
+  const T = r.times.map(tsec), v = $("scShow").value === "value", arr = v ? r.value : r.combo, s = r.summary;
+  const f = x => v ? rs(x) : fmt(x, 2), when = t => intra ? (SC.r === "1d" ? t.slice(11, 16) : `${t.slice(8, 10)}/${t.slice(5, 7)} ${t.slice(11, 16)}`) : dlabel(t.slice(0, 10));
+  const vals = arr.filter(x => x != null), first = vals[0], now = vals[vals.length - 1];
+  $("scK").innerHTML = [[f(now), (v ? (now >= 0 ? "Net premium ₹ (credit)" : "Net premium ₹ (debit)") : r.credit ? "Combined price (credit)" : "Combined price (debit)") + ", " + when(s.last_time), ""],
+    [(now - first >= 0 ? "+" : "−") + (v ? rs(Math.abs(now - first)).replace("−", "") : fmt(Math.abs(now - first), 2)), "Change since " + when(s.first_time), ""],
+    [f(Math.max(...vals)), "High", ""], [f(Math.min(...vals)), "Low", ""]]
+    .map(([a, b]) => `<div><b>${esc(a)}</b><span>${esc(b)}</span></div>`).join("");
+  SC.w.set({key: "sc" + SC.r + v + r.times[0] + r.times.length + now, lines: [{id: "c", name: v ? "Net premium ₹" : "Combined price", color: "e9", width: 2.2, data: T.map((t, i) => ({time: t, value: arr[i]}))}]});
+  const pal = ["ink", "e21", "g", "mu"];
+  const ents = Object.entries(r.unds), many = ents.length > 1;
+  const conv = a => { const b = a.find(x => x != null); return many ? a.map(x => x == null || !b ? null : (x / b - 1) * 100) : a; };
+  SC.u.set({key: "su" + SC.r + many + r.times[0] + r.times.length, lines: ents.map(([u, a], i) => { const c = conv(a); return {id: u, name: many ? u + " %" : u, color: pal[i % 4], width: 1.6, fmt: many ? (x => (x >= 0 ? "+" : "") + x.toFixed(2) + "%") : undefined, data: T.map((t, j) => ({time: t, value: c[j]}))}; })});
 }
 </script>
 </body></html>

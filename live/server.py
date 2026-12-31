@@ -824,6 +824,21 @@ def builder_replay(body: dict):
     return Response(json.dumps(r, default=float), media_type="application/json")
 
 
+@api.post("/api/builder/chart")
+def builder_chart(body: dict):
+    """The legs' combined price over time (today, 5 days, 1 month, 3 months, 1 year) from real Upstox candles."""
+    try:
+        r = optbuild.strategy_chart(body, PCANDLES.get, OBM.spot_key)
+    except PermissionError as e:
+        return JSONResponse({"error": str(e)}, 409)
+    except Exception as e:
+        log.exception("builder chart")
+        return JSONResponse({"error": f"Could not draw the strategy chart: {str(e)[:200]}"}, 500)
+    if not r.get("ok"):
+        return JSONResponse({"error": r.get("error")}, 400)
+    return Response(json.dumps(r, default=float), media_type="application/json")
+
+
 @api.post("/api/builder/margin")
 def builder_margin(body: dict):
     rest = DL.rest

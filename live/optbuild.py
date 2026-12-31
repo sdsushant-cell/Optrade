@@ -616,7 +616,7 @@ class Saved:
 # ---------- replay: how the strategy would have done if entered on a past date ----------
 def replay_tf(frm: dt.date, today: dt.date) -> str:
     days = (today - frm).days
-    return "15m" if days <= 10 else "1h" if days <= 80 else "day"
+    return "5m" if days <= 1 else "15m" if days <= 10 else "1h" if days <= 80 else "day"
 
 
 def replay(body: dict, get_candles, spot_key) -> dict:
@@ -630,8 +630,8 @@ def replay(body: dict, get_candles, spot_key) -> dict:
         frm = dt.date.fromisoformat(str(body.get("from", ""))[:10])
     except ValueError:
         return {"ok": False, "error": "Pick the date you would have entered on"}
-    if frm >= today:
-        return {"ok": False, "error": "Pick a date before today"}
+    if frm > today:
+        return {"ok": False, "error": "Pick today or an earlier date"}
     if (today - frm).days > 400:
         return {"ok": False, "error": "Pick a date within the last 400 days"}
     at_close = str(body.get("at", "open")) == "close"
@@ -647,7 +647,8 @@ def replay(body: dict, get_candles, spot_key) -> dict:
         rows = [r for r in rows if r[0][:10] >= frm.isoformat()]
         if not rows:
             return {"ok": False, "error": f"Upstox has no prices for {l['label'] or l['key']} since {frm.isoformat()}. "
-                                          "Weekly options are usually listed only a few weeks before expiry; pick a later date."}
+                                          + ("The market may not have opened yet today, or it is a holiday." if frm == today else
+                                             "Weekly options are usually listed only a few weeks before expiry; pick a later date.")}
         series.append(rows)
     # all legs entered together, at the first bar where every leg was trading
     start = max(s[0][0] for s in series)
@@ -705,3 +706,79 @@ def replay(body: dict, get_candles, spot_key) -> dict:
     return {"ok": True, "tf": tf, "start": start, "times": times, "pnl": pnl, "legs": out_legs, "unds": unds, "notes": notes,
             "summary": {"pnl_now": pnl[-1], "best": pnl[ib], "best_at": times[ib], "worst": pnl[iw], "worst_at": times[iw],
                         "max_dd": round(dd, 2), "premium": premium, "bars": len(times), "at": "close" if at_close else "open"}}
+
+
+# ---------- strategy chart: the combined price of the legs over time ----------
+CHART_RANGES = {"1d": ("3m", 5), "5d": ("15m", 8), "1m": ("1h", 32), "3m": ("day", 95), "1y": ("day", 370)}
+
+
+def strategy_chart(body: dict, get_candles, spot_key) -> dict:
+    """Combined price of the legs (sells add, buys subtract, weighted by lots; e.g. a short straddle shows CE + PE) and
+    the strategy's ₹ value over time, from each contract's real Upstox candles. "1d" is the latest session only."""
+    legs = [l for l in clean_legs(body.get("legs")) if l["key"]]
+    if not legs:
+        return {"ok": False, "error": "Add at least one leg first"}
+    rng = str(body.get("range", "1d"))
+    tf, back = CHART_RANGES.get(rng, CHART_RANGES["1d"])
+    today = now_ist().date()
+    frm = today - dt.timedelta(days=back)
+    series = []
+    for l in legs:
+        try:
+            rows, _ = get_candles(l["key"], tf, frm, today)
+        except PermissionError:
+            raise
+        except Exception as e:
+            return {"ok": False, "error": f"{l['label'] or l['key']}: {str(e)[:150]}"}
+        if not rows:
+            return {"ok": False, "error": f"Upstox has no prices for {l['label'] or l['key']} in this range"}
+        series.append(rows)
+    start = max(s[0][0] for s in series)                      # from when every leg was trading
+    if rng == "1d":
+        day = max(s[-1][0][:10] for s in series)              # the latest session (today once the market opens)
+        start = max(start, day)
+    times = sorted({r[0] for s in series for r in s if r[0] >= start})
+    if not times:
+        return {"ok": False, "error": "No common prices for these legs in this range"}
+    lots = [max(1.0, l["qty"] / max(l["lot"], 1)) for l in legs]
+    unit = min(lots)
+    w = [l["side"] * -1 * (n / unit) for l, n in zip(legs, lots)]       # credit positive: sells add, buys subtract
+    cols = []
+    for s in series:
+        by = {r[0]: r[4] for r in s}
+        prior = [r[4] for r in s if r[0] < times[0]]
+        last, col = (prior[-1] if prior else None), []
+        for t in times:
+            last = by.get(t, last)
+            col.append(last)
+        cols.append(col)
+    combo, value = [], []
+    for i in range(len(times)):
+        if any(c[i] is None for c in cols):
+            combo.append(None); value.append(None); continue
+        combo.append(round(sum(wi * c[i] for wi, c in zip(w, cols)), 2))
+        value.append(round(-sum(l["side"] * l["qty"] * c[i] for l, c in zip(legs, cols)), 2))   # ₹, credit positive
+    vals = [v for v in combo if v is not None]
+    credit = vals[-1] >= 0 if vals else True
+    unds = {}
+    for u in dict.fromkeys(l["und"] for l in legs):
+        k = spot_key(u)
+        if not k:
+            continue
+        try:
+            rows, _ = get_candles(k, tf, frm, today)
+        except Exception:
+            continue
+        by, last, col = {r[0]: r[4] for r in rows}, None, []
+        prior = [r[4] for r in rows if r[0] < times[0]]
+        last = prior[-1] if prior else None
+        for t in times:
+            last = by.get(t, last)
+            col.append(last)
+        unds[u] = col
+    first = next((v for v in combo if v is not None), None)
+    return {"ok": True, "tf": tf, "range": rng, "times": times, "combo": combo, "value": value, "unds": unds,
+            "weights": [round(abs(x), 2) for x in w], "credit": credit,
+            "summary": {"now": vals[-1] if vals else None, "open": first, "high": max(vals) if vals else None,
+                        "low": min(vals) if vals else None, "change": round(vals[-1] - first, 2) if vals and first is not None else None,
+                        "last_time": times[-1], "first_time": times[0]}}
