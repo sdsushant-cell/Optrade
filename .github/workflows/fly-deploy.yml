@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: deploy, stop (scale the app to zero machines), status (read-only check), or for the VPS vps-check, vps-setup, vps-deploy, vps-migrate, vps-restore, vps-status, vps-restart, vps-xprobe (read-only check of Upstox expired-contract data)
+        description: deploy, stop (scale the app to zero machines), status (read-only check), or for the VPS vps-check, vps-setup, vps-deploy, vps-migrate, vps-restore, vps-status, vps-restart, vps-xprobe (read-only check of Upstox expired-contract data), destroy-fly-app (permanent)
         default: deploy
   # no push trigger: the app is paused on Fly and runs on the VPS (the vps job below)
 
@@ -14,8 +14,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  destroy:
+    # permanent: deletes the paused Fly app with its machines, volume and IPs (the app runs on the VPS since Dec 2026)
+    if: ${{ inputs.action == 'destroy-fly-app' }}
+    runs-on: ubuntu-latest
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Delete the Fly app and its volume
+        run: |
+          curl -fsSL https://fly.io/install.sh | sh
+          F=$HOME/.fly/bin/flyctl
+          APP=$(sed -n "s/^app = '\(.*\)'/\1/p" fly.toml)
+          echo "--- before"; $F status --app "$APP" || true; $F volumes list --app "$APP" || true; $F ips list --app "$APP" || true
+          $F apps destroy "$APP" --yes
+          sleep 10
+          echo "--- after"
+          if $F status --app "$APP" >/dev/null 2>&1; then echo "::error::$APP still exists"; exit 1; fi
+          $F apps list
+          echo "::notice::Deleted the Fly app $APP with its volume; nothing is left on Fly to bill."
+
   deploy:
-    if: ${{ !startsWith(inputs.action, 'vps-') }}
+    if: ${{ !startsWith(inputs.action, 'vps-') && inputs.action != 'destroy-fly-app' }}
     runs-on: ubuntu-latest
     env:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
