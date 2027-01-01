@@ -1,4 +1,4 @@
-name: Deploy (VPS server; Fly.io paused)
+name: Deploy (VPS server)
 run-name: "${{ startsWith(inputs.action, 'vps-') && 'VPS server' || 'Fly.io' }}: ${{ inputs.action }}"
 
 on:

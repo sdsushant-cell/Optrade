@@ -106,7 +106,7 @@ underlying or several (say a Nifty iron condor with a short Reliance future). It
 
 ## Hosting on the VPS
 
-Since December 2026 the app runs on a VPS (Ubuntu 26.04, 2 vCPU, 4 GB, 20 GB disk) at **https://63-142-245-100.sslip.io**, in Docker behind Caddy, which gets the HTTPS certificate; sslip.io maps that name to the server's IP 63.142.245.100. The server is on all the time, so there is no start/stop schedule. The Fly app is paused (`pause` in fly-power.yml) with its data volume kept.
+Since December 2026 the app runs on a VPS (Ubuntu 26.04, 2 vCPU, 4 GB, 20 GB disk) at **https://63-142-245-100.sslip.io**, in Docker behind Caddy, which gets the HTTPS certificate; sslip.io maps that name to the server's IP 63.142.245.100. The server is on all the time, so there is no start/stop schedule. The Fly app and its volume were deleted on 1 January 2027 (`destroy-fly-app` in fly-deploy.yml), after the data had moved to the VPS; the Fly sections below are kept for reference only.
 
 The Deploy workflow (fly-deploy.yml) has the server actions, run by hand:
 - `vps-check`: read-only look at the server.
