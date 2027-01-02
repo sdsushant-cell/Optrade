@@ -708,6 +708,17 @@ def replay(body: dict, get_candles, spot_key) -> dict:
                         "max_dd": round(dd, 2), "premium": premium, "bars": len(times), "at": "close" if at_close else "open"}}
 
 
+def pivot_levels(h: float, l: float, c: float) -> dict:
+    """Classic floor pivots and the central pivot range (CPR) from a session's high, low and close."""
+    p = (h + l + c) / 3
+    bc = (h + l) / 2
+    tc = 2 * p - bc
+    bc, tc = min(bc, tc), max(bc, tc)
+    r = lambda x: round(x, 2)
+    return {"P": r(p), "TC": r(tc), "BC": r(bc), "R1": r(2 * p - l), "S1": r(2 * p - h), "R2": r(p + h - l), "S2": r(p - (h - l)),
+            "R3": r(h + 2 * (p - l)), "S3": r(l - 2 * (h - p)), "H": r(h), "L": r(l), "C": r(c)}
+
+
 # ---------- strategy chart: the combined price of the legs over time ----------
 CHART_RANGES = {"1d": ("3m", 5), "5d": ("15m", 8), "1m": ("1h", 32), "3m": ("day", 95), "1y": ("day", 370)}
 
@@ -779,6 +790,21 @@ def strategy_chart(body: dict, get_candles, spot_key) -> dict:
             last = by.get(t, last)
             col.append(last)
         unds[u] = col
+    pivots = {}
+    if tf != "day":                               # floor pivots and CPR for each session, from the session before it
+        days = sorted({t[:10] for t in times})
+        for u in unds:
+            try:
+                drows, _ = get_candles(spot_key(u), "day", dt.date.fromisoformat(days[0]) - dt.timedelta(days=12), today)
+            except Exception:
+                continue
+            pu = {}
+            for d in days:
+                prev = [r for r in drows if r[0][:10] < d]
+                if prev:
+                    pu[d] = pivot_levels(prev[-1][2], prev[-1][3], prev[-1][4]) | {"from": prev[-1][0][:10]}
+            if pu:
+                pivots[u] = pu
     first = next((v for v in combo if v is not None), None)
     def short(l):
         if l["kind"] == "option":
@@ -795,7 +821,7 @@ def strategy_chart(body: dict, get_candles, spot_key) -> dict:
                         "weight": round(abs(wi), 4), "lots": round(l["qty"] / max(l["lot"], 1), 2), "lot": l["lot"], "qty": l["qty"], "prices": [round(x, 2) if x is not None else None for x in c],
                         "now": round(v[-1], 2) if v else None, "first": round(v[0], 2) if v else None,
                         "high": round(max(v), 2) if v else None, "low": round(min(v), 2) if v else None})
-    return {"ok": True, "tf": tf, "range": rng, "times": times, "combo": combo, "value": value, "unds": unds, "legs": leg_out,
+    return {"ok": True, "tf": tf, "range": rng, "pivots": pivots, "times": times, "combo": combo, "value": value, "unds": unds, "legs": leg_out,
             "weights": [round(abs(x), 4) for x in w], "unit_qty": unit_qty, "credit": credit,
             "summary": {"now": vals[-1] if vals else None, "open": first, "high": max(vals) if vals else None,
                         "low": min(vals) if vals else None, "change": round(vals[-1] - first, 2) if vals and first is not None else None,

@@ -174,7 +174,7 @@
         const id = L.id || L.name || String(i); want.add(id);
         let s = w.lines.get(id);
         const opt = { color: col(L.color), lineWidth: L.width || 2, lineStyle: L.dash ? LW.LineStyle.Dashed : LW.LineStyle.Solid,
-          priceLineVisible: false, lastValueVisible: L.last !== false && o.kind !== 'candle', crosshairMarkerVisible: L.marker !== false, title: '' };
+          priceLineVisible: false, lastValueVisible: L.last !== false && o.kind !== 'candle', crosshairMarkerVisible: L.marker !== false, title: L.title || '' , ...(L.noScale ? { autoscaleInfoProvider: () => null } : {}) };
         if (!s) { s = c.addLineSeries(opt); w.lines.set(id, s); } else s.applyOptions(opt);
         const d = clean(L.data, true);
         s.setData(d);

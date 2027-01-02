@@ -205,6 +205,8 @@ td .x{min-height:30px;padding:0 10px;font-size:13px;border-color:var(--rule)}
 input[type=range]{accent-color:var(--g);width:150px}
 h2.s{font-size:18px;margin:18px 0 8px}
 .lks{margin-top:8px;font-size:14px}.lks td{white-space:nowrap}.lk .n{font-weight:600;margin-left:6px}.lk .mu{font-size:12px}
+.ind .ma{display:inline-flex;gap:4px;align-items:center}.ind .ma select{min-height:36px}.ind .ma input[type=number]{width:4.5em;min-height:36px}
+.lv{display:inline-block;margin-right:12px;white-space:nowrap}
 .ptabs{display:flex;gap:4px;border-bottom:1px solid var(--rule);margin-bottom:10px}
 .ptabs button{font:600 20px Inter,sans-serif;border:0;border-radius:0;background:none;color:var(--mu);padding:0 6px;min-height:44px;border-bottom:3px solid transparent}
 .ptabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--g)}.ptabs button:hover{background:var(--mist)}
@@ -259,11 +261,20 @@ h2.s{font-size:18px;margin:18px 0 8px}
    <div id="paneC" role="tabpanel" aria-labelledby="hC" hidden>
     <div class="toolbar"><div class="ft" id="scRng"><button data-r="1d" aria-pressed="true">Today</button><button data-r="5d" aria-pressed="false">5 days</button><button data-r="1m" aria-pressed="false">1 month</button><button data-r="3m" aria-pressed="false">3 months</button><button data-r="1y" aria-pressed="false">1 year</button></div>
      <label>Show <select id="scShow"><option value="combo">Combined price</option><option value="value">Net premium ₹</option></select></label><button id="scGo" class="bt">Refresh</button></div>
+    <div class="toolbar ind" id="scInd">
+     <label>Underlying chart <select id="iU"></select></label>
+     <label><input type="checkbox" id="iCpr" checked> CPR (pivot, TC, BC)</label>
+     <label><input type="checkbox" id="iSr" checked> S1–S3 / R1–R3</label>
+     <span class="ma"><label><input type="checkbox" id="iM1" checked> MA</label><select id="iM1t" aria-label="MA 1 type"><option>EMA</option><option>SMA</option></select><input id="iM1n" type="number" min="2" max="500" value="20" aria-label="MA 1 period"></span>
+     <span class="ma"><label><input type="checkbox" id="iM2"> MA</label><select id="iM2t" aria-label="MA 2 type"><option>SMA</option><option>EMA</option></select><input id="iM2n" type="number" min="2" max="500" value="50" aria-label="MA 2 period"></span>
+     <label><input type="checkbox" id="iMc" checked> MAs on combined price too</label>
+    </div>
     <div class="rpk" id="scK"></div>
     <div class="lks" id="scLegK"></div>
     <div class="rpch"><div id="scCh"></div></div>
-    <h3 class="mini" style="margin:12px 0 4px">Underlying</h3>
-    <div class="rpch sm"><div id="scUnd"></div></div>
+    <h3 class="mini" style="margin:12px 0 4px" id="scUh">Underlying</h3>
+    <div class="rpch"><div id="scUnd"></div></div>
+    <p class="note" id="scLv"></p>
     <p class="note" id="scNote">Combined price: sells add, buys subtract, each leg weighted by its quantity (lots × lot size), so Nifty and Sensex legs count as they do in money. A credit is positive, a debit negative. Hover the chart to see each leg's price at that moment. Futures and stocks beside options are listed but not in the combined price (they have no premium).</p>
     <div id="scMsg"></div>
    </div>
@@ -331,7 +342,7 @@ h2.s{font-size:18px;margin:18px 0 8px}
 </main>
 
 <script src="/static/lwc.js"></script>
-<script src="/static/charts.js?v=6"></script>
+<script src="/static/charts.js?v=7"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -851,7 +862,8 @@ function scDraw(r) {
   const idx = new Map(T.map((t, i) => [t, i]));
   const info = k => { const i = idx.get(k); if (i == null) return "";
     return r.legs.map(l => l.prices[i] == null ? "" : `<span><span class="m">${l.side === "B" ? "Buy" : "Sell"} ${esc(l.name)}</span> <b>${fmt(l.prices[i], 2)}</b></span>`).join(""); };
-  SC.w.set({key: "sc" + SC.r + v + r.times[0] + r.times.length + now, info, lines: [{id: "c", name: v ? "Net premium ₹" : "Combined price", color: "e9", width: 2.6, data: T.map((t, i) => ({time: t, value: arr[i]}))}]});
+  const maC = $("iMc").checked ? maLines(arr, T, "c") : [];
+  SC.w.set({key: "sc" + SC.r + v + r.times[0] + r.times.length + now + indKey(), info, lines: [{id: "c", name: v ? "Net premium ₹" : "Combined price", color: "e9", width: 2.6, data: T.map((t, i) => ({time: t, value: arr[i]}))}, ...maC]});
   // legs: a plain table, P&L in ₹ for the quantity held since the start of the range
   const since = when(s.first_time);
   r.legs.forEach(l => { const ch = l.now != null && l.first != null ? l.now - l.first : null; l.ch = ch; l.pnl = ch == null ? null : ch * l.qty * (l.side === "B" ? 1 : -1); });
@@ -860,9 +872,61 @@ function scDraw(r) {
     + r.legs.map(l => `<tr><td><b>${l.side === "B" ? "Buy" : "Sell"}</b> ${esc(l.name)}${l.in_combo ? "" : ` <span class="mu">(not in combined price)</span>`}</td><td class="n ${cls(l.pnl)}"><b>${rs(l.pnl)}</b></td><td class="n">${fmt(l.now, 2)}</td><td class="n ${cls(l.ch)}">${l.ch == null ? "–" : (l.ch >= 0 ? "+" : "−") + fmt(Math.abs(l.ch), 2)}</td><td class="n">${fmt(l.lots, 2).replace(/\.00$/, "")} × ${fmt(l.lot)} = ${fmt(l.qty)}</td><td class="n">${fmt(l.high, 2)}</td><td class="n">${fmt(l.low, 2)}</td></tr>`).join("")
     + `<tr><td><b>Total</b></td><td class="n ${cls(tot)}"><b>${rs(tot)}</b></td><td colspan="5"></td></tr></tbody></table></div>`;
   const pal = ["ink", "e21", "g", "mu"];
-  const ents = Object.entries(r.unds), many = ents.length > 1;
-  const conv = a => { const b = a.find(x => x != null); return many ? a.map(x => x == null || !b ? null : (x / b - 1) * 100) : a; };
-  SC.u.set({key: "su" + SC.r + many + r.times[0] + r.times.length, lines: ents.map(([u, a], i) => { const c = conv(a); return {id: u, name: many ? u + " %" : u, color: pal[i % 4], width: 1.6, fmt: many ? (x => (x >= 0 ? "+" : "") + x.toFixed(2) + "%") : undefined, data: T.map((t, j) => ({time: t, value: c[j]}))}; })});
+  scUnd(r, T, pal);
+}
+
+// ---------- indicators: pivots / CPR on the underlying, moving averages ----------
+const IND_LS = "builder_ind_v1", IND = ["iCpr", "iSr", "iM1", "iM1t", "iM1n", "iM2", "iM2t", "iM2n", "iMc"];
+try { const j = JSON.parse(localStorage.getItem(IND_LS) || "{}"); IND.forEach(id => { if (j[id] != null) { if ($(id).type === "checkbox") $(id).checked = j[id]; else $(id).value = j[id]; } }); SC.und = j.iU || ""; } catch (e) {}
+function indSave() { const j = {iU: $("iU").value}; IND.forEach(id => j[id] = $(id).type === "checkbox" ? $(id).checked : $(id).value); try { localStorage.setItem(IND_LS, JSON.stringify(j)); } catch (e) {} }
+const indKey = () => IND.map(id => $(id).type === "checkbox" ? +$(id).checked : $(id).value).join(",") + $("iU").value;
+[...IND, "iU"].forEach(id => $(id).addEventListener("change", () => { indSave(); if (SC.last) scDraw(SC.last); }));
+function ma(vals, n, type) {                 // null-safe: gaps carry the last value; null until n real values
+  const out = []; let last = null, cnt = 0, e = null; const win = [];
+  const k = 2 / (n + 1);
+  for (const x0 of vals) {
+    const x = x0 == null ? last : x0; if (x == null) { out.push(null); continue; } last = x; cnt++;
+    if (type === "EMA") { e = e == null ? x : x * k + e * (1 - k); out.push(cnt >= n ? e : null); }
+    else { win.push(x); if (win.length > n) win.shift(); out.push(win.length === n ? win.reduce((a, b) => a + b, 0) / n : null); }
+  }
+  return out;
+}
+function maLines(vals, T, pre) {
+  const L = [];
+  for (const [i, col] of [[1, "e21"], [2, "mu"]]) {
+    if (!$(`iM${i}`).checked) continue;
+    const n = Math.max(2, Math.min(500, parseInt($(`iM${i}n`).value) || 20)), t = $(`iM${i}t`).value, m = ma(vals, n, t);
+    L.push({id: `${pre}m${i}`, name: `${t} ${n}`, color: col, width: 1.5, data: T.map((tt, j) => ({time: tt, value: m[j]}))});
+  }
+  return L;
+}
+const LV = [["R3", "g", 1], ["R2", "g", 1], ["R1", "g", 1], ["TC", "e9", 0], ["P", "ink", 0], ["BC", "e9", 0], ["S1", "r", 1], ["S2", "r", 1], ["S3", "r", 1]];
+function scUnd(r, T, pal) {
+  const unds = Object.keys(r.unds);
+  const opts = (unds.length > 1 ? `<option value="*">All (% move)</option>` : "") + unds.map(u => `<option value="${esc(u)}">${esc(u)}</option>`).join("");
+  if ($("iU").dataset.opts !== opts) { $("iU").innerHTML = opts; $("iU").dataset.opts = opts; $("iU").value = unds.includes(SC.und) || SC.und === "*" ? SC.und : unds[0] || ""; }
+  SC.und = $("iU").value;
+  const u = SC.und;
+  if (!u) return;
+  if (u === "*") {
+    $("scUh").textContent = "Underlyings, % move"; $("scLv").textContent = "Pick one underlying to see its pivots and moving averages.";
+    SC.u.set({key: "su*" + SC.r + r.times[0] + r.times.length, lines: unds.map((x, i) => { const a = r.unds[x], b = a.find(v => v != null); return {id: x, name: x + " %", color: pal[i % 4], width: 1.6, fmt: v => (v >= 0 ? "+" : "") + v.toFixed(2) + "%", data: T.map((t, j) => ({time: t, value: a[j] == null || !b ? null : (a[j] / b - 1) * 100}))}; })});
+    return;
+  }
+  const a = r.unds[u], pv = (r.pivots || {})[u] || {}, days = r.times.map(t => t.slice(0, 10));
+  $("scUh").textContent = u;
+  const lines = [{id: "u", name: u, color: "ink", width: 1.8, data: T.map((t, j) => ({time: t, value: a[j]}))}, ...maLines(a, T, "u")];
+  const want = LV.filter(([k, , sr]) => sr ? $("iSr").checked : $("iCpr").checked);
+  for (const [k, col] of want) {
+    lines.push({id: "p" + k, name: k, title: k, color: col, width: k === "P" ? 1.4 : 1, dash: true, legend: false, marker: false, noScale: !["P", "TC", "BC"].includes(k),
+      data: T.map((t, j) => ({time: t, value: (pv[days[j]] || {})[k] ?? null}))});
+  }
+  SC.u.set({key: "su" + u + SC.r + r.times[0] + r.times.length + indKey(), lines});
+  const lastDay = days[days.length - 1], lv = pv[lastDay];
+  $("scLv").innerHTML = r.tf === "day" ? "Pivots are drawn on the intraday ranges (Today, 5 days, 1 month)."
+    : !lv ? "No daily prices for the pivots yet." : `<b>${esc(u)} levels for ${esc(dlabel(lastDay))}</b> (from ${esc(dlabel(lv.from))}: high ${fmt(lv.H, 2)}, low ${fmt(lv.L, 2)}, close ${fmt(lv.C, 2)}): `
+      + ["S3", "S2", "S1", "BC", "P", "TC", "R1", "R2", "R3"].map(k => `<span class="lv"><span class="mu">${k}</span> <b>${fmt(lv[k], 2)}</b></span>`).join("")
+      + `<br><span class="mu">CPR width ${fmt(lv.TC - lv.BC, 2)} (${fmt((lv.TC - lv.BC) / lv.P * 100, 2)}%): a narrow CPR often comes before a trending day, a wide one before a range.</span>`;
 }
 </script>
 </body></html>
