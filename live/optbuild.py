@@ -720,12 +720,14 @@ def pivot_levels(h: float, l: float, c: float) -> dict:
 
 
 # ---------- strategy chart: the combined price of the legs over time ----------
-CHART_RANGES = {"1d": ("3m", 5), "5d": ("15m", 8), "1m": ("1h", 32), "3m": ("day", 95), "1y": ("day", 370)}
+CHART_RANGES = {"1d": ("3m", 7), "5d": ("15m", 8), "1m": ("1h", 32), "3m": ("day", 95), "1y": ("day", 370)}
 
 
-def strategy_chart(body: dict, get_candles, spot_key) -> dict:
-    """Combined price of the legs (sells add, buys subtract, weighted by lots; e.g. a short straddle shows CE + PE) and
-    the strategy's ₹ value over time, from each contract's real Upstox candles. "1d" is the latest session only."""
+def strategy_chart(body: dict, get_candles, spot_key, futures=None) -> dict:
+    """Combined price of the legs (sells add, buys subtract, weighted by quantity; e.g. a short straddle shows CE + PE)
+    and the strategy's ₹ value over time, from each contract's real Upstox candles. "1d" is the latest session and the
+    one before it (for the pivots of the combined price). Underlyings come with OHLC and volume (an index has none, so
+    its near-month future's volume is used; futures(und) -> [{key, label}, ...])."""
     legs = [l for l in clean_legs(body.get("legs")) if l["key"]]
     if not legs:
         return {"ok": False, "error": "Add at least one leg first"}
@@ -745,9 +747,9 @@ def strategy_chart(body: dict, get_candles, spot_key) -> dict:
             return {"ok": False, "error": f"Upstox has no prices for {l['label'] or l['key']} in this range"}
         series.append(rows)
     start = max(s[0][0] for s in series)                      # from when every leg was trading
-    if rng == "1d":
-        day = max(s[-1][0][:10] for s in series)              # the latest session (today once the market opens)
-        start = max(start, day)
+    if rng == "1d":                                           # the latest session and the one before it
+        sess = sorted({r[0][:10] for s in series for r in s})
+        start = max(start, sess[-2] if len(sess) > 1 else sess[-1])
     times = sorted({r[0] for s in series for r in s if r[0] >= start})
     if not times:
         return {"ok": False, "error": "No common prices for these legs in this range"}
@@ -772,9 +774,10 @@ def strategy_chart(body: dict, get_candles, spot_key) -> dict:
             combo.append(None); value.append(None); continue
         combo.append(round(sum(wi * c[i] for wi, c, k in zip(w, cols, inc) if k), 2))
         value.append(round(-sum(l["side"] * l["qty"] * c[i] for l, c, k in zip(legs, cols, inc) if k), 2))   # ₹, credit positive
-    vals = [v for v in combo if v is not None]
+    i0 = next((i for i, t in enumerate(times) if t[:10] == times[-1][:10]), 0) if rng == "1d" else 0   # figures count from here
+    vals = [v for v in combo[i0:] if v is not None]
     credit = vals[-1] >= 0 if vals else True
-    unds = {}
+    unds, ohlc, vol_src = {}, {}, {}
     for u in dict.fromkeys(l["und"] for l in legs):
         k = spot_key(u)
         if not k:
@@ -790,6 +793,18 @@ def strategy_chart(body: dict, get_candles, spot_key) -> dict:
             last = by.get(t, last)
             col.append(last)
         unds[u] = col
+        bar = {r[0]: r for r in rows}
+        vol, vsrc = {r[0]: r[5] for r in rows if r[5]}, (u if any(r[5] for r in rows) else None)
+        if not vsrc and futures:                  # an index: the near-month future's volume
+            try:
+                fs = [f for f in futures(u) if f.get("expiry") and f["expiry"] >= today.isoformat()]
+                if fs:
+                    frows, _ = get_candles(fs[0]["key"], tf, frm, today)
+                    vol, vsrc = {r[0]: r[5] for r in frows}, fs[0].get("label") or "future"
+            except Exception as e:
+                log.info("volume %s: %s", u, e)
+        ohlc[u] = [[round(bar[t][1], 2), round(bar[t][2], 2), round(bar[t][3], 2), round(bar[t][4], 2), vol.get(t)] if t in bar else None for t in times]
+        vol_src[u] = vsrc
     pivots = {}
     if tf != "day":                               # floor pivots and CPR for each session, from the session before it
         days = sorted({t[:10] for t in times})
@@ -805,7 +820,7 @@ def strategy_chart(body: dict, get_candles, spot_key) -> dict:
                     pu[d] = pivot_levels(prev[-1][2], prev[-1][3], prev[-1][4]) | {"from": prev[-1][0][:10]}
             if pu:
                 pivots[u] = pu
-    first = next((v for v in combo if v is not None), None)
+    first = next((v for v in combo[i0:] if v is not None), None)
     def short(l):
         if l["kind"] == "option":
             try:
@@ -816,13 +831,13 @@ def strategy_chart(body: dict, get_candles, spot_key) -> dict:
         return f"{l['und']} {'FUT' if l['kind'] == 'future' else 'stock'}"
     leg_out = []
     for l, c, wi in zip(legs, cols, w):
-        v = [x for x in c if x is not None]
+        v = [x for x in c[i0:] if x is not None]
         leg_out.append({"name": short(l), "label": l["label"], "kind": l["kind"], "in_combo": l["kind"] == "option" or not any_opt, "side": "B" if l["side"] > 0 else "S",
                         "weight": round(abs(wi), 4), "lots": round(l["qty"] / max(l["lot"], 1), 2), "lot": l["lot"], "qty": l["qty"], "prices": [round(x, 2) if x is not None else None for x in c],
                         "now": round(v[-1], 2) if v else None, "first": round(v[0], 2) if v else None,
                         "high": round(max(v), 2) if v else None, "low": round(min(v), 2) if v else None})
-    return {"ok": True, "tf": tf, "range": rng, "pivots": pivots, "times": times, "combo": combo, "value": value, "unds": unds, "legs": leg_out,
+    return {"ok": True, "tf": tf, "range": rng, "pivots": pivots, "ohlc": ohlc, "vol_src": vol_src, "times": times, "combo": combo, "value": value, "unds": unds, "legs": leg_out,
             "weights": [round(abs(x), 4) for x in w], "unit_qty": unit_qty, "credit": credit,
             "summary": {"now": vals[-1] if vals else None, "open": first, "high": max(vals) if vals else None,
                         "low": min(vals) if vals else None, "change": round(vals[-1] - first, 2) if vals and first is not None else None,
-                        "last_time": times[-1], "first_time": times[0]}}
+                        "last_time": times[-1], "first_time": times[i0], "from_index": i0}}

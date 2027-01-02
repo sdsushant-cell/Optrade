@@ -260,22 +260,23 @@ h2.s{font-size:18px;margin:18px 0 8px}
    </div>
    <div id="paneC" role="tabpanel" aria-labelledby="hC" hidden>
     <div class="toolbar"><div class="ft" id="scRng"><button data-r="1d" aria-pressed="true">Today</button><button data-r="5d" aria-pressed="false">5 days</button><button data-r="1m" aria-pressed="false">1 month</button><button data-r="3m" aria-pressed="false">3 months</button><button data-r="1y" aria-pressed="false">1 year</button></div>
-     <label>Show <select id="scShow"><option value="combo">Combined price</option><option value="value">Net premium ₹</option></select></label><button id="scGo" class="bt">Refresh</button></div>
+     <label>Show <select id="scShow"><option value="combo">Combined premium</option><option value="value">Net premium ₹</option></select></label><button id="scGo" class="bt">Refresh</button></div>
     <div class="toolbar ind" id="scInd">
      <label>Underlying chart <select id="iU"></select></label>
      <label><input type="checkbox" id="iCpr" checked> CPR (pivot, TC, BC)</label>
      <label><input type="checkbox" id="iSr" checked> S1–S3 / R1–R3</label>
      <span class="ma"><label><input type="checkbox" id="iM1" checked> MA</label><select id="iM1t" aria-label="MA 1 type"><option>EMA</option><option>SMA</option></select><input id="iM1n" type="number" min="2" max="500" value="20" aria-label="MA 1 period"></span>
      <span class="ma"><label><input type="checkbox" id="iM2"> MA</label><select id="iM2t" aria-label="MA 2 type"><option>SMA</option><option>EMA</option></select><input id="iM2n" type="number" min="2" max="500" value="50" aria-label="MA 2 period"></span>
-     <label><input type="checkbox" id="iMc" checked> MAs on combined price too</label>
+     <label><input type="checkbox" id="iMc" checked> MAs on combined premium too</label>
     </div>
     <div class="rpk" id="scK"></div>
     <div class="lks" id="scLegK"></div>
     <div class="rpch"><div id="scCh"></div></div>
+    <p class="note" id="scCLv"></p>
     <h3 class="mini" style="margin:12px 0 4px" id="scUh">Underlying</h3>
     <div class="rpch"><div id="scUnd"></div></div>
     <p class="note" id="scLv"></p>
-    <p class="note" id="scNote">Combined price: sells add, buys subtract, each leg weighted by its quantity (lots × lot size), so Nifty and Sensex legs count as they do in money. A credit is positive, a debit negative. Hover the chart to see each leg's price at that moment. Futures and stocks beside options are listed but not in the combined price (they have no premium).</p>
+    <p class="note" id="scNote">Combined premium: each leg weighted by its quantity (lots × lot size), so Nifty and Sensex legs count as they do in money. For a net credit (e.g. a short straddle) it is what you collect; for a net debit (e.g. bought options) it is what the legs cost, so higher is better for a debit and worse for a credit. Pivots on it come from the previous session's high, low and close of the combined premium; Today shows the previous session too. Hover the chart to see each leg's price. Futures and stocks beside options are listed but not in the combined premium.</p>
     <div id="scMsg"></div>
    </div>
    <div id="paneP" role="tabpanel" aria-labelledby="hP">
@@ -342,7 +343,7 @@ h2.s{font-size:18px;margin:18px 0 8px}
 </main>
 
 <script src="/static/lwc.js"></script>
-<script src="/static/charts.js?v=7"></script>
+<script src="/static/charts.js?v=8"></script>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
@@ -835,7 +836,8 @@ function scCharts(intra) {
   if (SC.intra === intra && SC.w) return;
   for (const id of ["scCh", "scUnd"]) { const el = $(id), n = el.cloneNode(false); el.replaceWith(n); }
   SC.w = OC.chart($("scCh"), {kind: "line", intraday: intra, fit: true, fmt: v => fmt(v, 2)});
-  SC.u = OC.chart($("scUnd"), {kind: "line", intraday: intra, fit: true, fmt: v => fmt(v, 2)});
+  SC.u = OC.chart($("scUnd"), {kind: "candle", intraday: intra, fit: true, bars: 2000, fmt: v => fmt(v, 2), volBars: true,
+    vol: v => v >= 1e7 ? (v / 1e7).toFixed(2) + " cr" : v >= 1e5 ? (v / 1e5).toFixed(2) + " L" : Math.round(v).toLocaleString("en-IN")});
   SC.intra = intra;
 }
 async function scLoad() {
@@ -853,17 +855,24 @@ function scDraw(r) {
   const intra = r.tf !== "day"; scCharts(intra);
   const T = r.times.map(tsec), v = $("scShow").value === "value", arr = v ? r.value : r.combo, s = r.summary;
   const f = x => v ? rs(x) : fmt(x, 2), when = t => intra ? (SC.r === "1d" ? t.slice(11, 16) : `${t.slice(8, 10)}/${t.slice(5, 7)} ${t.slice(11, 16)}`) : dlabel(t.slice(0, 10));
-  const vals = arr.filter(x => x != null), first = vals[0], now = vals[vals.length - 1];
-  $("scK").innerHTML = [[f(now), (v ? (now >= 0 ? "Net premium ₹ (credit)" : "Net premium ₹ (debit)") : r.credit ? "Combined price (credit)" : "Combined price (debit)") + ", " + when(s.last_time), ""],
+  // a net debit is shown as a positive premium (what it costs), so higher means the position is worth more
+  const sg = r.credit ? 1 : -1, disp = arr.map(x => x == null ? null : x * sg), i0 = s.from_index || 0;
+  const vals = arr.slice(i0).filter(x => x != null), first = vals[0], now = vals[vals.length - 1], dv = vals.map(x => x * sg);
+  const kind = v ? (r.credit ? "Net premium received ₹" : "Net premium paid ₹") : (r.credit ? "Combined premium (credit)" : "Combined premium (debit)");
+  $("scK").innerHTML = [[f(now * sg), kind + ", " + when(s.last_time), ""],
     [rs((first - now) * (v ? 1 : r.unit_qty)), "P&L if opened " + when(s.first_time), cls(first - now)],
-    [f(Math.max(...vals)), "High", ""], [f(Math.min(...vals)), "Low", ""]]
+    [f(Math.max(...dv)), "High", ""], [f(Math.min(...dv)), "Low", ""]]
     .map(([a, b, c]) => `<div><b class="${c || ""}">${esc(a)}</b><span>${esc(b)}</span></div>`).join("")
-    + (v ? "" : `<div><b>₹${fmt(r.unit_qty)}</b><span>per 1 point of combined price</span></div>`);
+    + (v ? "" : `<div><b>₹${fmt(r.unit_qty)}</b><span>per 1 point of combined premium</span></div>`);
   const idx = new Map(T.map((t, i) => [t, i]));
   const info = k => { const i = idx.get(k); if (i == null) return "";
     return r.legs.map(l => l.prices[i] == null ? "" : `<span><span class="m">${l.side === "B" ? "Buy" : "Sell"} ${esc(l.name)}</span> <b>${fmt(l.prices[i], 2)}</b></span>`).join(""); };
-  const maC = $("iMc").checked ? maLines(arr, T, "c") : [];
-  SC.w.set({key: "sc" + SC.r + v + r.times[0] + r.times.length + now + indKey(), info, lines: [{id: "c", name: v ? "Net premium ₹" : "Combined price", color: "e9", width: 2.6, data: T.map((t, i) => ({time: t, value: arr[i]}))}, ...maC]});
+  const maC = $("iMc").checked ? maLines(disp, T, "c") : [];
+  const cp = r.tf === "day" ? {} : sessionPivots(r.times, disp), cl = pivotLines(cp, r.times, T);
+  SC.w.set({key: "sc" + SC.r + v + r.times[0] + r.times.length + now + indKey(), info, lines: [{id: "c", name: kind.replace(/ \(.*/, ""), color: "e9", width: 2.6, data: T.map((t, i) => ({time: t, value: disp[i]}))}, ...maC, ...cl]});
+  const ld = r.times[r.times.length - 1].slice(0, 10), lc = cp[ld];
+  $("scCLv").innerHTML = r.tf === "day" ? "" : !lc ? (SC.r === "1d" ? "" : "") : `<b>Combined premium levels for ${esc(dlabel(ld))}</b> (from ${esc(dlabel(lc.from))}: high ${fmt(lc.H, 2)}, low ${fmt(lc.L, 2)}, close ${fmt(lc.C, 2)}): `
+    + ["S3", "S2", "S1", "BC", "P", "TC", "R1", "R2", "R3"].map(k => `<span class="lv"><span class="mu">${k}</span> <b>${fmt(lc[k], 2)}</b></span>`).join("");
   // legs: a plain table, P&L in ₹ for the quantity held since the start of the range
   const since = when(s.first_time);
   r.legs.forEach(l => { const ch = l.now != null && l.first != null ? l.now - l.first : null; l.ch = ch; l.pnl = ch == null ? null : ch * l.qty * (l.side === "B" ? 1 : -1); });
@@ -910,23 +919,40 @@ function scUnd(r, T, pal) {
   if (!u) return;
   if (u === "*") {
     $("scUh").textContent = "Underlyings, % move"; $("scLv").textContent = "Pick one underlying to see its pivots and moving averages.";
-    SC.u.set({key: "su*" + SC.r + r.times[0] + r.times.length, lines: unds.map((x, i) => { const a = r.unds[x], b = a.find(v => v != null); return {id: x, name: x + " %", color: pal[i % 4], width: 1.6, fmt: v => (v >= 0 ? "+" : "") + v.toFixed(2) + "%", data: T.map((t, j) => ({time: t, value: a[j] == null || !b ? null : (a[j] / b - 1) * 100}))}; })});
+    SC.u.set({key: "su*" + SC.r + r.times[0] + r.times.length, candles: [], lines: unds.map((x, i) => { const a = r.unds[x], b = a.find(v => v != null); return {id: x, name: x + " %", color: pal[i % 4], width: 1.6, fmt: v => (v >= 0 ? "+" : "") + v.toFixed(2) + "%", data: T.map((t, j) => ({time: t, value: a[j] == null || !b ? null : (a[j] / b - 1) * 100}))}; })});
     return;
   }
-  const a = r.unds[u], pv = (r.pivots || {})[u] || {}, days = r.times.map(t => t.slice(0, 10));
-  $("scUh").textContent = u;
-  const lines = [{id: "u", name: u, color: "ink", width: 1.8, data: T.map((t, j) => ({time: t, value: a[j]}))}, ...maLines(a, T, "u")];
-  const want = LV.filter(([k, , sr]) => sr ? $("iSr").checked : $("iCpr").checked);
-  for (const [k, col] of want) {
-    lines.push({id: "p" + k, name: k, title: k, color: col, width: k === "P" ? 1.4 : 1, dash: true, legend: false, marker: false, noScale: !["P", "TC", "BC"].includes(k),
-      data: T.map((t, j) => ({time: t, value: (pv[days[j]] || {})[k] ?? null}))});
-  }
-  SC.u.set({key: "su" + u + SC.r + r.times[0] + r.times.length + indKey(), lines});
+  const a = r.unds[u], pv = (r.pivots || {})[u] || {}, days = r.times.map(t => t.slice(0, 10)), oh = (r.ohlc || {})[u] || [];
+  const vs = (r.vol_src || {})[u];
+  $("scUh").textContent = u + (vs ? (vs === u ? ", with volume" : `, with volume of ${vs}`) : ", no volume data");
+  const candles = T.map((t, j) => oh[j] ? {time: t, open: oh[j][0], high: oh[j][1], low: oh[j][2], close: oh[j][3], volume: oh[j][4] ?? undefined} : null).filter(Boolean);
+  const lines = [...maLines(a, T, "u"), ...pivotLines(pv, r.times, T)];
+  SC.u.set({key: "su" + u + SC.r + r.times[0] + r.times.length + indKey(), candles, lines});
   const lastDay = days[days.length - 1], lv = pv[lastDay];
   $("scLv").innerHTML = r.tf === "day" ? "Pivots are drawn on the intraday ranges (Today, 5 days, 1 month)."
     : !lv ? "No daily prices for the pivots yet." : `<b>${esc(u)} levels for ${esc(dlabel(lastDay))}</b> (from ${esc(dlabel(lv.from))}: high ${fmt(lv.H, 2)}, low ${fmt(lv.L, 2)}, close ${fmt(lv.C, 2)}): `
       + ["S3", "S2", "S1", "BC", "P", "TC", "R1", "R2", "R3"].map(k => `<span class="lv"><span class="mu">${k}</span> <b>${fmt(lv[k], 2)}</b></span>`).join("")
       + `<br><span class="mu">CPR width ${fmt(lv.TC - lv.BC, 2)} (${fmt((lv.TC - lv.BC) / lv.P * 100, 2)}%): a narrow CPR often comes before a trending day, a wide one before a range.</span>`;
+}
+
+function sessionPivots(times, vals) {       // each session's floor pivots from the previous session's high, low and close
+  const by = new Map();
+  times.forEach((t, i) => { const d = t.slice(0, 10); if (vals[i] == null) return; if (!by.has(d)) by.set(d, []); by.get(d).push(vals[i]); });
+  const days = [...by.keys()].sort(), out = {};
+  for (let i = 1; i < days.length; i++) {
+    const a = by.get(days[i - 1]), h = Math.max(...a), l = Math.min(...a), c = a[a.length - 1], p = (h + l + c) / 3, bc0 = (h + l) / 2, tc0 = 2 * p - bc0;
+    out[days[i]] = {P: p, TC: Math.max(bc0, tc0), BC: Math.min(bc0, tc0), R1: 2 * p - l, S1: 2 * p - h, R2: p + h - l, S2: p - (h - l), R3: h + 2 * (p - l), S3: l - 2 * (h - p), H: h, L: l, C: c, from: days[i - 1]};
+  }
+  return out;
+}
+function pivotLines(pv, times, T) {
+  const days = times.map(t => t.slice(0, 10)), out = [];
+  for (const [k, col, sr] of LV) {
+    if (!(sr ? $("iSr").checked : $("iCpr").checked)) continue;
+    out.push({id: "p" + k, name: k, title: k, color: col, width: k === "P" ? 1.4 : 1, dash: true, legend: false, marker: false, last: true, noScale: !["P", "TC", "BC"].includes(k),
+      data: T.map((t, j) => ({time: t, value: (pv[days[j]] || {})[k] ?? null}))});
+  }
+  return out;
 }
 </script>
 </body></html>

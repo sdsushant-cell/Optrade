@@ -836,7 +836,7 @@ def builder_replay(body: dict):
 def builder_chart(body: dict):
     """The legs' combined price over time (today, 5 days, 1 month, 3 months, 1 year) from real Upstox candles."""
     try:
-        r = optbuild.strategy_chart(body, PCANDLES.get, OBM.spot_key)
+        r = optbuild.strategy_chart(body, PCANDLES.get, OBM.spot_key, OBM.futures)
     except PermissionError as e:
         return JSONResponse({"error": str(e)}, 409)
     except Exception as e:

@@ -97,8 +97,11 @@ underlying or several (say a Nifty iron condor with a short Reliance future). It
   the same as net premium in ₹; each leg listed with its price, change, high and low; the underlyings below
   (`POST /api/builder/chart`). Indicators: the underlying chart (one underlying at a time, or all as % moves) shows each
   session's floor pivots and CPR (P, TC, BC, R1–R3, S1–S3 from the previous day's high, low and close) on the intraday
-  ranges, and up to two moving averages (EMA or SMA, any period), also drawn on the combined price; settings are kept
-  in the browser.
+  ranges, and up to two moving averages (EMA or SMA, any period), also drawn on the combined premium; settings are kept
+  in the browser. The underlying is drawn as candles with volume bars (an index has no volume, so its near-month
+  future's volume is shown). The combined premium gets its own pivots and CPR from the previous session's high, low
+  and close of the combined premium, so Today also shows the previous session (figures still count from today's open).
+  A net debit is shown as a positive premium (what the legs cost).
 - **If I had entered earlier:** replays the legs from today or a past date (up to 400 days back; 5-minute bars for today) with each contract's real
   Upstox candles (15-minute bars up to 10 days back, 1-hour up to 80, daily beyond), every leg entered at that day's
   open or close and held until now. It shows the P&L curve, best, worst, deepest fall from a high, each leg's

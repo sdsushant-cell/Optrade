@@ -10,6 +10,7 @@
   let TH = null;
   const theme = () => TH || (TH = Object.fromEntries(KEYS.map(k => [k, css('--' + k)])));
   const col = c => (c && theme()[c]) || c || theme().ink;
+  const fade = (c, a) => { const m = String(c).match(/\d+(\.\d+)?/g); return m && m.length >= 3 ? `rgba(${m[0]},${m[1]},${m[2]},${a})` : c; };
   const all = new Set();
   const mq = matchMedia('(prefers-color-scheme: dark)');
   (mq.addEventListener ? mq.addEventListener.bind(mq, 'change') : mq.addListener.bind(mq))(() => { TH = null; all.forEach(w => w.retheme()); });
@@ -69,6 +70,11 @@
     w.retheme = retheme;
     w.crossKey = () => w.cross == null ? null : tkey(w.cross);
     if (o.kind === 'candle') w.cs = c.addCandlestickSeries({ priceLineVisible: true, lastValueVisible: true });
+    if (o.volBars) {                           // volume as bars along the bottom, on its own scale
+      w.vs = c.addHistogramSeries({ priceScaleId: 'vol', priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false });
+      c.priceScale('vol').applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+      c.priceScale('right').applyOptions({ scaleMargins: { top: 0.08, bottom: 0.24 } });
+    }
     retheme();
 
     function zoom(k) {
@@ -167,6 +173,7 @@
       w.cdata = clean(a.candles);
       w.cmap = new Map(w.cdata.map(b => [tkey(b.time), b]));
       if (w.cs) w.cs.setData(w.cdata);
+      if (w.vs) { const t = theme(); w.vs.setData(w.cdata.filter(b => b.volume != null).map(b => ({ time: b.time, value: b.volume, color: fade(b.close >= b.open ? t.g : t.r, 0.45) }))); }
       // lines
       const want = new Set();
       w.ldata = []; w.lmaps = [];
@@ -174,7 +181,7 @@
         const id = L.id || L.name || String(i); want.add(id);
         let s = w.lines.get(id);
         const opt = { color: col(L.color), lineWidth: L.width || 2, lineStyle: L.dash ? LW.LineStyle.Dashed : LW.LineStyle.Solid,
-          priceLineVisible: false, lastValueVisible: L.last !== false && o.kind !== 'candle', crosshairMarkerVisible: L.marker !== false, title: L.title || '' , ...(L.noScale ? { autoscaleInfoProvider: () => null } : {}) };
+          priceLineVisible: false, lastValueVisible: L.last === true || (L.last !== false && o.kind !== 'candle'), crosshairMarkerVisible: L.marker !== false, title: L.title || '' , ...(L.noScale ? { autoscaleInfoProvider: () => null } : {}) };
         if (!s) { s = c.addLineSeries(opt); w.lines.set(id, s); } else s.applyOptions(opt);
         const d = clean(L.data, true);
         s.setData(d);
