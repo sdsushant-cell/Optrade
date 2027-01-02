@@ -14,6 +14,7 @@ from each option's price. Futures move one for one with their underlying (the ba
 from __future__ import annotations
 
 import datetime as dt
+import re
 import json
 import logging
 import math
@@ -614,8 +615,10 @@ class Saved:
 
 
 # ---------- replay: how the strategy would have done if entered on a past date ----------
-def replay_tf(frm: dt.date, today: dt.date) -> str:
+def replay_tf(frm: dt.date, today: dt.date, timed: bool = False) -> str:
     days = (today - frm).days
+    if timed:                                      # entering at a clock time needs intraday bars
+        return "1m" if days <= 3 else "5m" if days <= 10 else "15m" if days <= 27 else "1h"
     return "5m" if days <= 1 else "15m" if days <= 10 else "1h" if days <= 80 else "day"
 
 
@@ -634,8 +637,15 @@ def replay(body: dict, get_candles, spot_key) -> dict:
         return {"ok": False, "error": "Pick today or an earlier date"}
     if (today - frm).days > 400:
         return {"ok": False, "error": "Pick a date within the last 400 days"}
-    at_close = str(body.get("at", "open")) == "close"
-    tf = replay_tf(frm, today)
+    at = str(body.get("at", "open"))
+    at_close = at == "close"
+    hhmm = None
+    if at == "time":
+        m = re.fullmatch(r"(\d{1,2}):(\d{2})", str(body.get("time", "")).strip())
+        if not m or not (dt.time(9, 15) <= dt.time(int(m.group(1)) % 24, int(m.group(2)) % 60) <= dt.time(15, 29)):
+            return {"ok": False, "error": "Pick an entry time between 09:15 and 15:29"}
+        hhmm = f"{int(m.group(1)):02d}:{m.group(2)}"
+    tf = replay_tf(frm, today, bool(hhmm))
     notes, series = [], []
     for l in legs:
         try:
@@ -655,7 +665,16 @@ def replay(body: dict, get_candles, spot_key) -> dict:
     if start[:10] > frm.isoformat():
         late = [l["label"] for l, s in zip(legs, series) if s[0][0] == start]
         notes.append(f"Entered on {start[:10]}, the first day all legs were trading ({', '.join(late[:3])} started then).")
-    if at_close and len(start) > 10:                # intraday bars: enter at that day's last bar
+    if hhmm:                                        # the first bar at or after that time on the entry day, for every leg
+        day = start[:10]
+        want = f"{day} {hhmm}"
+        try:
+            start = max(next(r[0] for r in s if r[0] >= want and r[0][:10] == day) for s in series)
+        except StopIteration:
+            return {"ok": False, "error": f"No prices at or after {hhmm} on {day} for every leg; pick an earlier time"}
+        if start > want:
+            notes.append(f"Entered at {start[11:16]}, the first bar at or after {hhmm} with a price for every leg ({tf} bars).")
+    elif at_close and len(start) > 10:              # intraday bars: enter at that day's last bar
         day = start[:10]
         start = max(max((r[0] for r in s if r[0][:10] == day), default=start) for s in series)
     times = sorted({r[0] for s in series for r in s if r[0] >= start})
@@ -705,7 +724,7 @@ def replay(body: dict, get_candles, spot_key) -> dict:
         notes.append("Expired legs are valued at their last traded price: " + ", ".join(expired[:3]))
     return {"ok": True, "tf": tf, "start": start, "times": times, "pnl": pnl, "legs": out_legs, "unds": unds, "notes": notes,
             "summary": {"pnl_now": pnl[-1], "best": pnl[ib], "best_at": times[ib], "worst": pnl[iw], "worst_at": times[iw],
-                        "max_dd": round(dd, 2), "premium": premium, "bars": len(times), "at": "close" if at_close else "open"}}
+                        "max_dd": round(dd, 2), "premium": premium, "bars": len(times), "at": "close" if at_close else f"time {hhmm}" if hhmm else "open"}}
 
 
 def pivot_levels(h: float, l: float, c: float) -> dict:

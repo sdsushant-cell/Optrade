@@ -104,7 +104,7 @@ underlying or several (say a Nifty iron condor with a short Reliance future). It
   A net debit is shown as a positive premium (what the legs cost).
 - **If I had entered earlier:** replays the legs from today or a past date (up to 400 days back; 5-minute bars for today) with each contract's real
   Upstox candles (15-minute bars up to 10 days back, 1-hour up to 80, daily beyond), every leg entered at that day's
-  open or close and held until now. It shows the P&L curve, best, worst, deepest fall from a high, each leg's
+  open, at a chosen time (1-minute bars up to 3 days back, then 5, 15 or 60-minute bars) or at the close, and held until now. It shows the P&L curve, best, worst, deepest fall from a high, each leg's
   entry, range and P&L, and the underlyings' move. Only contracts still trading have prices, so all legs are entered
   on the first day they all traded (`POST /api/builder/replay`).
 - **Saving:** strategies are saved on the server (`builder_strategies.json` in the data folder) with their entry
